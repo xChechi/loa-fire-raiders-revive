@@ -431,3 +431,79 @@ def test_equip_level_up_and_advance_push_every_heros_stats(world, reg, cfg):
     # A refused equip pushes no hero stats.
     _equip(handlers, session, reg, entry=DAGGER)
     assert _hero_stats(session) == {}
+
+
+# --- sets (plan B2 Wave 4, A5) ----------------------------------------------------
+# 烈焰 set 1, quality 5 (炎龙烈阳): helm 1515100 (position 1), necklace 1515700 (2),
+# ring 1515600 (3), cloak 1515500 (4), all advance 0; 1515102 is the helm at
+# advance 2. artifact_set rows of (1, 5): entry 1/2/3/4 at set_number 2/4/6/8.
+# 1514400 is a quality-4 set-1 piece (boots, position 5).
+SET1_Q5 = (1515100, 1515700, 1515600, 1515500)
+
+
+def _set_attrs(info):
+    return [(s.set_entry, s.advance) for s in info.set_attrs]
+
+
+def _set_pushes(session):
+    out = []
+    for m in _queued(session, 5, 2558):
+        out.append(([(s.entry, s.advance) for s in m.add], [(s.entry, s.advance) for s in m.remove]))
+    return out
+
+
+def test_two_pieces_reach_the_2_piece_row(world, reg):
+    conn, pid, handlers, session = world
+    helm = _put(conn, pid, SET1_Q5[0], 1)
+    res = _main(handlers, session, reg)
+    assert _set_attrs(res.af_info) == []
+    _put(conn, pid, SET1_Q5[1], 1)
+    _put(conn, pid, 1514400, 1)                       # quality 4: another set row
+    res = _main(handlers, session, reg)
+    assert _set_attrs(res.af_info) == [(1, 0)]
+    # The single-artifact view of an equipped piece shows its own set.
+    info = handlers[(5, 2535)](session, reg.message_class("ArtifactDevelopeInfoReq")(id=helm))
+    assert _set_attrs(info.af_info) == [(1, 0)]
+
+
+def test_set_advance_is_the_lowest_piece_advance(world, reg):
+    # O-W4-7 default: the lowest advance among the set's equipped pieces.
+    conn, pid, handlers, session = world
+    _put(conn, pid, 1515102, 1)                       # helm +2
+    _put(conn, pid, SET1_Q5[1], 1)                    # necklace +0
+    assert _set_attrs(_main(handlers, session, reg).af_info) == [(1, 0)]
+    conn.execute("UPDATE artifacts SET entry = 1515702 WHERE entry = ?", (SET1_Q5[1],))
+    conn.commit()
+    assert _set_attrs(_main(handlers, session, reg).af_info) == [(1, 2)]
+
+
+def test_equip_second_and_fourth_piece_push_set_add(world, reg):
+    conn, pid, handlers, session = world
+    for entry in SET1_Q5:
+        _give(conn, pid, entry, 1)
+    _equip(handlers, session, reg, entry=SET1_Q5[0])
+    assert _set_pushes(session) == [([], [])]
+    session.outbox.clear()
+    res = _equip(handlers, session, reg, entry=SET1_Q5[1])
+    assert _set_pushes(session) == [([(1, 0)], [])]
+    assert _set_attrs(res.af_info) == [(1, 0)]
+    session.outbox.clear()
+    _equip(handlers, session, reg, entry=SET1_Q5[2])  # three pieces: still the 2-piece row
+    assert _set_pushes(session) == [([], [])]
+    session.outbox.clear()
+    res = _equip(handlers, session, reg, entry=SET1_Q5[3])
+    assert _set_pushes(session) == [([(2, 0)], [])]
+    assert _set_attrs(res.af_info) == [(1, 0), (2, 0)]
+
+
+def test_unequip_pushes_set_remove(world, reg):
+    # There is no unequip Req: an artifact leaves its position when another
+    # one is equipped there (5_2541), here the green 风灵兜帽 in position 1.
+    conn, pid, handlers, session = world
+    _put(conn, pid, SET1_Q5[0], 1)
+    _put(conn, pid, SET1_Q5[1], 1)
+    _give(conn, pid, HOOD, 1)
+    session.outbox.clear()
+    res = _equip(handlers, session, reg, entry=HOOD)
+    assert _set_pushes(session) == [([], [(1, 0)])]
+    assert _set_attrs(res.af_info) == []

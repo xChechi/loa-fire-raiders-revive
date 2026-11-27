@@ -63,9 +63,11 @@ What the client reads (step 1):
   add, remove} floats the change of the equipped set (ArtifactUI.lua:362-439).
 
 No drop or prize category is an artifact: a fresh artifact is a category-20
-item (ARTIFACT_INIT, the fragment recipes, store 11). Sets (artifact_set) are
-battle buffs (set_buff*) plus an `ability` number; server/config has no
-artifact_set lookup, so set_attrs/add/remove stay empty (see the B9 report).
+item (ARTIFACT_INIT, the fragment recipes, store 11). Sets (artifact_set):
+`sets` names the rows the equipped pieces reach; every ArtifactInfo of the
+equipped set (and of one equipped artifact) carries them in set_attrs, and
+5_2558 announces the rows reached or lost in add/remove (plan B2 Wave 4,
+A5). Their battle buffs (set_buff*) are not applied: no Lua reads them.
 
 Every Artifact*Res lacks `status` (proto): a refusal changes nothing, logs a
 WARNING with the language.db code it would have used and answers the
@@ -254,6 +256,44 @@ def _equipped(conn: sqlite3.Connection, pid: int) -> list:
     ).fetchall()
 
 
+def sets(cfg: Config, rows) -> list[tuple[int, int]]:
+    """[(artifact_set.entry, advance)] of every set row the equipped `rows`
+    reach (plan B2 Wave 4, A5).
+
+    - A set is one artifact_info.set_entry at one item_info.quality, the key
+      the client reads artifact_set by (ArtifactDataHelp.lua:280, 335,
+      826-832); set_entry 0 is no set.
+    - A row is reached when the equipped pieces of that pair number at least
+      its set_number (2/4/6/8). Every reached row is sent: suitServerInfo
+      folds the rows of one set into simiEntry (ArtifactDataHelp.lua:295-330,
+      353-361) and AtrifactAttrPanel.lua:54-60 lights each of them.
+    - O-W4-7 default: the advance is the lowest artifact_info.advance among
+      the set's equipped pieces; it picks description<advance>
+      (ArtifactDataHelp.lua:283). Set battle buffs (set_buff*) are not
+      applied and ability<N> is not added: no Lua reads either.
+    """
+    groups: dict[tuple[int, int], list[int]] = {}
+    for row in rows:
+        info = _info(cfg, int(row["entry"]))
+        set_entry = int(info["set_entry"] or 0)
+        if set_entry:
+            key = (set_entry, _quality(cfg, int(row["entry"])))
+            groups.setdefault(key, []).append(int(info["advance"] or 0))
+    out = []
+    for (set_entry, quality), advances in sorted(groups.items()):
+        found = cfg.artifact_sets(set_entry, quality)
+        if not found:
+            raise KeyError(f"artifact_set has no row for set {set_entry} quality {quality}")
+        out += [(int(r["entry"]), min(advances)) for r in found
+                if 0 < int(r["set_number"]) <= len(advances)]
+    return out
+
+
+def _fill_sets(msg, reached) -> None:
+    for entry, advance in reached:
+        msg.set_attrs.add(advance=int(advance), set_entry=int(entry))
+
+
 def bonus(conn: sqlite3.Connection, cfg: Config, hero_row) -> dict[str, float]:
     """The equipped set's attributes on unit fields. Artifacts are the
     player's, so every hero of hero_row's player gets the same numbers
@@ -285,19 +325,30 @@ def build_total_info(registry: Registry, cfg: Config, rows):
     """ArtifactInfo of the equipped set: no base_info, the summed attributes."""
     msg = registry.message_class("ArtifactInfo")()
     _fill_attrs(msg, _sum(cfg, rows))
+    _fill_sets(msg, sets(cfg, rows))
     fill_required(msg)
     return msg
 
 
-def build_artifact_info(registry: Registry, cfg: Config, row, entry: int | None = None):
+def build_artifact_info(
+    registry: Registry, cfg: Config, row, entry: int | None = None, equipped=None,
+):
     """ArtifactInfo of one artifact; with `entry`, the preview of that entry
-    at the row's level (af_advance_info, id 0: "神器id是无效的")."""
+    at the row's level (af_advance_info, id 0: "神器id是无效的"). With
+    `equipped` (the equipped rows) an equipped artifact carries the reached
+    rows of its own set; otherwise set_attrs stays empty and the client shows
+    the set from its own tables (ArtifactInfoView.lua:220-229)."""
     msg = registry.message_class("ArtifactInfo")()
     base = build_base_info(registry, row)
     if entry is not None:
         base.id, base.entry = 0, int(entry)
     msg.base_info.CopyFrom(base)
     _fill_attrs(msg, attrs(cfg, int(base.entry), int(row["level"])))
+    if equipped is not None and entry is None and int(row["hero"]):
+        own = {int(r["entry"]) for r in cfg.artifact_sets(
+            int(_info(cfg, int(row["entry"]))["set_entry"] or 0),
+            _quality(cfg, int(row["entry"])))}
+        _fill_sets(msg, [s for s in sets(cfg, equipped) if s[0] in own])
     fill_required(msg)
     return msg
 
@@ -323,17 +374,28 @@ def illustrations(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid
 
 
 def attrs_changed(
-    registry: Registry, session: Session, before: dict[int, int], after: dict[int, int]
+    registry: Registry, session: Session, before: dict[int, int], after: dict[int, int],
+    sets_before=(), sets_after=(),
 ) -> None:
-    """5_2558 for a change of the equipped set; nothing when nothing moved."""
+    """5_2558 for a change of the equipped set; nothing when nothing moved.
+    `add`/`remove` are the set rows (sets()) reached or lost; the client
+    floats each as 增加/移除套装 <name> (<set_number>件) (ArtifactUI.lua:
+    393-415). A changed advance alone is no add/remove: set_attrs shows it."""
     deltas = {k: after.get(k, 0) - before.get(k, 0) for k in set(before) | set(after)}
     deltas = {k: d for k, d in deltas.items() if d}
     gain = power(after) - power(before)
-    if not deltas and not gain:
+    old, new = dict(sets_before), dict(sets_after)
+    added = [(e, a) for e, a in sets_after if e not in old]
+    removed = [(e, a) for e, a in sets_before if e not in new]
+    if not deltas and not gain and not added and not removed:
         return
     msg = registry.message_class("ArtifactAttrChangedNotify")(ability=int(gain))
     for kind in sorted(deltas):
         msg.attrs.add(attr_type=int(kind), attr_delta=int(deltas[kind]))
+    for entry, advance in added:
+        msg.add.add(entry=int(entry), advance=int(advance))
+    for entry, advance in removed:
+        msg.remove.add(entry=int(entry), advance=int(advance))
     fill_required(msg)
     session.queue(5, 2558, msg)
 
@@ -366,6 +428,12 @@ def handlers(
                 registry, cfg, row, hero.runes_of(conn, row), conn=conn
             )
             notify.hero_changed(registry, session, int(row["entry"]), fields)
+
+    def _changed(session: Session, pid: int, before_rows) -> None:
+        """5_2558 from the equipped rows before a change to the ones now."""
+        after_rows = _equipped(conn, pid)
+        attrs_changed(registry, session, _sum(cfg, before_rows), _sum(cfg, after_rows),
+                      sets(cfg, before_rows), sets(cfg, after_rows))
 
     def _row(pid: int, artifact_id: int):
         return conn.execute(
@@ -440,7 +508,6 @@ def handlers(
                 return _main_res("ArtifactEquipRes", pid)
         position = int(_info(cfg, entry)["position"])
         before_rows = _equipped(conn, pid)
-        before = _sum(cfg, before_rows)
         for other in before_rows:
             if int(_info(cfg, int(other["entry"]))["position"]) == position:
                 conn.execute("UPDATE artifacts SET hero = 0 WHERE id = ?", (int(other["id"]),))
@@ -452,7 +519,7 @@ def handlers(
             notify.items_changed(registry, session, [(entry, left)])
         conn.execute("UPDATE artifacts SET hero = ? WHERE id = ?", (EQUIPPED, artifact_id))
         conn.commit()
-        attrs_changed(registry, session, before, _sum(cfg, _equipped(conn, pid)))
+        _changed(session, pid, before_rows)
         _heroes_changed(session, pid)
         log.info("player %d equipped artifact %d (%d) at position %d",
                  pid, artifact_id, entry, position)
@@ -483,7 +550,8 @@ def handlers(
         res = registry.message_class(name)()
         row = _row(pid, artifact_id)
         if row is not None:
-            getattr(res, up_field).CopyFrom(build_artifact_info(registry, cfg, row))
+            getattr(res, up_field).CopyFrom(
+                build_artifact_info(registry, cfg, row, equipped=_equipped(conn, pid)))
             res.af_next_advance_info.CopyFrom(advance_preview(registry, cfg, row))
         rows = _equipped(conn, pid)
         res.af_info.CopyFrom(build_total_info(registry, cfg, rows))
@@ -516,7 +584,8 @@ def handlers(
         if row is None:
             _warn("5_2536 ArtifactDevelopeInfoRes", STATUS_NO_ARTIFACT, f"artifact {req.id}")
         else:
-            res.af_info.CopyFrom(build_artifact_info(registry, cfg, row))
+            res.af_info.CopyFrom(
+                build_artifact_info(registry, cfg, row, equipped=_equipped(conn, pid)))
             res.af_advance_info.CopyFrom(advance_preview(registry, cfg, row))
         for r in _rows(conn, pid):
             res.artifacts.add().CopyFrom(build_base_info(registry, r))
@@ -568,7 +637,7 @@ def handlers(
         if int(player["gold"]) < gold:
             _warn(name, STATUS_NO_GOLD, f"needs {gold} gold, has {player['gold']}")
             return answer()
-        before = _sum(cfg, _equipped(conn, pid))
+        before_rows = _equipped(conn, pid)
         db.spend(conn, pid, gold=gold)
         for e, n in stocks.items():
             db.take_item(conn, pid, e, n)
@@ -585,7 +654,7 @@ def handlers(
         notify.player_changed(registry, session, {
             "gold": int(fresh["gold"]), "artifact_smelt": int(fresh["artifact_smelt"]),
         })
-        attrs_changed(registry, session, before, _sum(cfg, _equipped(conn, pid)))
+        _changed(session, pid, before_rows)
         _heroes_changed(session, pid)
         log.info("player %d: artifact %d +%d xp (%d absorbed, %d -> %d essence) level %d -> %d,"
                  " %d gold", pid, artifact_id, xp, absorbed, overflow, essence, level,
@@ -634,7 +703,7 @@ def handlers(
         if int(player["gold"]) < cost:
             _warn(name, STATUS_NO_GOLD, f"needs {cost} gold, has {player['gold']}")
             return answer()
-        before = _sum(cfg, _equipped(conn, pid))
+        before_rows = _equipped(conn, pid)
         db.spend(conn, pid, gold=cost)
         for e, n in need.items():
             db.take_item(conn, pid, e, n)
@@ -642,7 +711,7 @@ def handlers(
         conn.commit()
         notify.items_changed(registry, session, _amounts(pid, need))
         notify.player_changed(registry, session, {"gold": int(_player(session)["gold"])})
-        attrs_changed(registry, session, before, _sum(cfg, _equipped(conn, pid)))
+        _changed(session, pid, before_rows)
         _heroes_changed(session, pid)
         log.info("player %d: artifact %d advanced %d -> %d for %d gold", pid, artifact_id,
                  entry, nxt, cost)

@@ -374,6 +374,16 @@ class Config:
         """artifact_level_info's `entry` is the level (1-100, upgrade_exp1..6)."""
         return self._one("artifact_level_info", "artifact_level_info", "entry", int(level))
 
+    def artifact_sets(self, set_entry: int, quality: int) -> list:
+        """artifact_set rows of one set at one item quality, by set_number
+        (the key the client reads them by, ArtifactDataHelp.lua:280, 335);
+        [] when the pair has none (set_entry 0 is "no set")."""
+        return self._all(
+            "artifact_set", "artifact_set",
+            "WHERE set_entry = ? AND quality = ? ORDER BY set_number",
+            (int(set_entry), int(quality)),
+        )
+
     def chest(self, entry: int):
         """chest_info by entry (type, drops, image), for the B8 divine-ruins
         chests. A missing entry is a config error, not a miss."""

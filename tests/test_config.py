@@ -475,3 +475,12 @@ def test_config_signet_quality_by_sub_count(cfg) -> None:
     assert [cfg.signet_quality(n) for n in range(5)] == [1, 2, 3, 4, 5]
     with pytest.raises(KeyError, match="signet_quality_info"):
         cfg.signet_quality(5)
+
+
+def test_config_artifact_sets_by_set_entry_and_quality(cfg) -> None:
+    # artifact_set (37 rows): set 1 at quality 5 is entries 1-4 at set_number
+    # 2/4/6/8; set_entry 0 (the green start kit) has no row at quality 3.
+    rows = cfg.artifact_sets(1, 5)
+    assert [(int(r["entry"]), int(r["set_number"])) for r in rows] == [(1, 2), (2, 4), (3, 6), (4, 8)]
+    assert [int(r["set_number"]) for r in cfg.artifact_sets(3, 3)] == [2, 4, 6, 8]
+    assert cfg.artifact_sets(0, 3) == []
