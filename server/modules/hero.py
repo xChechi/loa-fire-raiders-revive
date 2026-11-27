@@ -279,8 +279,17 @@ def build_client_hero_with_runes(
 
         worn_set = signet.active_set(conn, cfg, row)
         msg.singet_set = int(worn_set["entry"]) if worn_set is not None else 0
-    msg.model = 0
-    msg.awaken = 0
+    # Wave 4 A8: ClientHero.awaken is the awaken_info.entry reached, 0 = none
+    # (ClientHero.lua:30, RoleData.lua:1966-1990); model is that row's
+    # awaken_model_info.entry, 0 = the original look (ClientHero.lua:28).
+    awaken = int(row["awaken"])
+    msg.awaken = awaken
+    msg.model = int(cfg.awaken_by_entry(awaken)["model"]) if awaken else 0
+    # B8 rune engraving and B1 upgrade soul (ClientHero fields 25/26, 28/29).
+    msg.rune_develop_level = int(row["rune_develop_level"])
+    msg.rune_develop_score = int(row["rune_develop_score"])
+    msg.upgrade_soul_idx = int(row["upgrade_soul_idx"])
+    msg.upgrade_soul_level = int(row["upgrade_soul_level"])
     # "历史最高等级" (ClientHero.lua:164): a rebirth keeps the old level in
     # heroes.max_level while `level` drops.
     msg.max_level = max(level, int(row["max_level"]))

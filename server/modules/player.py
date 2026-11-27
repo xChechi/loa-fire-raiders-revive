@@ -111,6 +111,8 @@ def build_client_player(registry: Registry, row: sqlite3.Row):
     # (ChangeNamePanel.lua:121 shows the price when it is not 0).
     msg.avatar_type = int(row["avatar_type"])
     msg.change_nickname = int(row["change_nickname"])
+    # Wave 4 A8: category 81 魔王地宫代币 (ClientPlayer.lua:454, field 67).
+    msg.devil_money = int(row["devil_money"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
@@ -249,6 +251,12 @@ def build_query_myself_res(
         event.entry = int(event_row["entry"])
         event.cur_progress = int(event_row["progress"])
         event.done = int(event_row["done"])
+    # Wave 4 A8: the divine beasts owned (field 44, ClientPet {entry =
+    # pet_info.model, star}).
+    for pet_row in conn.execute(
+        "SELECT entry, star FROM pets WHERE player_id = ? ORDER BY entry", (player_id,)
+    ):
+        msg.pets.add(entry=int(pet_row["entry"]), star=int(pet_row["star"]))
     for level_row in db.levels_of(conn, player_id):
         msg.levels.add().CopyFrom(build_client_level(registry, level_row))
     for chapter_row in db.chapters_of(conn, player_id):

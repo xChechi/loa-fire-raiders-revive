@@ -758,3 +758,20 @@ def test_rename_taken_by_another_player_refused_327955(reg, settings, cfg, row) 
     create_player(conn, "other", "Taken", guide_id=0)
     handlers, session = _profile(reg, settings, cfg, conn)
     assert _rename(reg, handlers, session, "Taken").status == 327955
+
+
+def test_query_myself_sends_pets_and_devil_money(reg, cfg, row) -> None:
+    # QueryMyselfRes.pets (field 44, ClientPet {entry, star}) and
+    # ClientPlayer.devil_money (field 67).
+    conn, r = row
+    pid = int(r["id"])
+    res = _query(reg, cfg, conn)
+    assert list(res.pets) == [] and res.player.devil_money == 0
+    conn.execute("UPDATE players SET devil_money = 340 WHERE id = ?", (pid,))
+    conn.executemany("INSERT INTO pets (player_id, entry, star) VALUES (?, ?, ?)",
+                     [(pid, 3000, 2), (pid, 1000, 0)])
+    conn.commit()
+    res = _query(reg, cfg, conn)
+    assert res.player.devil_money == 340
+    assert [(p.entry, p.star) for p in res.pets] == [(1000, 0), (3000, 2)]
+    res.SerializeToString()

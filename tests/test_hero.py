@@ -390,3 +390,36 @@ def test_client_hero_carries_singet_set(reg, cfg, tmp_path) -> None:
     conn.execute("UPDATE signets SET hero = 0 WHERE id = ?", (sid,))
     conn.commit()
     assert build_client_hero_with_runes(reg, cfg, row, runes, conn=conn).singet_set == 0
+
+
+def test_client_hero_carries_wave4_fields(reg, cfg, tmp_path) -> None:
+    """ClientHero 25/26 rune_develop_*, 28/29 upgrade_soul_*, 17 awaken (the
+    awaken_info.entry, ClientHero.lua:30) and 16 model (the awaken row's
+    awaken_model_info.entry, 0 = the original look, ClientHero.lua:28)."""
+    from server.modules.hero import build_client_hero_with_runes, runes_of
+
+    conn = connect(tmp_path / "w4.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    hid = grant_hero(conn, pid, 100000, 40, star=3, level=71)
+    row = heroes_of(conn, pid)[0]
+    fresh = build_client_hero_with_runes(reg, cfg, row, runes_of(conn, row), conn=conn)
+    assert (fresh.rune_develop_level, fresh.rune_develop_score) == (0, 0)
+    assert (fresh.upgrade_soul_idx, fresh.upgrade_soul_level) == (1, 0)
+    assert (fresh.awaken, fresh.model) == (0, 0)
+    conn.execute(
+        "UPDATE heroes SET rune_develop_level = 3, rune_develop_score = 150,"
+        " upgrade_soul_idx = 2, upgrade_soul_level = 4, awaken = 100010 WHERE id = ?", (hid,))
+    conn.commit()
+    row = heroes_of(conn, pid)[0]
+    built = build_client_hero_with_runes(reg, cfg, row, runes_of(conn, row), conn=conn)
+    assert (built.rune_develop_level, built.rune_develop_score) == (3, 150)
+    assert (built.upgrade_soul_idx, built.upgrade_soul_level) == (2, 4)
+    assert (built.awaken, built.model) == (100010, 0)      # idx 1: no new model yet
+    conn.execute("UPDATE heroes SET awaken = ? WHERE id = ?",
+                 (cfg.awaken_step(100000, 18)["entry"], hid))
+    conn.commit()
+    row = heroes_of(conn, pid)[0]
+    built = build_client_hero_with_runes(reg, cfg, row, runes_of(conn, row), conn=conn)
+    assert built.model == 1000001
+    # The unit does not move until C1 wires the Wave 4 bonuses.
+    assert built.unit == fresh.unit
