@@ -367,6 +367,36 @@ def test_level_up_charges_row_and_fails_338109_with_rng(reg, settings, cfg, worl
     res.SerializeToString()
 
 
+def test_level_up_pushes_essence_before_its_reply(reg, settings, cfg, world) -> None:
+    """Run 13: StampUI.lua:493-512 redraws the essence header from
+    g_roleData.player on 5_2738 and on nothing else (it listens to hero
+    notifies only, :368), so the player notify must arrive before the reply."""
+    from server.modules import notify
+
+    conn, pid, _h, session = world
+    conn.execute("UPDATE players SET signet_essence = 500 WHERE id = ?", (pid,))
+    conn.commit()
+    row = _owned_signet(conn, cfg, pid, PART1)
+    h = _sig_handlers(reg, settings, conn, cfg, FixedRng(0.5))
+    session.outbox.clear()
+    h[(5, 2737)](session, reg.message_class("SignetLevelUpReq")(signet_id=row["id"]))
+    players = [m for (s, c, m) in session.outbox if c == 2008 and m.ident == notify.IDENT_PLAYER]
+    assert len(players) == 1
+    assert players[0].flags & notify.flags_for(["signet_essence"])
+    assert 485.0 in list(players[0].data)
+    assert session.reply_last is True
+
+
+def test_level_up_with_no_try_keeps_the_reply_first(reg, settings, cfg, world) -> None:
+    conn, pid, _h, session = world
+    row = _owned_signet(conn, cfg, pid, PART1)
+    conn.execute("UPDATE players SET signet_essence = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    h = _sig_handlers(reg, settings, conn, cfg, FixedRng(0.5))
+    h[(5, 2737)](session, reg.message_class("SignetLevelUpReq")(signet_id=row["id"]))
+    assert session.reply_last is False
+
+
 def test_extreme_level_up_pays_diamonds_until_success(reg, settings, cfg, world) -> None:
     """至尊进阶: cost_diamond per try, stops at the first success
     (fu00076), answers the tries and diamonds spent (fu00077)."""

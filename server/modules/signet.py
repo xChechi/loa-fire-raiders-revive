@@ -608,6 +608,9 @@ def handlers(
                 "gold": int(fresh["gold"]), "diamond": int(fresh["diamond"]),
                 "signet_essence": int(fresh["signet_essence"]),
             })
+            # StampUI.lua:493-512 redraws the essence header from g_roleData
+            # when 5_2738 arrives, so the notify must land first (run 13).
+            session.reply_last = True
             log.info("player %d: signet %d %d level-up tries (%d diamonds), +%d -> +%d",
                      pid, sid, tries, diamonds, int(row["level"]), level)
         if level != int(row["level"]) and int(row["hero"]):
