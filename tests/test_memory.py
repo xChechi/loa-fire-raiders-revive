@@ -369,6 +369,18 @@ def test_buy_tiers_40_then_60(reg, settings, cfg, caplog):
     assert _difficulty(reg, handlers, session, BOOK1_CHAPTERS[1]).buy_times == 0
 
 
+def test_buy_huge_times_refused_before_pricing(reg, settings, cfg, caplog):
+    import time
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, diamond=1000, vip=6)
+    started = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _buy(reg, handlers, session, CH1, 4000000000)
+    assert time.monotonic() - started < 2
+    assert "338021" in caplog.text
+    assert int(_player(conn, pid)["diamond"]) == 1000
+    assert _difficulty(reg, handlers, session, CH1).buy_times == 0
+
+
 def test_buy_at_vip0_refused(reg, world, caplog):
     conn, pid, handlers, session, _clock = world
     with caplog.at_level(logging.WARNING, logger="loa.memory"):

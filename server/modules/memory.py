@@ -789,13 +789,14 @@ def handlers(
             raw = cfg.variable("MEMORY_SWEEP_BUY_PRICE")
             if raw in (None, ""):
                 raise KeyError("variables.MEMORY_SWEEP_BUY_PRICE is missing")
-            price = sum(tier_price(raw, n) for n in range(bought + 1, bought + times + 1))
             if times < 1:
                 why = STATUS_BAD_DATA, f"times {times}"
             elif bought + times > cap:
                 why = STATUS_BUY_MAX, f"{bought} + {times} > {cap} at VIP {row['vip']}"
-            elif int(row["diamond"]) < price:
-                why = STATUS_NO_DIAMOND, f"needs {price} diamonds, has {row['diamond']}"
+            else:
+                price = sum(tier_price(raw, n) for n in range(bought + 1, bought + times + 1))
+                if int(row["diamond"]) < price:
+                    why = STATUS_NO_DIAMOND, f"needs {price} diamonds, has {row['diamond']}"
         if why is not None:
             _warn(f"5_2687 chapter {chapter} x{times} for player {pid}", *why)
             return _res("MemoryBuySweepRes")
