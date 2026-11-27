@@ -344,3 +344,52 @@ def test_restore_with_no_soul_stone_logs_the_skip(reg, cfg, world, monkeypatch, 
     assert _pushed(session, 7) == []
     assert any(r.levelname == "WARNING" and "store 7" in r.getMessage()
                and "not re-sent" in r.getMessage() for r in caplog.records)
+
+
+def test_restore_vip_permanent_store2_resends_stay_0(reg, cfg, world) -> None:
+    """VIP >= vip_buy_level 14 keeps store 2 with stay 0 (permanent): restore
+    re-sends it at any later time, with stay_time 0 and onEnergyCost false."""
+    conn, pid, session = world
+    conn.execute("UPDATE players SET vip = 14 WHERE id = ?", (pid,))
+    conn.commit()
+    assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
+    session.outbox.clear()
+    mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 10 * 86400)
+    (msg,) = _pushed(session, 2)
+    assert (msg.store.lastappear, msg.store.stay_time, msg.onEnergyCost) == (int(T0), 0, False)
+    assert len(msg.store.merchandise) == int(cfg.store(2)["merchandise_amount"])
+    assert _pushed(session, 7) == []
+    msg.SerializeToString()
+
+
+def test_restore_store7_with_legends_item_0_picks_and_keeps_a_stone(reg, cfg, world) -> None:
+    """A stay stored with legends_item 0 gets its stone at login from what the
+    player owns, and restore writes it so the next login names the same one."""
+    from server.db import grant_item
+
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99)) is True
+    conn.execute("UPDATE players SET legends_item = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    grant_item(conn, pid, 105000, 5)
+    session.outbox.clear()
+    mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 60)
+    (msg,) = _pushed(session, 7)
+    assert msg.store.item == 105000
+    assert int(_row(conn, pid)["legends_item"]) == 105000
+    msg.SerializeToString()
+
+
+def test_restore_with_no_stores_row_sends_nothing_for_that_store(reg, cfg, world) -> None:
+    """A stay whose stores row is gone has no slots to send: restore skips that
+    store and still re-sends the other one."""
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
+    conn.execute("DELETE FROM stores WHERE player_id = ? AND store = 2", (pid,))
+    conn.commit()
+    session.outbox.clear()
+    mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 60)
+    assert _pushed(session, 2) == []
+    assert len(_pushed(session, 7)) == 1
