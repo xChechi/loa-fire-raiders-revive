@@ -447,3 +447,23 @@ def test_config_signet_set_by_set_entry_and_quality(cfg: Config) -> None:
         cfg.signet_set(11, 1)
     with pytest.raises(KeyError):
         cfg.signet_set(1, 6)
+
+
+def test_item_diamond_with_an_empty_value_is_none(tmp_path) -> None:
+    """A soul stone whose item_diamond_info.diamond is '' (the table is TEXT)
+    has no price; the caller refuses instead of raising."""
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "item_diamond_info.db")
+    db.execute("CREATE TABLE `item_diamond_info` (`entry` text PRIMARY KEY, `diamond` text)")
+    db.executemany("INSERT INTO item_diamond_info VALUES (?, ?)",
+                   [("104000", ""), ("105000", "280")])
+    db.commit()
+    db.close()
+    c = Config(tmp_path)
+    try:
+        assert c.item_diamond(104000) is None
+        assert c.item_diamond(105000) == 280
+        assert c.item_diamond(1) is None
+    finally:
+        c.close()

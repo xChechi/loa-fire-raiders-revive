@@ -276,3 +276,16 @@ def test_store7_expired_at_login_queues_5_2022(reg, cfg, world) -> None:
     (service, cmd, msg), = session.outbox
     assert (service, cmd) == (5, 2022)
     assert msg.store == 7
+
+
+def test_store7_with_no_soul_stone_table_does_not_appear(reg, cfg, world, monkeypatch) -> None:
+    """An empty item_diamond_info leaves store 7 nothing to take, so it does
+    not appear (the refusal path of _roll), and store 2 is unaffected."""
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    monkeypatch.setattr(cfg, "item_diamond_entries", lambda: [])
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99)) is False
+    assert _pushed(session, 7) == []
+    row = _row(conn, pid)
+    assert (int(row["legends_appear"]), int(row["legends_shown"])) == (0, 0)
+    assert int(row["legends_energy"]) == 400

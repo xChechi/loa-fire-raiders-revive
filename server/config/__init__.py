@@ -474,9 +474,13 @@ class Config:
 
     def item_diamond(self, entry: int) -> int | None:
         """item_diamond_info.diamond: what one soul stone is worth in store 7
-        (MysteryItemData.lua:50-55). The table stores both columns as TEXT."""
+        (MysteryItemData.lua:50-55). The table stores both columns as TEXT;
+        a missing row or a value that is not a number is None."""
         row = self._one("item_diamond_info", "item_diamond_info", "entry", str(int(entry)))
-        return None if row is None else int(row["diamond"])
+        try:
+            return None if row is None else int(row["diamond"])
+        except (TypeError, ValueError):
+            return None
 
     def item_diamond_entries(self) -> list[int]:
         return [int(r["entry"]) for r in self._all(

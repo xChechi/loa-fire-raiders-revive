@@ -140,13 +140,16 @@ def send_away(conn: sqlite3.Connection, pid: int, now: float) -> None:
     log.info("celestial merchant sent away by player %d", pid)
 
 
-def soul_stone(conn: sqlite3.Connection, cfg: Config, pid: int, rng) -> int:
+def soul_stone(conn: sqlite3.Connection, cfg: Config, pid: int, rng) -> int | None:
     """The soul stone store 7 takes this stay ("今天我想要…灵魂石",
     GameSceneOtherPanel.lua:428-431): an item_diamond_info entry, picked at
     random among those the player owns, or among all of them when the player
     owns none. The client names it but not how it is chosen; this rule is the
-    server's own (run 13 fix)."""
+    server's own (run 13 fix). None when the table is empty."""
     entries = cfg.item_diamond_entries()
+    if not entries:
+        log.warning("item_diamond_info is empty: store 7 has no soul stone to take")
+        return None
     owned = {int(r["entry"]) for r in db.items_of(conn, pid) if int(r["amount"]) > 0}
     pool = [e for e in entries if e in owned] or entries
     return pool[rng.randrange(len(pool))]
@@ -210,13 +213,16 @@ def _roll(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Se
     ):
         return False
 
+    stone = None
+    if store == LEGENDS_STORE:
+        stone = soul_stone(conn, cfg, pid, rng)
+        if stone is None:
+            return False
+        conn.execute("UPDATE players SET legends_item = ? WHERE id = ?", (stone, pid))
     at = int(now)
     permanent = store == STORE and is_permanent(store_row, player)
     stay = 0 if permanent else int(store_row["stay_time"])
     slots = json.dumps(shop.generate_slots(conn, cfg, player, store_row, rng))
-    stone = soul_stone(conn, cfg, pid, rng) if store == LEGENDS_STORE else None
-    if stone is not None:
-        conn.execute("UPDATE players SET legends_item = ? WHERE id = ?", (stone, pid))
     conn.execute(
         "INSERT INTO stores (player_id, store, lastupdate, slots, refresh_used, refresh_day)"
         " VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(player_id, store) DO UPDATE SET"

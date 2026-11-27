@@ -221,12 +221,15 @@ def handlers(
     def _balance(player: sqlite3.Row, currency: int) -> int:
         return int(player["gold" if currency == CURRENCY_GOLD else "diamond"])
 
-    def _stone(player: sqlite3.Row) -> int:
+    def _stone(player: sqlite3.Row) -> int | None:
         """Store 7's soul stone for this stay; a stay that began before
-        legends_item existed (0) gets one now."""
+        legends_item existed (0) gets one now. None when there is none to
+        pick (empty item_diamond_info)."""
         stone = int(player["legends_item"])
         if stone == 0:
             stone = mystery.soul_stone(conn, cfg, int(player["id"]), rng)
+            if stone is None:
+                return None
             conn.execute(
                 "UPDATE players SET legends_item = ? WHERE id = ?", (stone, int(player["id"]))
             )
@@ -255,6 +258,9 @@ def handlers(
                 mystery.expire(conn, cfg, registry, session, player, now, stores=(store,))
                 return _refused(name, STATUS_MERCHANT_GONE, f"store {store}: gone")
             appear = (int(player[col.appear]), 0 if permanent else int(player[col.stay]))
+        stone = _stone(player) if store == mystery.LEGENDS_STORE else None
+        if store == mystery.LEGENDS_STORE and stone is None:
+            return _refused(name, STATUS_INTERNAL, "store 7 has no soul stone to take")
         row = _load(player, store_row)
         if appear[0] == 0:
             # VIP >= vip_buy_level before any appearance: the store has been
@@ -285,7 +291,6 @@ def handlers(
             row = _load(player, store_row)
             log.info("store %d refreshed for player %d (refresh %d today)",
                      store, pid, int(row["refresh_used"]))
-        stone = _stone(player) if store == mystery.LEGENDS_STORE else None
         res = registry.message_class(name)(status=STATUS_OK)
         res.store.CopyFrom(client_store(registry, store_row, row, *appear, stone))
         fill_required(res)
@@ -318,6 +323,8 @@ def handlers(
             # item_diamond_info[stone].diamond) of the stay's stone
             # (LegendsUI.lua:200-206, ShopBuyPanel.lua:266-270).
             stone = _stone(player)
+            if stone is None:
+                return _refused(name, STATUS_INTERNAL, "store 7 has no soul stone to take")
             worth = cfg.item_diamond(stone) or 0
             if worth <= 0:
                 return _refused(name, STATUS_INTERNAL, f"stone {stone} has no diamond value")

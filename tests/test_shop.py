@@ -514,3 +514,31 @@ def test_divine_ruins_clear_unlocks_its_chapter_only(cfg, world) -> None:
     upsert_level(conn, pid, 5010000, star=1)          # first stage of 第2章
     upsert_level(conn, pid, 8010100, star=3)
     assert _store11_unlocks(conn, cfg) == {0, 5010000}
+
+
+def test_store7_with_no_soul_stone_table_refuses_327681(reg, cfg, merchant, monkeypatch) -> None:
+    """A stay from before legends_item with an empty item_diamond_info: the
+    query and a buy refuse 327681 instead of raising."""
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 30}
+    )
+    _seed_slots(conn, pid, 7, [700020])
+    conn.execute("UPDATE players SET legends_item = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    monkeypatch.setattr(cfg, "item_diamond_entries", lambda: [])
+    assert _query(reg, handlers, session, store=7).status == 327681
+    assert _buy(reg, handlers, session, store=7, index=0).status == 327681
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 30}
+
+
+def test_store7_stone_without_a_diamond_value_refuses_the_buy_327681(
+    reg, cfg, merchant, monkeypatch
+) -> None:
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 30}
+    )
+    _query(reg, handlers, session, store=7)
+    _seed_slots(conn, pid, 7, [700020])
+    monkeypatch.setattr(cfg, "item_diamond", lambda entry: None)
+    assert _buy(reg, handlers, session, store=7, index=0).status == 327681
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 30}
