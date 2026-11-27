@@ -225,9 +225,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             `GameToolsBtnPanel.lua:102-120`), so `memory.py` now answers `5_2039` with that
             notify, slot 19 = 1 while a chronicles box is claimable (player.py no longer
             registers `5_2039`). Fixed, not yet seen in the client.
-      - [ ] **`5_2169` can be answered empty:** the zero stub already sends an empty
+      - [x] **`5_2169` can be answered empty:** the zero stub already sends an empty
             `QueryAvatarListRes` and the avatar panel opens without a crash, also with an explicit
-            empty handler (tested on a throwaway export). Registering it is your call.
+            empty handler (tested on a throwaway export). `player.py` now registers it with the
+            empty list: the list holds the timed special heads (imgType 4,
+            `GruopInfoCtr.lua:162-181`), which the server has no source of. Fixed, not yet seen
+            in the client.
       - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
             floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
             never shown, so the early-finish price could not be checked in the client.

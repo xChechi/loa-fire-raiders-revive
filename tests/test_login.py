@@ -690,13 +690,12 @@ WAVE4_IDS = [
 
 
 def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
-    """The plan counts 222 ids; 221 are registered. A7 left 5_2169 out on
-    purpose (commit 9b409b4: an empty QueryAvatarListRes reaches Lua as an
-    empty table and GroupInfoHeadRenderPanel.lua:51 indexes data[1] of it),
-    so it stays unanswered until the emulator shows it is safe."""
+    """The plan counts 222 ids, all registered. A7 had left 5_2169 out
+    (commit 9b409b4); run 15 opened the avatar panel twice on an empty
+    QueryAvatarListRes with 0 Lua errors, so it is answered empty now."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
-    assert [k for k in WAVE4_IDS if k not in handlers] == [(5, 2169)]
-    assert len(handlers) == 221
+    assert [k for k in WAVE4_IDS if k not in handlers] == []
+    assert len(handlers) == 222

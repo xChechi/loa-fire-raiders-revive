@@ -814,3 +814,16 @@ def test_query_myself_sends_pets_and_devil_money(reg, cfg, row) -> None:
     assert res.player.devil_money == 340
     assert [(p.entry, p.star) for p in res.pets] == [(1000, 0), (3000, 2)]
     res.SerializeToString()
+
+
+def test_avatar_list_is_empty(reg, settings, cfg) -> None:
+    # 5_2169 QueryAvatarListReq: avatars[] are the timed special heads
+    # (imgType 4, deadlines[], GruopInfoCtr.lua:162-181). The server has no
+    # source of them (5_2027 refuses type 4), so the list is empty. Run 15
+    # opened the panel twice on this answer with 0 Lua errors.
+    conn = connect(settings.db_path)
+    handlers = player.handlers(reg, settings, conn, cfg)
+    res = handlers[(5, 2169)](None, reg.message_class("QueryAvatarListReq")())
+    assert res.DESCRIPTOR.name == "QueryAvatarListRes"
+    assert list(res.avatars) == [] and list(res.deadlines) == []
+    assert res.SerializeToString() == b""

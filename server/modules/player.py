@@ -352,6 +352,16 @@ def handlers(
         fill_required(res)
         return res
 
+    def avatar_list(session: Session, req):
+        """5_2169 QueryAvatarListReq: the timed special heads (imgType 4,
+        avatars[] with deadlines[], GruopInfoCtr.lua:162-181). The server has
+        no source of them (5_2027 refuses type 4), so the list is empty. Run
+        15 opened the avatar panel twice on this answer with 0 Lua errors
+        (docs/dev-loop.md section 7, run 15, B4)."""
+        res = registry.message_class("QueryAvatarListRes")()
+        fill_required(res)
+        return res
+
     def _variable(key: str) -> str:
         raw = cfg.variable(key)
         if raw in (None, ""):
@@ -464,6 +474,7 @@ def handlers(
         (5, 2005): query_myself,
         (5, 2027): change_avatar,
         (5, 2029): change_nickname,
+        (5, 2169): avatar_list,
         (5, 2317): game_ready,
         (5, 2623): level_reporters,
         (5, 2801): push_messages,
