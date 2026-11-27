@@ -181,6 +181,38 @@ def test_reply_last_sends_the_queued_frames_before_the_reply(reg, settings) -> N
     ]
 
 
+def test_reply_after_sends_only_the_first_queued_frames_before_the_reply(reg, settings) -> None:
+    """session.reply_after = n: the first n queued frames, the reply, then the
+    rest; for that frame only."""
+
+    def on_protocol(session: Session, req):
+        session.queue(5, 2008, reg.message_class("ClientNotification")(ident=1))
+        if req.issue == "split":
+            session.reply_after = 1
+        session.queue(5, 2022, reg.message_class("DisapperStoreNotify")(store=7))
+        return reg.message_class("ProtocolRes")(issue_required="ok")
+
+    def body(issue: str) -> bytes:
+        return reg.message_class("ProtocolReq")(issue=issue).SerializeToString()
+
+    async def scenario() -> list:
+        server = Server(reg, settings, {(3, 2005): on_protocol}, bind_host=BIND)
+        task, port = await _run_server(server)
+        client = await Client.connect(port)
+        order = []
+        for issue in ("split", "plain"):
+            await client.send(3, 2005, body(issue))
+            order.append([((f := await client.recv()).service, f.cmd) for _ in range(3)])
+        await client.close()
+        await _stop(task)
+        return order
+
+    assert asyncio.run(scenario()) == [
+        [(5, 2008), (3, 2006), (5, 2022)],
+        [(3, 2006), (5, 2008), (5, 2022)],
+    ]
+
+
 def test_unknown_id_gets_a_zero_filled_res(reg, settings) -> None:
     async def scenario() -> None:
         server = Server(reg, settings, {}, bind_host=BIND)

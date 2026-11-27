@@ -384,7 +384,32 @@ def test_level_up_pushes_essence_before_its_reply(reg, settings, cfg, world) -> 
     assert len(players) == 1
     assert players[0].flags & notify.flags_for(["signet_essence"])
     assert 485.0 in list(players[0].data)
-    assert session.reply_last is True
+    assert session.reply_last is False
+    assert session.reply_after == 1
+
+
+def test_worn_signet_level_up_sends_the_hero_notify_after_its_reply(reg, settings, cfg, world) -> None:
+    """StampUI.lua:368-372 redraws the equip view on a hero notify
+    (updateLeftInfo, :219-229) from g_roleData.signets, which only the 5_2738
+    reply refreshes (StampDataHelp:updateAfterAdvace, StampUI.lua:537). So
+    the essence notify goes before the reply and the hero notify after it."""
+    from server.db import grant_hero
+    from server.modules import notify
+
+    conn, pid, _h, session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    conn.execute("UPDATE players SET signet_essence = 1000 WHERE id = ?", (pid,))
+    conn.commit()
+    h = _sig_handlers(reg, settings, conn, cfg, FixedRng(0.5))
+    sid = _owned_signet(conn, cfg, pid, PART1)["id"]
+    h[(5, 2733)](session, reg.message_class("SignetEquipReq")(hero_entry=HERO, signet_id=sid))
+    session.outbox.clear()
+    h[(5, 2737)](session, reg.message_class("SignetLevelUpReq")(signet_id=sid))
+    idents = [m.ident for (s, c, m) in session.outbox if c == 2008]
+    assert idents[0] == notify.IDENT_PLAYER
+    assert notify.IDENT_HERO in idents[session.reply_after:]
+    assert idents[:session.reply_after] == [notify.IDENT_PLAYER]
+    assert session.reply_last is False
 
 
 def test_level_up_with_no_try_keeps_the_reply_first(reg, settings, cfg, world) -> None:
@@ -395,6 +420,7 @@ def test_level_up_with_no_try_keeps_the_reply_first(reg, settings, cfg, world) -
     h = _sig_handlers(reg, settings, conn, cfg, FixedRng(0.5))
     h[(5, 2737)](session, reg.message_class("SignetLevelUpReq")(signet_id=row["id"]))
     assert session.reply_last is False
+    assert session.reply_after == 0
 
 
 def test_extreme_level_up_pays_diamonds_until_success(reg, settings, cfg, world) -> None:

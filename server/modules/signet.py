@@ -609,8 +609,11 @@ def handlers(
                 "signet_essence": int(fresh["signet_essence"]),
             })
             # StampUI.lua:493-512 redraws the essence header from g_roleData
-            # when 5_2738 arrives, so the notify must land first (run 13).
-            session.reply_last = True
+            # when 5_2738 arrives, so this notify must land first (run 13).
+            # The hero notify below stays after the reply: its redraw
+            # (StampUI.lua:368-372, updateLeftInfo) reads g_roleData.signets,
+            # which only the reply refreshes (StampUI.lua:537).
+            session.reply_after = len(session.outbox)
             log.info("player %d: signet %d %d level-up tries (%d diamonds), +%d -> +%d",
                      pid, sid, tries, diamonds, int(row["level"]), level)
         if level != int(row["level"]) and int(row["hero"]):

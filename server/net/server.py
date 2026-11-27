@@ -96,6 +96,10 @@ class Session:
     # Set by a handler whose queued frames must reach the client before its
     # reply (events.award); dispatch clears it after every frame.
     reply_last: bool = False
+    # Set by a handler whose first `reply_after` queued frames, and only those,
+    # must reach the client before its reply (signet level-up); dispatch
+    # clears it after every frame.
+    reply_after: int = 0
 
     def queue(self, service: int, cmd: int, msg) -> None:
         self.outbox.append((service, cmd, msg))
@@ -219,14 +223,20 @@ class Server:
         if res is not None:
             if session.reply_last:
                 await self._flush(session)
+            elif session.reply_after:
+                await self._flush(session, session.reply_after)
             await self._reply(session, key, res)
         session.reply_last = False
+        session.reply_after = 0
         await self._flush(session)
 
-    async def _flush(self, session: Session) -> None:
-        """Send and clear whatever the handler queued. A notify id has no Req,
-        so these go out through Session.send directly, not through res_key."""
-        queued, session.outbox = session.outbox, []
+    async def _flush(self, session: Session, count: int | None = None) -> None:
+        """Send and clear whatever the handler queued (the first `count` frames
+        when given). A notify id has no Req, so these go out through
+        Session.send directly, not through res_key."""
+        if count is None:
+            count = len(session.outbox)
+        queued, session.outbox = session.outbox[:count], session.outbox[count:]
         for service, cmd, msg in queued:
             fill_required(msg)
             await session.send(service, cmd, msg)
