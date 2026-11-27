@@ -421,5 +421,112 @@ def test_client_hero_carries_wave4_fields(reg, cfg, tmp_path) -> None:
     row = heroes_of(conn, pid)[0]
     built = build_client_hero_with_runes(reg, cfg, row, runes_of(conn, row), conn=conn)
     assert built.model == 1000001
-    # The unit does not move until C1 wires the Wave 4 bonuses.
-    assert built.unit == fresh.unit
+    # C1 wired the Wave 4 bonuses: awaken idx 18 and upgrade soul (2, 4) count.
+    assert built.unit != fresh.unit
+    assert built.base_unit == fresh.base_unit
+
+
+# --- Wave 4 C1: the seven Wave 4 bonuses reach ClientHero.unit -----------------
+W4_GOD_SOUL = 1000                  # property 9, attack (test_godsoul)
+W4_PET = 1000                       # pet_info.model (test_pet)
+
+
+def _wave4_world(tmp_path, cfg):
+    """A level-72 player and one quality-40 hero with one entry per Wave 4
+    stat system: upgrade soul (1, 3), a worn divine soul, awaken idx 7,
+    godhead 0 at (2, 3), rune engraving level 1 over a level-1 rune, star
+    soul idx 1 unlocked at level 2, and one divine beast."""
+    from server.db import add_god_soul
+
+    conn = connect(tmp_path / "w4c1.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("UPDATE players SET level = 72 WHERE id = ?", (pid,))
+    hid = grant_hero(conn, pid, W3_HERO, 40, star=3, level=71)
+    conn.execute(
+        "UPDATE heroes SET upgrade_soul_idx = 1, upgrade_soul_level = 3, awaken = ?,"
+        " rune_develop_level = 1 WHERE id = ?",
+        (cfg.awaken_step(W3_HERO, 7)["entry"], hid),
+    )
+    sid = add_god_soul(conn, pid, W4_GOD_SOUL)
+    conn.execute("UPDATE god_souls SET hero = ?, position = 1 WHERE id = ?", (W3_HERO, sid))
+    conn.execute(
+        "INSERT INTO godhood (player_id, hero, idx, level, star) VALUES (?, ?, 0, 2, 3)",
+        (pid, W3_HERO),
+    )
+    conn.execute(
+        "INSERT INTO runes (player_id, hero, idx, level, rune_val) VALUES (?, ?, 0, 1, 0)",
+        (pid, W3_HERO),
+    )
+    conn.execute(
+        "INSERT INTO star_souls (player_id, hero, idx, unlocked, level) VALUES (?, ?, 1, 1, 2)",
+        (pid, W3_HERO),
+    )
+    conn.execute("INSERT INTO pets (player_id, entry, star) VALUES (?, ?, 0)", (pid, W4_PET))
+    conn.commit()
+    row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hid,)).fetchone()
+    return conn, pid, row
+
+
+def test_hero_unit_sums_wave4_bonuses(reg, cfg, tmp_path) -> None:
+    from server.modules import (
+        artifact, awaken, bless, breakthrough, godhood, godsoul, herodevelop, pet,
+        player, rebirth, runeseal, signet, starsoul, team, upgradesoul,
+    )
+    from server.modules.hero import (
+        NPC_UNIT_FIELDS, build_client_hero_with_runes, hero_notify_fields_with_runes,
+        runes_of,
+    )
+
+    conn, pid, row = _wave4_world(tmp_path, cfg)
+    runes = runes_of(conn, row)
+    wave2 = build_client_hero_with_runes(reg, cfg, row, runes)
+    wave3 = [m.bonus(conn, cfg, row)
+             for m in (herodevelop, bless, signet, breakthrough, rebirth, artifact)]
+    wave4 = [m.bonus(conn, cfg, row)
+             for m in (upgradesoul, godsoul, awaken, godhood, runeseal, starsoul, pet)]
+    assert all(wave4), [bool(p) for p in wave4]
+    built = build_client_hero_with_runes(reg, cfg, row, runes, conn=conn)
+    for field in NPC_UNIT_FIELDS:
+        extra = sum(p.get(field, 0.0) for p in (*wave3, *wave4))
+        got, plain = getattr(built.unit, field), getattr(wave2.unit, field)
+        if field == "max_hp":
+            # an int on the wire: the float sum is truncated once
+            assert abs(got - (plain + extra)) < 1
+        else:
+            assert got == pytest.approx(plain + extra, rel=1e-5), field
+    assert built.base_unit == wave2.base_unit
+    # The login payload, the notify fields and the fight unit carry the same.
+    player_row = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+    sent = player.build_query_myself_res(reg, cfg, conn, player_row).heroes
+    assert next(h for h in sent if h.entry == W3_HERO).unit == built.unit
+    fields = hero_notify_fields_with_runes(reg, cfg, row, runes, conn=conn)
+    assert (fields["power"], fields["max_hp"]) == (built.unit.power, built.unit.max_hp)
+    fight = team.build_fight_unit(reg, cfg, row, 1, runes, conn=conn)
+    assert fight.unit == built.unit
+
+
+def test_wave3_unit_unchanged_without_wave4_rows(reg, cfg, tmp_path) -> None:
+    """The Wave 3 world (player level 1, a quality-10 hero, no Wave 4 rows):
+    every Wave 4 bonus is empty, so unit is Wave 2 plus the six Wave 3 parts
+    exactly as before C1."""
+    from server.modules import (
+        artifact, awaken, bless, breakthrough, godhood, godsoul, herodevelop, pet,
+        rebirth, runeseal, signet, starsoul, upgradesoul,
+    )
+    from server.modules.hero import NPC_UNIT_FIELDS, build_client_hero_with_runes, runes_of
+
+    conn, _pid, row = _wave3_world(tmp_path, cfg)
+    runes = runes_of(conn, row)
+    assert [m.bonus(conn, cfg, row) for m in (
+        upgradesoul, godsoul, awaken, godhood, runeseal, starsoul, pet)] == [{}] * 7
+    wave2 = build_client_hero_with_runes(reg, cfg, row, runes)
+    wave3 = [m.bonus(conn, cfg, row)
+             for m in (herodevelop, bless, signet, breakthrough, rebirth, artifact)]
+    built = build_client_hero_with_runes(reg, cfg, row, runes, conn=conn)
+    for field in NPC_UNIT_FIELDS:
+        extra = sum(p.get(field, 0.0) for p in wave3)
+        got, plain = getattr(built.unit, field), getattr(wave2.unit, field)
+        if field == "max_hp":
+            assert abs(got - (plain + extra)) < 1
+        else:
+            assert got == pytest.approx(plain + extra, rel=1e-5), field

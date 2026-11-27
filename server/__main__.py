@@ -10,10 +10,11 @@ from pathlib import Path
 from server import db
 from server.config import Config
 from server.modules import (
-    activity, angel, angeladvance, angelglory, angeltrial, artifact, bag, bless,
-    breakthrough, buy, chat, checkin, events, gacha, godtower, goldtrial, guide,
-    hero, herodevelop, herotrial, level, login, mail, mojun, player, rebirth, rune,
-    shop, signet, team, train,
+    activity, angel, angeladvance, angelglory, angeltrial, artifact, awaken, bag,
+    bless, breakthrough, buy, chat, checkin, devilpalace, events, gacha, godhood,
+    godsoul, godtower, goldtrial, guide, helper, hero, herodevelop, herotrial,
+    level, login, mail, memory, mojun, pet, player, rebirth, rune, runeseal, shop,
+    signet, starsoul, team, train, upgradesoul,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -93,6 +94,17 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(godtower.handlers(registry, settings, conn, cfg))
     handlers.update(artifact.handlers(registry, settings, conn, cfg))
     handlers.update(angeladvance.handlers(registry, settings, conn, cfg))
+    # Wave 4 Phase B (plan 2026-11-27, C1).
+    handlers.update(upgradesoul.handlers(registry, settings, conn, cfg))
+    handlers.update(godsoul.handlers(registry, settings, conn, cfg))
+    handlers.update(memory.handlers(registry, settings, conn, cfg))
+    handlers.update(awaken.handlers(registry, settings, conn, cfg))
+    handlers.update(helper.handlers(registry, settings, conn, cfg))
+    handlers.update(godhood.handlers(registry, settings, conn, cfg))
+    handlers.update(devilpalace.handlers(registry, settings, conn, cfg))
+    handlers.update(runeseal.handlers(registry, settings, conn, cfg))
+    handlers.update(starsoul.handlers(registry, settings, conn, cfg))
+    handlers.update(pet.handlers(registry, settings, conn, cfg))
     return handlers
 
 

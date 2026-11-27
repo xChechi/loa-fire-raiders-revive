@@ -668,3 +668,35 @@ def test_build_handlers_covers_wave3_ids(reg, settings) -> None:
     assert len(WAVE3_IDS) == len(set(WAVE3_IDS)) == 51
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE3_IDS if k not in handlers] == []
+
+
+# Every IMPL/ANS Req of the Wave 4 inventory (plan 2026-11-27, "Req
+# inventory"): A7, then B1-B10.
+WAVE4_IDS = [
+    (5, 2027), (5, 2029), (5, 2169),
+    (5, 2883),
+    *[(5, cmd) for cmd in (2861, 2863, 2865, 2867, 2869, 2873, 2875, 2877, 2879, 2881)],
+    *[(5, cmd) for cmd in (2673, 2675, 2677, 2679, 2681, 2683, 2685, 2687, 2689, 2691,
+                           2693)],
+    (5, 2641),
+    (5, 2769), (5, 2771), (5, 2773), (5, 2775),
+    (5, 2823), (5, 2825),
+    *[(5, cmd) for cmd in (2827, 2829, 2831, 2833, 2837, 2839, 2843, 2847, 2849,
+                           2835, 2845)],
+    (5, 2841),
+    (5, 2887), (5, 2889), (5, 2891), (5, 2893),
+    (5, 2939), (5, 2941),
+]
+
+
+def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
+    """The plan counts 222 ids; 221 are registered. A7 left 5_2169 out on
+    purpose (commit 9b409b4: an empty QueryAvatarListRes reaches Lua as an
+    empty table and GroupInfoHeadRenderPanel.lua:51 indexes data[1] of it),
+    so it stays unanswered until the emulator shows it is safe."""
+    from server.__main__ import build_handlers
+
+    assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
+    handlers = build_handlers(reg, settings)
+    assert [k for k in WAVE4_IDS if k not in handlers] == [(5, 2169)]
+    assert len(handlers) == 221

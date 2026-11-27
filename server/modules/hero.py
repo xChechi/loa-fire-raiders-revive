@@ -167,10 +167,19 @@ def wave3_bonus(
     """Add the bonus() of hero develop, blessing, signets, breakthrough,
     rebirth and artifacts to `bonus`, as rune_bonus does for runes. The
     artifact numbers are the player's equipped set, the same for every hero
-    (artifact.bonus). Imported here: those modules import this one."""
-    from server.modules import artifact, bless, breakthrough, herodevelop, rebirth, signet
+    (artifact.bonus). Imported here: those modules import this one.
 
-    for module in (herodevelop, bless, signet, breakthrough, rebirth, artifact):
+    Wave 4 (C1) adds upgrade soul, divine soul, awakening, divinity, rune
+    engraving, star soul and divine beasts. None of their bonus() builds a
+    ClientHero, so this does not recurse; godhood and starsoul return {}
+    below their function level (and starsoul below hero quality 40)."""
+    from server.modules import (
+        artifact, awaken, bless, breakthrough, godhood, godsoul, herodevelop, pet,
+        rebirth, runeseal, signet, starsoul, upgradesoul,
+    )
+
+    for module in (herodevelop, bless, signet, breakthrough, rebirth, artifact,
+                   upgradesoul, godsoul, awaken, godhood, runeseal, starsoul, pet):
         for field, value in module.bonus(conn, cfg, row).items():
             bonus[field] = bonus.get(field, 0.0) + value
     return bonus
