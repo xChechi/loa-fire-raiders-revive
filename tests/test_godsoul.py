@@ -256,3 +256,168 @@ def test_bag_full_refused_338150(reg, cfg, settings, world, caplog) -> None:
     res = handlers[(5, 2863)](session, reg.message_class("PrayOnceReq")())
     assert res.god_soul_id == 1000
     assert len(_souls(conn, pid)) == 101
+
+
+# --- commit 2: growth and equip -------------------------------------------------
+HERO = 100000
+
+
+def _cs(reg, row):
+    return reg.message_class("ClientGodSoul")(
+        entry=int(row["entry"]), experience=int(row["exp"]), level=int(row["level"]),
+        hero=int(row["hero"]), position=int(row["position"]),
+    )
+
+
+def _soul(conn, sid):
+    return conn.execute("SELECT * FROM god_souls WHERE id = ?", (sid,)).fetchone()
+
+
+def _hero_notes(session):
+    return [m for m in _queued(session, 5, 2008) if m.ident == notify.IDENT_HERO]
+
+
+def test_devour_into_soul_levels_it(reg, cfg, settings, world) -> None:
+    conn, pid, session = world
+    target = add_god_soul(conn, pid, 1000)
+    food = [add_god_soul(conn, pid, 1000), add_god_soul(conn, pid, 1000),
+            add_god_soul(conn, pid, 2000)]
+    conn.execute("UPDATE god_souls SET level = 2, exp = 3 WHERE id = ?", (food[2],))
+    conn.commit()
+    handlers = _h(reg, settings, conn, cfg)
+    req = reg.message_class("DevourGodSoulReq")(
+        god_soul_id=_cs(reg, _soul(conn, target)),
+        get_off_god_soul_id=[_cs(reg, _soul(conn, s)) for s in food], opt=1,
+    )
+    res = handlers[(5, 2873)](session, req)
+    # 2 + 2 + (14 + 3) = 21 exp: level 2 costs 12, level 3 costs 12 -> L2, 9 exp.
+    assert (res.god_soul_info.entry, res.god_soul_info.level,
+            res.god_soul_info.experience, res.exp) == (1000, 2, 9, 0)
+    assert [int(r["id"]) for r in _souls(conn, pid)] == [target]
+    assert (int(_soul(conn, target)["level"]), int(_soul(conn, target)["exp"])) == (2, 9)
+    # opt 2: the food goes into the pool.
+    more = add_god_soul(conn, pid, 1100)
+    req = reg.message_class("DevourGodSoulReq")(
+        get_off_god_soul_id=[_cs(reg, _soul(conn, more))], opt=2,
+    )
+    res = handlers[(5, 2873)](session, req)
+    assert res.exp == 4 and not res.HasField("god_soul_info")
+    assert int(_player(conn, pid)["god_soul_pool"]) == 4
+    assert [int(r["id"]) for r in _souls(conn, pid)] == [target]
+
+
+def test_devour_higher_type_refused_337002(reg, cfg, settings, world, caplog) -> None:
+    conn, pid, session = world
+    target, food = add_god_soul(conn, pid, 1000), add_god_soul(conn, pid, 1100)
+    req = reg.message_class("DevourGodSoulReq")(
+        god_soul_id=_cs(reg, _soul(conn, target)),
+        get_off_god_soul_id=[_cs(reg, _soul(conn, food))], opt=1,
+    )
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        res = _h(reg, settings, conn, cfg)[(5, 2873)](session, req)
+    assert "337002" in caplog.text
+    assert (res.god_soul_info.level, res.god_soul_info.experience) == (1, 0)
+    assert len(_souls(conn, pid)) == 2
+
+
+def test_pool_upgrade_until_next_level(reg, cfg, settings, world, caplog) -> None:
+    conn, pid, session = world
+    sid = add_god_soul(conn, pid, 1000)
+    conn.execute("UPDATE god_souls SET exp = 5 WHERE id = ?", (sid,))
+    conn.execute("UPDATE players SET god_soul_pool = 20 WHERE id = ?", (pid,))
+    conn.commit()
+    handlers = _h(reg, settings, conn, cfg)
+    req = reg.message_class("GodSoulExpPoolUpgradeReq")(god_soul=_cs(reg, _soul(conn, sid)))
+    res = handlers[(5, 2877)](session, req)
+    # level 2 needs 12: 7 from the pool, the rest stays.
+    assert (res.god_soul.level, res.god_soul.experience, res.exp_pool) == (2, 0, 13)
+    req = reg.message_class("GodSoulExpPoolUpgradeReq")(god_soul=_cs(reg, _soul(conn, sid)))
+    res = handlers[(5, 2877)](session, req)
+    assert (res.god_soul.level, res.god_soul.experience, res.exp_pool) == (3, 0, 1)
+    # The pool runs dry before level 4 (24): it all goes in.
+    req = reg.message_class("GodSoulExpPoolUpgradeReq")(god_soul=_cs(reg, _soul(conn, sid)))
+    res = handlers[(5, 2877)](session, req)
+    assert (res.god_soul.level, res.god_soul.experience, res.exp_pool) == (3, 1, 0)
+    req = reg.message_class("GodSoulExpPoolUpgradeReq")(god_soul=_cs(reg, _soul(conn, sid)))
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        handlers[(5, 2877)](session, req)
+    assert "338148" in caplog.text
+    conn.execute("UPDATE god_souls SET level = 20, exp = 0 WHERE id = ?", (sid,))
+    conn.execute("UPDATE players SET god_soul_pool = 100 WHERE id = ?", (pid,))
+    conn.commit()
+    req = reg.message_class("GodSoulExpPoolUpgradeReq")(god_soul=_cs(reg, _soul(conn, sid)))
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        res = handlers[(5, 2877)](session, req)
+    assert "338147" in caplog.text
+    assert (res.god_soul.level, res.exp_pool) == (20, 100)
+
+
+def test_equip_position5_needs_quality50(reg, cfg, settings, world, caplog) -> None:
+    from server.db import grant_hero
+    conn, pid, session = world
+    grant_hero(conn, pid, HERO, 44)
+    sid = add_god_soul(conn, pid, 1000)
+    handlers = _h(reg, settings, conn, cfg)
+    req = reg.message_class("GodSoulEquipReq")(
+        position=5, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, sid)))
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        handlers[(5, 2875)](session, req)
+    assert "338017" in caplog.text
+    assert int(_soul(conn, sid)["hero"]) == 0
+    assert _hero_notes(session) == []
+    conn.execute("UPDATE heroes SET quality = 50 WHERE player_id = ?", (pid,))
+    conn.commit()
+    handlers[(5, 2875)](session, req)
+    assert (int(_soul(conn, sid)["hero"]), int(_soul(conn, sid)["position"])) == (HERO, 5)
+    [note] = _hero_notes(session)
+    assert note.refer == HERO
+    assert note.flags & notify.flags_for(["god_soul_ability"], notify.HERO_FIELDS)
+    # Unload puts it back in the bag.
+    req = reg.message_class("GodSoulUnloadReq")(
+        position=5, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, sid)))
+    handlers[(5, 2879)](session, req)
+    assert (int(_soul(conn, sid)["hero"]), int(_soul(conn, sid)["position"])) == (0, 0)
+    assert len(_hero_notes(session)) == 2
+
+
+def test_equip_duplicate_property_refused_338165(reg, cfg, settings, world, caplog) -> None:
+    from server.db import grant_hero
+    conn, pid, session = world
+    grant_hero(conn, pid, HERO, 50)
+    first, second = add_god_soul(conn, pid, 1000), add_god_soul(conn, pid, 1100)
+    handlers = _h(reg, settings, conn, cfg)
+    req = reg.message_class("GodSoulEquipReq")(
+        position=1, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, first)))
+    handlers[(5, 2875)](session, req)
+    # 1100 is property 9 too: not at another position ...
+    req = reg.message_class("GodSoulEquipReq")(
+        position=2, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, second)))
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        handlers[(5, 2875)](session, req)
+    assert "338165" in caplog.text
+    assert int(_soul(conn, second)["hero"]) == 0
+    # ... but it may replace the one at position 1, which goes back to the bag.
+    req = reg.message_class("GodSoulEquipReq")(
+        position=1, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, second)))
+    handlers[(5, 2875)](session, req)
+    assert (int(_soul(conn, second)["hero"]), int(_soul(conn, second)["position"])) == (HERO, 1)
+    assert (int(_soul(conn, first)["hero"]), int(_soul(conn, first)["position"])) == (0, 0)
+
+
+def test_bonus_sums_equipped_souls(reg, cfg, settings, world) -> None:
+    from server.db import grant_hero
+    conn, pid, session = world
+    grant_hero(conn, pid, HERO, 50)
+    attack, hp = add_god_soul(conn, pid, 1000), add_god_soul(conn, pid, 4000)
+    add_god_soul(conn, pid, 2000)                     # in the bag: no stats
+    conn.execute("UPDATE god_souls SET hero = ?, position = 1 WHERE id = ?", (HERO, attack))
+    conn.execute("UPDATE god_souls SET hero = ?, position = 2, level = 3 WHERE id = ?",
+                 (HERO, hp))
+    conn.commit()
+    hero_row = conn.execute("SELECT * FROM heroes WHERE player_id = ?", (pid,)).fetchone()
+    atk = float(cfg.god_soul_value(1000, 1)["property_value"])      # 14, property 9
+    life = float(cfg.god_soul_value(4000, 3)["property_value"])     # property 1
+    assert godsoul.bonus(conn, cfg, hero_row) == {
+        "power": atk, "magic": atk, "max_hp": life,
+    }

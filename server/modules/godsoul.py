@@ -55,6 +55,45 @@ picks tower 4 with its soul_call_up_rate, else tower 5, and rolls there. A
 soul whose type_id is listed in soul_type[] becomes its level-1
 exchange_experience in the pool. No pool cap.
 
+Growth and equip (commit 2):
+
+- A soul's `experience` is the exp held towards the next level; level L+1
+  costs god_soul_level_exp_info(type, L+1).upgrade_need_experience, and at
+  level 20 (no row 21) the rest stays in experience (HeroSoulData:addExp,
+  HeroSoulData.lua:342-369, 325-335).
+- 5_2873 DevourGodSoulReq {god_soul_id, get_off_god_soul_id[], opt}: opt 1
+  feeds a target soul, opt 2 (no target) the pool (HeroSoulSwallowPanel.lua:
+  383-416). The food is bag souls only (getAllUnEquippedSoul, HeroSoulData.
+  lua:141-154); each is worth exchange_experience(type, level) + experience
+  (HeroSoulSwallowPanel.lua:617-627). The client refuses an empty choice
+  (h19051) and food of a higher type_id than the target (h19069/h19070,
+  HeroSoulSwallowPanel.lua:386-399, 486-488, 702-713); the panel does not
+  open for a soul at the top level (h19063, HeroSoulInfoPanel.lua:279-298).
+  Res {god_soul_info, exp}: god_soul_info replaces the target, exp is added to
+  exp_pool (HeroSoulSwallowPanel.lua:53-68).
+- 5_2877 GodSoulExpPoolUpgradeReq {god_soul}: the client refuses an empty pool
+  (h19020, HeroSoulCtrl.lua:197-216). O-W4-11: the pool pays until the next
+  level or until it is empty. Res {god_soul, exp_pool} (HeroSoulCtrl.lua:
+  503-514).
+- 5_2875 GodSoulEquipReq {position, hero_entry, god_soul} and 5_2879
+  GodSoulUnloadReq {position, hero_entry, god_soul}: both Res are EMPTY and the
+  client applies the change itself (Global constraints, Status): equip puts
+  the soul at (hero, position) and the soul there back in the bag
+  (EquipSoulToHero, HeroSoulData.lua:590-619, on 5_2876 HeroSoulCtrl.lua:
+  450-462); unload frees (hero, position) (HeroSoulData.lua:576-588, on 5_2880
+  HeroSoulInfoPanel.lua:36-47). The client's own pre-checks, the only refusals
+  here: a hero is selected; no soul of the same property_id at another
+  position of that hero (h19065, HeroSoulCtrl.lua:284-306); the position is
+  not locked: position k opens at hero quality GOD_SOUL_HERO_UNLOCK[k]
+  (HeroSoulPanel.lua:280-288, HeroEquippedSoulItem.lua:200-204). A soul worn
+  by another hero is unloaded by a 5_2879 sent just before (HeroSoulCtrl.lua:
+  345-352), so the equip's god_soul still names the old hero: it is matched
+  in the bag as well.
+- The client never sums soul stats; it shows ClientHero.god_soul_ability
+  (HeroSoulPanel.lua:292, HeroSoulCtrl.lua:46-72). A6 (power) was skipped, so
+  god_soul_ability is 0. bonus() is the souls' property_value on unit fields
+  (signet.ATTR_FIELDS); C1 adds it to the unit.
+
 None of these Res has a `status` field, so a refusal changes nothing, logs a
 WARNING with the code and answers the current state.
 """
@@ -83,6 +122,17 @@ STATUS_NO_ITEM = 327942          # language.db 没有足够道具
 STATUS_LEVEL = 327957            # language.db 未满足此玩法的等级
 STATUS_BUDGET = 338149           # language.db 神魂多次祈福请求的金币不足
 STATUS_BAG_FULL = 338150         # language.db 玩家背包中的神魂数量已经达到极限
+STATUS_NO_SOUL = 338146          # language.db 不存在该神魂
+STATUS_MAX_LEVEL = 338147        # language.db 该神魂等级已达到上限
+STATUS_POOL_EMPTY = 338148       # language.db 神魂经验池为0
+STATUS_POSITION = 338159         # language.db 神魂达到上限
+STATUS_DUPLICATE = 338165        # language.db 属性类型重复
+STATUS_NOT_FOOD = 337002         # language.db 材料不可被吞噬
+STATUS_NO_HERO = 327941          # language.db 英雄不存在
+STATUS_QUALITY = 338017          # language.db 英雄品质不够
+
+POSITIONS = 6                    # HeroSoulData.lua:467-471
+GOD_SOUL_ABILITY = 0             # A6 power skipped: no client formula (O-W4-3)
 
 _default_rng = random.SystemRandom()
 
@@ -137,6 +187,54 @@ def move_tower(cfg: Config, tower: int, rng: random.Random) -> int:
     if r < advance + stay:
         return tower
     return 1
+
+
+def _next_need(cfg: Config, type_id: int, level: int) -> int | None:
+    """upgrade_need_experience of level + 1; None at the top (no row)."""
+    try:
+        return int(cfg.god_soul_level(type_id, level + 1)["upgrade_need_experience"])
+    except KeyError:
+        return None
+
+
+def add_exp(cfg: Config, entry: int, level: int, exp: int, gain: int) -> tuple[int, int]:
+    """(level, experience) after `gain` exp (HeroSoulData:addExp)."""
+    type_id = int(cfg.god_soul(entry)["type_id"])
+    left = exp + gain
+    need = _next_need(cfg, type_id, level)
+    while need is not None and left >= need:
+        left -= need
+        level += 1
+        need = _next_need(cfg, type_id, level)
+    return level, left
+
+
+def food_value(cfg: Config, row) -> int:
+    """exchange_experience(type, level) + held experience
+    (HeroSoulSwallowPanel.lua:623-627)."""
+    type_id = int(cfg.god_soul(int(row["entry"]))["type_id"])
+    return int(cfg.god_soul_level(type_id, int(row["level"]))["exchange_experience"]) \
+        + int(row["exp"])
+
+
+def bonus(conn: sqlite3.Connection, cfg: Config, hero_row) -> dict[str, float]:
+    """Σ god_soul_property_value_info(entry, level).property_value of the
+    souls the hero wears, on unit fields by property_id (signet.ATTR_FIELDS:
+    9 attack is power and magic). A property no field maps raises."""
+    from server.modules.signet import ATTR_FIELDS
+
+    out: dict[str, float] = {}
+    for row in conn.execute(
+        "SELECT * FROM god_souls WHERE player_id = ? AND hero = ? ORDER BY id",
+        (int(hero_row["player_id"]), int(hero_row["entry"])),
+    ):
+        value = cfg.god_soul_value(int(row["entry"]), int(row["level"]))
+        kind = int(value["property_id"])
+        if kind not in ATTR_FIELDS:
+            raise KeyError(f"god soul property_id {kind} has no unit field")
+        for field in ATTR_FIELDS[kind]:
+            out[field] = out.get(field, 0.0) + float(value["property_value"])
+    return out
 
 
 def _build_soul(registry: Registry, row) -> object:
@@ -349,11 +447,226 @@ def handlers(
                  pid, 1 if times == 1 else 10, cost, list(res.god_soul_id), tower)
         return res
 
+    # --- growth and equip ----------------------------------------------------
+    def _find(pid: int, cs, exclude=(), anywhere: bool = True):
+        """The oldest row matching a ClientGodSoul. With anywhere=False only
+        (entry, level, experience) in the bag are matched."""
+        sql = ("SELECT * FROM god_souls WHERE player_id = ? AND entry = ? AND level = ?"
+               " AND exp = ?")
+        args = [pid, int(cs.entry), int(cs.level), int(cs.experience)]
+        if anywhere:
+            sql += " AND hero = ? AND position = ?"
+            args += [int(cs.hero), int(cs.position)]
+        else:
+            sql += " AND hero = 0"
+        if exclude:
+            sql += f" AND id NOT IN ({','.join('?' * len(exclude))})"
+            args += [int(x) for x in exclude]
+        return conn.execute(sql + " ORDER BY id", args).fetchone()
+
+    def _soul(sid: int):
+        return conn.execute("SELECT * FROM god_souls WHERE id = ?", (int(sid),)).fetchone()
+
+    def _hero(pid: int, entry: int):
+        return conn.execute(
+            "SELECT * FROM heroes WHERE player_id = ? AND entry = ? ORDER BY id",
+            (pid, int(entry)),
+        ).fetchone()
+
+    def _hero_changed(session: Session, pid: int, entry: int) -> None:
+        """god_soul_ability, and the unit stats and ability as the hero is
+        built now (the soul stats join the unit in C1)."""
+        from server.modules import hero as hero_mod
+
+        row = _hero(pid, entry)
+        if row is None:
+            return
+        fields = hero_mod.hero_notify_fields_with_runes(
+            registry, cfg, row, hero_mod.runes_of(conn, row), conn=conn
+        )
+        notify.hero_changed(registry, session, entry,
+                            {**fields, "god_soul_ability": GOD_SOUL_ABILITY})
+
+    def _type(row) -> int:
+        return int(cfg.god_soul(int(row["entry"]))["type_id"])
+
+    # 5_2873 DevourGodSoulReq {god_soul_id, get_off_god_soul_id[], opt}
+    #   -> {god_soul_info, exp}
+    def devour(session: Session, req):
+        player = _player(session)
+        pid, opt = int(player["id"]), int(req.opt)
+        name = "5_2873 DevourGodSoulRes"
+        res = registry.message_class("DevourGodSoulRes")()
+        target = _find(pid, req.god_soul_id) if opt == 1 else None
+        if opt == 1 and target is not None:
+            res.god_soul_info.CopyFrom(_build_soul(registry, target))
+
+        def refuse(status: int, why: str):
+            _warn(name, status, why)
+            fill_required(res)
+            return res
+
+        if _locked(player):
+            return refuse(STATUS_LEVEL, f"player level {player['level']}")
+        if opt not in (1, 2):
+            return refuse(STATUS_NO_SOUL, f"opt {opt}")
+        if opt == 1 and target is None:
+            return refuse(STATUS_NO_SOUL, f"target {req.god_soul_id}")
+        food: list = []
+        for cs in req.get_off_god_soul_id:
+            row = _find(pid, cs, exclude=[r["id"] for r in food]
+                        + ([target["id"]] if target is not None else []))
+            if row is None or int(row["hero"]):
+                return refuse(STATUS_NO_SOUL, f"food {cs.entry} L{cs.level} not in the bag")
+            food.append(row)
+        if not food:
+            return refuse(STATUS_NO_SOUL, "no food")
+        if target is not None:
+            if _next_need(cfg, _type(target), int(target["level"])) is None:
+                return refuse(STATUS_MAX_LEVEL, f"soul {target['id']} at level {target['level']}")
+            higher = [int(r["id"]) for r in food if _type(r) > _type(target)]
+            if higher:
+                return refuse(STATUS_NOT_FOOD, f"food {higher} above type {_type(target)}")
+        gain = sum(food_value(cfg, r) for r in food)
+        conn.executemany("DELETE FROM god_souls WHERE id = ?", [(int(r["id"]),) for r in food])
+        if target is None:
+            conn.execute("UPDATE players SET god_soul_pool = god_soul_pool + ? WHERE id = ?",
+                         (gain, pid))
+            res.exp = gain
+        else:
+            level, exp = add_exp(cfg, int(target["entry"]), int(target["level"]),
+                                 int(target["exp"]), gain)
+            conn.execute("UPDATE god_souls SET level = ?, exp = ? WHERE id = ?",
+                         (level, exp, int(target["id"])))
+        conn.commit()
+        log.info("player %d devoured %d souls for %d exp into %s", pid, len(food), gain,
+                 "the pool" if target is None else f"soul {target['id']}")
+        if target is not None:
+            fresh = _soul(target["id"])
+            res.god_soul_info.CopyFrom(_build_soul(registry, fresh))
+            if int(fresh["hero"]) and int(fresh["level"]) != int(target["level"]):
+                _hero_changed(session, pid, int(fresh["hero"]))
+        fill_required(res)
+        return res
+
+    # 5_2877 GodSoulExpPoolUpgradeReq {god_soul} -> {god_soul, exp_pool}
+    def pool_upgrade(session: Session, req):
+        player = _player(session)
+        pid, pool = int(player["id"]), int(player["god_soul_pool"])
+        name = "5_2877 GodSoulExpPoolUpgradeRes"
+        row = _find(pid, req.god_soul)
+        res = registry.message_class("GodSoulExpPoolUpgradeRes")(exp_pool=pool)
+        if row is not None:
+            res.god_soul.CopyFrom(_build_soul(registry, row))
+        need = None if row is None else _next_need(cfg, _type(row), int(row["level"]))
+        if _locked(player):
+            _warn(name, STATUS_LEVEL, f"player level {player['level']}")
+        elif row is None:
+            _warn(name, STATUS_NO_SOUL, f"soul {req.god_soul}")
+        elif need is None:
+            _warn(name, STATUS_MAX_LEVEL, f"soul {row['id']} at level {row['level']}")
+        elif pool <= 0:
+            _warn(name, STATUS_POOL_EMPTY, f"pool {pool}")
+        else:
+            spent = min(pool, need - int(row["exp"]))
+            level, exp = add_exp(cfg, int(row["entry"]), int(row["level"]), int(row["exp"]), spent)
+            conn.execute("UPDATE god_souls SET level = ?, exp = ? WHERE id = ?",
+                         (level, exp, int(row["id"])))
+            conn.execute("UPDATE players SET god_soul_pool = god_soul_pool - ? WHERE id = ?",
+                         (spent, pid))
+            conn.commit()
+            log.info("player %d: soul %d took %d pool exp, L%d -> L%d", pid, int(row["id"]),
+                     spent, int(row["level"]), level)
+            res.god_soul.CopyFrom(_build_soul(registry, _soul(row["id"])))
+            res.exp_pool = pool - spent
+            if int(row["hero"]) and level != int(row["level"]):
+                _hero_changed(session, pid, int(row["hero"]))
+        fill_required(res)
+        return res
+
+    # 5_2875 GodSoulEquipReq {position, hero_entry, god_soul} -> {} (empty)
+    def equip(session: Session, req):
+        player = _player(session)
+        pid, entry, position = int(player["id"]), int(req.hero_entry), int(req.position)
+        name = "5_2875 GodSoulEquipRes"
+        answer = _res("GodSoulEquipRes")
+        hero_row = _hero(pid, entry)
+        row = _find(pid, req.god_soul) or _find(pid, req.god_soul, anywhere=False)
+        unlock = [int(x) for x in str(cfg.variable("GOD_SOUL_HERO_UNLOCK") or "").split(",") if x]
+        if len(unlock) != POSITIONS:
+            raise KeyError(f"variables.GOD_SOUL_HERO_UNLOCK has {len(unlock)} positions")
+        if _locked(player):
+            _warn(name, STATUS_LEVEL, f"player level {player['level']}")
+            return answer
+        if not 1 <= position <= POSITIONS:
+            _warn(name, STATUS_POSITION, f"position {position}")
+            return answer
+        if hero_row is None:
+            _warn(name, STATUS_NO_HERO, f"hero {entry}")
+            return answer
+        from server.modules import hero as hero_mod
+
+        quality = int(hero_mod.quality_row_for(cfg, entry, int(hero_row["quality"]))["quality"])
+        if quality < unlock[position - 1]:
+            _warn(name, STATUS_QUALITY,
+                  f"hero {entry} quality {quality} < {unlock[position - 1]} at position {position}")
+            return answer
+        if row is None:
+            _warn(name, STATUS_NO_SOUL, f"soul {req.god_soul}")
+            return answer
+        prop = int(cfg.god_soul(int(row["entry"]))["property_id"])
+        for worn in conn.execute(
+            "SELECT * FROM god_souls WHERE player_id = ? AND hero = ? AND position != ?"
+            " AND id != ?", (pid, entry, position, int(row["id"])),
+        ).fetchall():
+            if int(cfg.god_soul(int(worn["entry"]))["property_id"]) == prop:
+                _warn(name, STATUS_DUPLICATE,
+                      f"hero {entry} wears property {prop} at position {worn['position']}")
+                return answer
+        old_hero = int(row["hero"])
+        conn.execute(
+            "UPDATE god_souls SET hero = 0, position = 0 WHERE player_id = ? AND hero = ?"
+            " AND position = ? AND id != ?", (pid, entry, position, int(row["id"])),
+        )
+        conn.execute("UPDATE god_souls SET hero = ?, position = ? WHERE id = ?",
+                     (entry, position, int(row["id"])))
+        conn.commit()
+        log.info("player %d: soul %d on hero %d position %d", pid, int(row["id"]), entry, position)
+        if old_hero and old_hero != entry:
+            _hero_changed(session, pid, old_hero)
+        _hero_changed(session, pid, entry)
+        return answer
+
+    # 5_2879 GodSoulUnloadReq {position, hero_entry, god_soul} -> {} (empty)
+    def unload(session: Session, req):
+        player = _player(session)
+        pid, entry, position = int(player["id"]), int(req.hero_entry), int(req.position)
+        name = "5_2879 GodSoulUnloadRes"
+        row = conn.execute(
+            "SELECT * FROM god_souls WHERE player_id = ? AND hero = ? AND position = ?"
+            " ORDER BY id", (pid, entry, position),
+        ).fetchone() if entry else None
+        if _locked(player):
+            _warn(name, STATUS_LEVEL, f"player level {player['level']}")
+        elif row is None:
+            _warn(name, STATUS_NO_SOUL, f"no soul on hero {entry} position {position}")
+        else:
+            conn.execute("UPDATE god_souls SET hero = 0, position = 0 WHERE id = ?",
+                         (int(row["id"]),))
+            conn.commit()
+            log.info("player %d: soul %d off hero %d", pid, int(row["id"]), entry)
+            _hero_changed(session, pid, entry)
+        return _res("GodSoulUnloadRes")
+
     return {
         (5, 2861): query,
         (5, 2863): pray_once,
         (5, 2865): pray_step,
         (5, 2867): pray_stop,
         (5, 2869): call_up,
+        (5, 2873): devour,
+        (5, 2875): equip,
+        (5, 2877): pool_upgrade,
+        (5, 2879): unload,
         (5, 2881): pray_settle,
     }
