@@ -125,7 +125,7 @@ STATUS_BAG_FULL = 338150         # language.db 玩家背包中的神魂数量已
 STATUS_NO_SOUL = 338146          # language.db 不存在该神魂
 STATUS_MAX_LEVEL = 338147        # language.db 该神魂等级已达到上限
 STATUS_POOL_EMPTY = 338148       # language.db 神魂经验池为0
-STATUS_POSITION = 338159         # language.db 神魂达到上限
+STATUS_BAD_INPUT = 338166        # language.db 输入有误 (bad position, bad call-up times)
 STATUS_DUPLICATE = 338165        # language.db 属性类型重复
 STATUS_NOT_FOOD = 337002         # language.db 材料不可被吞噬
 STATUS_NO_HERO = 327941          # language.db 英雄不存在
@@ -409,7 +409,7 @@ def handlers(
         fill_required(res)
         coupon = _var_int(cfg, "GOD_SOUL_CALL_UP_COUPON_ID")
         if times not in (1, 2):
-            _warn(name, STATUS_NO_ITEM, f"times {times}")
+            _warn(name, STATUS_BAD_INPUT, f"times {times}")
             return res
         cost = _var_int(cfg, "GOD_SOUL_CALL_UP_COUPON_COST" if times == 1
                         else "GOD_SOUL_CALL_UP_COUPON_TENTH_COST")
@@ -599,7 +599,7 @@ def handlers(
             _warn(name, STATUS_LEVEL, f"player level {player['level']}")
             return answer
         if not 1 <= position <= POSITIONS:
-            _warn(name, STATUS_POSITION, f"position {position}")
+            _warn(name, STATUS_BAD_INPUT, f"position {position}")
             return answer
         if hero_row is None:
             _warn(name, STATUS_NO_HERO, f"hero {entry}")

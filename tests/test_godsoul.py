@@ -238,6 +238,20 @@ def test_callup_ten_costs_10_coupons(reg, cfg, settings, world) -> None:
     assert int(_player(conn, pid)["last_pray_id"]) == 1
 
 
+def test_callup_bad_times_refused_338166(reg, cfg, settings, world, caplog) -> None:
+    conn, pid, session = world
+    grant_item(conn, pid, COUPON, 11)
+    handlers = _h(reg, settings, conn, cfg)
+    before = int(_player(conn, pid)["last_pray_id"])
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        res = handlers[(5, 2869)](session, reg.message_class("GodSoulCallUpReq")(times=3))
+    assert "338166" in caplog.text and "327942" not in caplog.text
+    assert list(res.god_soul_id) == [] and int(_player(conn, pid)["last_pray_id"]) == before
+    assert int(conn.execute(
+        "SELECT amount FROM items WHERE player_id = ? AND entry = ?", (pid, COUPON)
+    ).fetchone()["amount"]) == 11
+
+
 def test_bag_full_refused_338150(reg, cfg, settings, world, caplog) -> None:
     conn, pid, session = world
     for _ in range(100):
@@ -379,6 +393,22 @@ def test_equip_position5_needs_quality50(reg, cfg, settings, world, caplog) -> N
     handlers[(5, 2879)](session, req)
     assert (int(_soul(conn, sid)["hero"]), int(_soul(conn, sid)["position"])) == (0, 0)
     assert len(_hero_notes(session)) == 2
+
+
+def test_equip_bad_position_refused_338166(reg, cfg, settings, world, caplog) -> None:
+    from server.db import grant_hero
+    conn, pid, session = world
+    grant_hero(conn, pid, HERO, 50)
+    sid = add_god_soul(conn, pid, 1000)
+    handlers = _h(reg, settings, conn, cfg)
+    for position in (0, 7):
+        req = reg.message_class("GodSoulEquipReq")(
+            position=position, hero_entry=HERO, god_soul=_cs(reg, _soul(conn, sid)))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+            handlers[(5, 2875)](session, req)
+        assert "338166" in caplog.text and "338159" not in caplog.text
+        assert int(_soul(conn, sid)["hero"]) == 0
 
 
 def test_equip_duplicate_property_refused_338165(reg, cfg, settings, world, caplog) -> None:
