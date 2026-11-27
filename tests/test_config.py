@@ -484,6 +484,9 @@ def test_config_artifact_sets_by_set_entry_and_quality(cfg) -> None:
     assert [(int(r["entry"]), int(r["set_number"])) for r in rows] == [(1, 2), (2, 4), (3, 6), (4, 8)]
     assert [int(r["set_number"]) for r in cfg.artifact_sets(3, 3)] == [2, 4, 6, 8]
     assert cfg.artifact_sets(0, 3) == []
+    # set_entry 0 does have one row: 37 "绿色装备" at quality 2, set_number 0,
+    # which no piece count reaches (artifact.sets skips set_entry 0 anyway).
+    assert [(int(r["entry"]), int(r["set_number"])) for r in cfg.artifact_sets(0, 2)] == [(37, 0)]
 
 
 # --- Wave 4 A8 lookups (plan B2 Wave 4). Every key is a data column: the

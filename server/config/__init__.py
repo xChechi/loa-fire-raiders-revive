@@ -377,7 +377,9 @@ class Config:
     def artifact_sets(self, set_entry: int, quality: int) -> list:
         """artifact_set rows of one set at one item quality, by set_number
         (the key the client reads them by, ArtifactDataHelp.lua:280, 335);
-        [] when the pair has none (set_entry 0 is "no set")."""
+        [] when the pair has none. set_entry 0 is "no set" but still has one
+        row, 37 "绿色装备" at quality 2 with set_number 0, which no piece
+        count reaches; callers skip set_entry 0 themselves (artifact.sets)."""
         return self._all(
             "artifact_set", "artifact_set",
             "WHERE set_entry = ? AND quality = ? ORDER BY set_number",
