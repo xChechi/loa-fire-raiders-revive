@@ -234,7 +234,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
             floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
             never shown, so the early-finish price could not be checked in the client.
-      - [ ] Guide 14301 is never saved (64 saves 14302, then 14304); the guided path itself ran.
+      - [x] Guide 14301 is never saved (64 saves 14302, then 14304); the guided path itself ran.
+            By design, no code change: the level-up panel saves function 10460's
+            `new_player_guide_id` 14302 directly (`MMPlayerUpgradePanel.lua:172-176`), and row
+            14301 has `is_save` 0 (`NewGuideManager.lua:402, 723`). Written up in `memory.py`.
       - [ ] Logcat: `GameSceneOtherPanel.lua:471` 'chatTxt1' nil when the merchant is sent away
             during her speech bubble (client timer race).
       - [ ] Divinity values are shown and applied flat (HP +1); whether the stock game meant a

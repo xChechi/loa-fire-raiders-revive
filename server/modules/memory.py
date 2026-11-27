@@ -54,7 +54,12 @@ Step 1, what the client reads (`.stock/assets/scripts/app/game/…`, read-only):
 - Cooldown: is_cd 1 makes the fight ask for 5_2681 (RecallLevelDetailUI.lua:
   245-249); the cd button shows only while is_cd and time left
   (:281-284). 5_2681 {} costs MEMORY_CD_RESET_CHECKPOINT_PRICE (100) (:256-261).
-- Guide 14301/14302 needs nothing here beyond 5_2041.
+- Guide 14301/14302 needs nothing here beyond 5_2041. 14301 is never saved,
+  by design (run 15 finding 5): the level-up panel sends function 10460's
+  functions.new_player_guide_id, 14302, through setNewFunGuideId
+  (MMPlayerUpgradePanel.lua:172-176, NewGuideManager.lua:232-234), and
+  new_player_guide_info 14301 has is_save 0, which NewGuideManager.lua:402
+  and :723 test before 5_2041. 14302's jump_id 14301 replays the talk.
 
 Empty Res the client applies locally (Global constraints, Status), with the
 client's own pre-check that this module mirrors:
