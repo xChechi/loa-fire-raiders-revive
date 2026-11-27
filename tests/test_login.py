@@ -528,6 +528,35 @@ def test_a_sent_away_merchant_leaves_once_not_at_every_login(reg, settings, cfg)
     assert gone == [7]
 
 
+def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, settings, cfg) -> None:
+    """VIP >= vip_buy_level 14 has store 2 permanently (FunctionType.lua:
+    1184-1193), so an old timed stay that ran out is no leave: no 5_2022 {2}
+    at login, the stay is kept, and 5_2129 still opens it with its lastappear."""
+    import time
+
+    from server.modules import player, shop
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    appeared = int(time.time()) - 7200
+    conn.execute(
+        "UPDATE players SET vip = 14, mystery_appear = ?, mystery_stay = 3600 WHERE id = ?",
+        (appeared, pid),
+    )
+    conn.commit()
+    handlers = player.handlers(reg, settings, conn, cfg)
+    req = reg.message_class("QueryMyselfReq")()
+    handlers[(5, 2005)](session, req)
+    handlers[(5, 2005)](session, req)
+    assert [m.store for s, c, m in session.outbox if (s, c) == (5, 2022)] == []
+    row = find_player(conn, "stefan")
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (appeared, 3600)
+    res = shop.handlers(reg, settings, conn, cfg)[(5, 2129)](
+        session, reg.message_class("QueryOrRefreshStoreInfoReq")(type=2, op=1)
+    )
+    assert res.status == 0
+    assert (res.store.lastappear, res.store.stay_time) == (appeared, 0)
+
+
 def test_login_hero_payload_carries_the_rune_stats(reg, settings, cfg) -> None:
     """QueryMyselfRes.heroes is what the client fights and shows with until a
     notify says otherwise, so a levelled rune's stats must be in it."""

@@ -90,17 +90,21 @@ def present(player: sqlite3.Row, now: float, store: int = STORE) -> bool:
     return appear > 0 and (stay == 0 or now < appear + stay)
 
 
-def expire(conn: sqlite3.Connection, registry: Registry, session: Session,
+def expire(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Session,
            player: sqlite3.Row, now: float,
            stores: tuple[int, ...] = (STORE, LEGENDS_STORE)) -> bool:
     """Queue 5_2022 {store} for each of `stores` whose stay has run out, once:
     the appearance is then cleared (appear and stay 0, as before any
-    appearance), so a later login or query does not announce it again."""
+    appearance), so a later login or query does not announce it again.
+    Store 2 never leaves a player for whom it is permanent (VIP), even when
+    an older timed stay has run out."""
     left = False
     for store in stores:
         col = COLUMNS[store]
         appear, stay = int(player[col.appear]), int(player[col.stay])
         if appear <= 0 or stay <= 0 or now < appear + stay:
+            continue
+        if store == STORE and is_permanent(cfg.store(STORE), player):
             continue
         msg = registry.message_class("DisapperStoreNotify")(store=store)
         fill_required(msg)

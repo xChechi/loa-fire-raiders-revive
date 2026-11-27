@@ -252,7 +252,7 @@ def handlers(
             if not permanent and int(player["level"]) < cfg.function_unlock(col.function):
                 return _refused(name, STATUS_LEVEL_LOCKED, f"store {store}: level")
             if not permanent and not mystery.present(player, now, store):
-                mystery.expire(conn, registry, session, player, now, stores=(store,))
+                mystery.expire(conn, cfg, registry, session, player, now, stores=(store,))
                 return _refused(name, STATUS_MERCHANT_GONE, f"store {store}: gone")
             appear = (int(player[col.appear]), 0 if permanent else int(player[col.stay]))
         row = _load(player, store_row)

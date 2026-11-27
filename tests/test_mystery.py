@@ -161,9 +161,9 @@ def test_expire_queues_5_2022_after_the_stay(reg, cfg, world) -> None:
     conn, pid, session = world
     _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99))
     session.outbox.clear()
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 3599) is False
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3599) is False
     assert session.outbox == []
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 3600) is True
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3600) is True
     (service, cmd, msg), = session.outbox
     assert (service, cmd) == (5, 2022)
     assert msg.store == 2
@@ -174,8 +174,8 @@ def test_expire_announces_a_leave_once(reg, cfg, world) -> None:
     conn, pid, session = world
     _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99))
     session.outbox.clear()
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 3600) is True
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 7200) is False
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3600) is True
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 7200) is False
     assert len(session.outbox) == 1
     row = _row(conn, pid)
     assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (0, 0)
@@ -270,9 +270,9 @@ def test_store7_expired_at_login_queues_5_2022(reg, cfg, world) -> None:
     _level(conn, pid, 19)
     _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99))
     session.outbox.clear()
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 3599) is False
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3599) is False
     assert session.outbox == []
-    assert mystery.expire(conn, reg, session, _row(conn, pid), now=T0 + 3600) is True
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3600) is True
     (service, cmd, msg), = session.outbox
     assert (service, cmd) == (5, 2022)
     assert msg.store == 7
