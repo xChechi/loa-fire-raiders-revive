@@ -242,6 +242,17 @@ def test_bonus_ratio_on_base_unit(reg, settings, cfg, world) -> None:
     assert starsoul.bonus(conn, cfg, row) == pytest.approx(got)
 
 
+def test_bonus_needs_level70_and_quality40(reg, settings, cfg, world) -> None:
+    conn, pid, hero_id, _session = world
+    low = conn.execute(
+        "SELECT * FROM heroes WHERE player_id = ? AND entry = ?", (pid, LOW_HERO)).fetchone()
+    assert starsoul.bonus(conn, cfg, low) == {}       # quality 30 at level 70
+    conn.execute("UPDATE players SET level = 69 WHERE id = ?", (pid,))
+    conn.commit()
+    row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hero_id,)).fetchone()
+    assert starsoul.bonus(conn, cfg, row) == {}       # quality 40 at level 69
+
+
 def test_below_level70_changes_nothing(reg, settings, cfg, world, caplog) -> None:
     conn, pid, _hero_id, session = world
     conn.execute("UPDATE players SET level = 69 WHERE id = ?", (pid,))

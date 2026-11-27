@@ -166,8 +166,17 @@ def spent_stones(cfg: Config, souls: list[tuple[int, int]]) -> int:
 
 
 def bonus(conn: sqlite3.Connection, cfg: Config, hero_row) -> dict[str, float]:
-    """O-W4-16: property_add x base_unit for the unlocked souls at idx 0-2."""
-    souls = souls_of(conn, int(hero_row["player_id"]), int(hero_row["entry"]))
+    """O-W4-16: property_add x base_unit for the unlocked souls at idx 0-2.
+    Nothing while the player is below function 90260's level or the hero is
+    below quality 40, the same gate as the 5_2887 list."""
+    pid = int(hero_row["player_id"])
+    player = conn.execute("SELECT level FROM players WHERE id = ?", (pid,)).fetchone()
+    if player is None or int(player["level"]) < cfg.function_unlock(FUNCTION):
+        return {}
+    quality = hero_mod.quality_row_for(cfg, int(hero_row["entry"]), int(hero_row["quality"]))
+    if int(quality["quality"]) < MIN_QUALITY:
+        return {}
+    souls = souls_of(conn, pid, int(hero_row["entry"]))
     out: dict[str, float] = {}
     base: dict[str, float] | None = None
     for idx in RATIO_IDX:
