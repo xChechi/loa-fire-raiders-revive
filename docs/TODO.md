@@ -156,11 +156,19 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       arrive closed, `ClientHero.signets` carries the worn ids by part, `max_level` survives the
       rebirth, and the artifact equip burst (7 pushes) is handled by the client. Server greps 0
       and no unanswered id (`5_2039`/`5_2623` are gone). **Open from that run:**
-      - [ ] **Store 7 cannot sell:** `ClientStore.item` (the soul stone it takes) is not sent, so
+      - [x] **Store 7 cannot sell:** `ClientStore.item` (the soul stone it takes) is not sent, so
             every price is `inf`. `currency_refresh` is not sent either, so the send-away and
-            refresh buttons are hidden (`5_2589` itself works).
-      - [ ] A sent-away celestial merchant is announced as leaving (`5_2022`) at every later login.
-      - [ ] Signet essence is not pushed after a level-up; the header updates only at the next login.
+            refresh buttons are hidden (`5_2589` itself works). Fixed in `96b82c6` (item and
+            `currency_refresh` sent, `5_2135` pays in that stone) and `9a5143b` (no usable stone
+            refuses instead of raising); tests `273a853`. Not yet seen in the emulator.
+      - [x] A sent-away celestial merchant is announced as leaving (`5_2022`) at every later login.
+            Fixed in `7747458` (the leave fires once) and `4d54430` (a VIP's permanent store 2 is
+            never told to leave). Not yet seen in the emulator.
+      - [x] Signet essence is not pushed after a level-up; the header updates only at the next login.
+            The notify was sent after the reply; fixed in `dbba839` and `41ee603` (only the essence
+            notify before `5_2738`, the hero notify after it). Not yet seen in the emulator.
+      - [x] The same for a signet decompose (`5_2739`/`5_2740`, found while fixing the level-up):
+            fixed in `dbd0e26`. Not yet seen in the emulator.
       - [ ] Demon Onslaught and the Divine Ruins second team were won only at protocol level (the
             client lost to Pandora twice; a one-angel account cannot field team 2, a game rule).
             Floor 1 has no chest, by the rules; its reward is the card draw, which works.
@@ -190,9 +198,12 @@ py -3.14 -m server                                   # window 1, log to data\ser
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r "$env:USERPROFILE\Downloads\LOA-private-release.apk"
 ```
 
-Fresh character: stop the server, **move** `data\player.db` aside, start again. Never delete it — the
-Plan A and Plan B1 worlds are kept beside it as `data/player.db.*` backups
-(`data/player.db.plan-a-2026-10-21` is Stefan's Plan A character). Tests:
+Fresh character: stop the server, **move** `data\player.db` aside, start again. Never delete it.
+Since the 26-11-2026 junction wipe only `data/player.db`, `player.db.pre-w2-acc2`,
+`player.db.pre-boss-diag` and `player.db.pre-w3-acc2` exist; `plan-a-2026-10-21` (Stefan's Plan A
+character), `b1-run*`, `pre-b2-acc*`, `pre-w2-acc1` and `stage3-fresh-char` are lost. Before removing
+any worktree or export folder, unlink its `.stock` / `data` junctions first (`cmd /c rmdir <link>`),
+because `git worktree remove` deletes through them. Tests:
 `py -3.14 -m pytest -q --basetemp=C:/tmp/pytest-loa`.
 
 ## Later — in order

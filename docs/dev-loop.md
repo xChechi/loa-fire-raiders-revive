@@ -1170,9 +1170,12 @@ write-up).
 
 ### Pre-launch checklist for the next run
 
-1. **Move `data/player.db` aside, never delete it.** The worlds kept beside it are
-   `data/player.db.plan-a-2026-10-21` (Stefan's Plan A character),
-   `data/player.db.b1-run1` and `data/player.db.b1-run2`.
+1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
+   beside it are `data/player.db.pre-w2-acc2`, `data/player.db.pre-boss-diag` and
+   `data/player.db.pre-w3-acc2`; `plan-a-2026-10-21` (Stefan's Plan A character), `b1-run*`,
+   `pre-b2-acc*`, `pre-w2-acc1` and `stage3-fresh-char` are lost. Before removing any worktree or
+   export folder, unlink its `.stock` / `data` junctions first (`cmd /c rmdir <link>`), because
+   `git worktree remove` deletes through them.
 2. **Win stage 1-1 with the support hero.** It joins by itself — the server log says
    `stage 10000 is a newbie fight, support hero 1103009 joins at position N` and the logcat says
    `support unit from server at place` — and run 6 won 1-1 and 1-2 with it, where three level-1
