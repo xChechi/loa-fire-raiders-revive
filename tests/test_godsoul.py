@@ -178,6 +178,20 @@ def test_settle_returns_several_souls(reg, cfg, settings, world) -> None:
     assert [int(r["entry"]) for r in _souls(conn, pid)] == [1000, 1100]
 
 
+def test_settle_end_of_budget_logs_no_warning(reg, cfg, settings, world, caplog) -> None:
+    conn, pid, session = world
+    handlers = _h(reg, settings, conn, cfg, [0.1, 0.9, 0.6, 0.9])
+    with caplog.at_level(logging.DEBUG, logger="loa.godsoul"):
+        res = handlers[(5, 2881)](session, reg.message_class("PrayMoreTimesStopReq")(gold=25000))
+    assert len(res.god_soul_id) == 2
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    # A settle that cannot pray even once is a real refusal and still warns.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.godsoul"):
+        handlers[(5, 2881)](session, reg.message_class("PrayMoreTimesStopReq")(gold=9999))
+    assert "338149" in caplog.text
+
+
 def test_listed_colour_turns_into_pool_exp(reg, cfg, settings, world) -> None:
     conn, pid, session = world
     handlers = _h(reg, settings, conn, cfg, [0.1, 0.9])

@@ -310,23 +310,28 @@ def handlers(
     def _gold_changed(session: Session, pid: int) -> None:
         notify.player_changed(registry, session, {"gold": int(_row(pid)["gold"])})
 
-    def _pray_refusal(name: str, player, budget: int | None) -> int | None:
-        """The code a pray at the player's tower is refused with, or None."""
+    def _pray_refusal(name: str, player, budget: int | None,
+                      quiet: bool = False) -> int | None:
+        """The code a pray at the player's tower is refused with, or None.
+        quiet: the normal end of a settle, logged at DEBUG instead of WARNING."""
         pid, tower = int(player["id"]), _tower(player)
         cost = int(cfg.pray_tower(tower)["need_gold"])
+        why = None
         if _locked(player):
-            _warn(name, STATUS_LEVEL, f"player level {player['level']}")
-            return STATUS_LEVEL
-        if budget is not None and budget < cost:
-            _warn(name, STATUS_BUDGET, f"budget {budget} < tower {tower} cost {cost}")
-            return STATUS_BUDGET
-        if int(player["gold"]) < cost:
-            _warn(name, STATUS_NO_GOLD, f"gold {player['gold']} < tower {tower} cost {cost}")
-            return STATUS_NO_GOLD
-        if _bag_full(pid):
-            _warn(name, STATUS_BAG_FULL, f"{_bag(pid)} souls in the bag")
-            return STATUS_BAG_FULL
-        return None
+            why = STATUS_LEVEL, f"player level {player['level']}"
+        elif budget is not None and budget < cost:
+            why = STATUS_BUDGET, f"budget {budget} < tower {tower} cost {cost}"
+        elif int(player["gold"]) < cost:
+            why = STATUS_NO_GOLD, f"gold {player['gold']} < tower {tower} cost {cost}"
+        elif _bag_full(pid):
+            why = STATUS_BAG_FULL, f"{_bag(pid)} souls in the bag"
+        if why is None:
+            return None
+        if quiet:
+            log.debug("%s stops at %d: %s", name, *why)
+        else:
+            _warn(name, *why)
+        return why[0]
 
     # 5_2861 QueryPrayGodSoulReq {} -> {last_pray_id, god_soul[], exp_pool}
     def query(session: Session, req):
@@ -381,7 +386,7 @@ def handlers(
         res = registry.message_class("PrayMoreTimesStopRes")()
         exp_total = gold_total = prays = 0
         name = "5_2881 PrayMoreTimesStopRes"
-        while _pray_refusal(name, player, budget) is None:
+        while _pray_refusal(name, player, budget, quiet=prays > 0) is None:
             budget -= int(cfg.pray_tower(_tower(player))["need_gold"])
             _, entry, exp, gold = _pray(pid, _tower(player), listed)
             prays += 1
