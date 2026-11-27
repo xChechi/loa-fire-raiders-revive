@@ -382,6 +382,107 @@ def test_send_away_then_query_refused_329986_and_queues_5_2022_store7(reg, legen
     assert [(s, c, m.store) for (s, c, m) in session.outbox] == [(5, 2022, 7)]
 
 
+def _legends_owning(merchant, cfg, reg, stones: dict[int, int]):
+    """The merchant fixture at level 19 owning `stones`, then store 7 brought
+    in at T0; returns the 5_2020 store as well."""
+    from server.db import grant_item
+    from server.modules import mystery
+
+    conn, pid, handlers, session, clock, _appear = merchant
+    conn.execute("UPDATE players SET level = 19 WHERE id = ?", (pid,))
+    conn.commit()
+    for entry, amount in stones.items():
+        grant_item(conn, pid, entry, amount)
+    never = random.Random(0)
+    never.random = lambda: 0.99
+    assert mystery.on_energy_spent(conn, cfg, reg, session, pid, 400, rng=never, now=T0)
+    pushed = [m.store for (s, c, m) in session.outbox if (s, c) == (5, 2020)]
+    session.outbox.clear()
+    return conn, pid, handlers, session, clock, pushed
+
+
+def test_store7_carries_the_soul_stone_it_takes_and_currency_refresh(reg, cfg, merchant) -> None:
+    """MysteryData.lua:52-58 reads ClientStore.item (the soul stone the store
+    takes) and currency_refresh; MysteryItemData.lua:50-55 divides the price by
+    item_diamond_info[item].diamond, LegendsUI.lua:303-311 draws Refresh and
+    "Send away" only when currency_refresh is true."""
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 30}
+    )
+    assert [p.item for p in pushed] == [104000]
+    assert pushed[0].currency_refresh is True
+    res = _query(reg, handlers, session, store=7)
+    assert res.status == 0
+    assert res.store.item == 104000
+    assert res.store.currency_refresh is True
+    assert cfg.item_diamond(104000) == 280
+    # A refresh keeps the stone of this stay.
+    res = _query(reg, handlers, session, store=7, op=2)
+    assert res.status == 0
+    assert res.store.item == 104000
+    assert res.store.currency_refresh is True
+
+
+def test_store7_owning_no_soul_stone_still_names_one(reg, cfg, merchant) -> None:
+    conn, pid, handlers, session, clock, pushed = _legends_owning(merchant, cfg, reg, {})
+    res = _query(reg, handlers, session, store=7)
+    assert res.status == 0
+    assert cfg.item_diamond(res.store.item) > 0
+    assert pushed[0].item == res.store.item
+
+
+def test_store7_stay_from_before_the_fix_gets_a_stone_on_query(reg, cfg, merchant) -> None:
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 30}
+    )
+    conn.execute("UPDATE players SET legends_item = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    res = _query(reg, handlers, session, store=7)
+    assert res.store.item == 104000
+    row = conn.execute("SELECT legends_item FROM players WHERE id = ?", (pid,)).fetchone()
+    assert int(row[0]) == 104000
+
+
+def test_store2_carries_no_soul_stone(reg, merchant) -> None:
+    conn, pid, handlers, session, clock, appear = merchant
+    appear()
+    res = _query(reg, handlers, session, store=2)
+    assert not res.store.HasField("item")
+    assert not res.store.HasField("currency_refresh")
+
+
+def test_store7_buy_charges_soul_stones_not_diamonds(reg, cfg, merchant) -> None:
+    """Merchandise 700020 is item 100000 x5 for price 2800; store 7 takes
+    ceil(2800 / item_diamond_info[104000].diamond 280) = 10 stones of 104000
+    (LegendsUI.lua:203, ShopBuyPanel.lua:266-270)."""
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 12}
+    )
+    _query(reg, handlers, session, store=7)
+    _seed_slots(conn, pid, 7, [700020])
+    gold, diamond = _wallet(conn, pid)
+    res = _buy(reg, handlers, session, store=7, index=0)
+    assert res.status == 0
+    assert _wallet(conn, pid) == (gold, diamond)
+    owned = {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)}
+    assert owned == {104000: 2, 100000: 5}
+    changed = [list(m.data) for (s, c, m) in session.outbox if c == 2008 and m.ident == 4]
+    assert [104000.0, 2.0] in changed
+
+
+def test_store7_buy_short_of_soul_stones_refused_327942(reg, cfg, merchant) -> None:
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 9}
+    )
+    _query(reg, handlers, session, store=7)
+    _seed_slots(conn, pid, 7, [700020])
+    before = _wallet(conn, pid)
+    res = _buy(reg, handlers, session, store=7, index=0)
+    assert res.status == 327942
+    assert _wallet(conn, pid) == before
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 9}
+
+
 # --- store 11 (神器商店): unlock_chapter is a divine-ruins (type 8) chapter --
 
 

@@ -472,6 +472,17 @@ class Config:
         # item_info stores every column as TEXT.
         return self._one("item_info", "item_info", "entry", str(int(entry)))
 
+    def item_diamond(self, entry: int) -> int | None:
+        """item_diamond_info.diamond: what one soul stone is worth in store 7
+        (MysteryItemData.lua:50-55). The table stores both columns as TEXT."""
+        row = self._one("item_diamond_info", "item_diamond_info", "entry", str(int(entry)))
+        return None if row is None else int(row["diamond"])
+
+    def item_diamond_entries(self) -> list[int]:
+        return [int(r["entry"]) for r in self._all(
+            "item_diamond_info", "item_diamond_info", "ORDER BY CAST(entry AS INTEGER)", ()
+        )]
+
     def xp_for_level(self, lvl: int):
         return self._one("xp_for_level", "xp_for_level", "lvl", int(lvl))
 

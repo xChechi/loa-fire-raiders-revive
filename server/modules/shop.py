@@ -45,6 +45,7 @@ STATUS_NO_REFRESH_LEFT = 329985      # language.db 今日刷新次数已用完
 STATUS_SOLD_OUT = 329988             # language.db 此商品已经卖完
 STATUS_LEVEL_LOCKED = 327957         # language.db 未满足此玩法的等级
 STATUS_MERCHANT_GONE = 329986        # language.db 商人已经消失
+STATUS_NOT_ENOUGH_ITEMS = 327942     # language.db 没有足够道具 (store 7's soul stones)
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -120,9 +121,14 @@ def generate_slots(
 
 
 def client_store(registry: Registry, store_row, row: sqlite3.Row,
-                 lastappear: int | None = None, stay_time: int | None = None):
+                 lastappear: int | None = None, stay_time: int | None = None,
+                 item: int | None = None):
     """ClientStore from a stores row; stores 2 and 7 also carry lastappear and
-    stay_time (fields 4, 5; RPGGame.lua:870-872, :901-903)."""
+    stay_time (fields 4, 5; RPGGame.lua:870-872, :901-903). Store 7 also
+    carries `item`, the soul stone it takes (field 6; the price is
+    ceil(price / item_diamond_info[item].diamond), MysteryItemData.lua:50-55,
+    LegendsUI.lua:203), and currency_refresh true (field 7), without which
+    LegendsUI.lua:303-311 hides its Refresh and "Send away" buttons."""
     free_left = max(0, int(store_row["free_refresh"]) - int(row["refresh_used"]))
     msg = registry.message_class("ClientStore")(
         store=int(store_row["entry"]),
@@ -133,6 +139,9 @@ def client_store(registry: Registry, store_row, row: sqlite3.Row,
         msg.lastappear = int(lastappear)
     if stay_time is not None:
         msg.stay_time = int(stay_time)
+    if item is not None:
+        msg.item = int(item)
+        msg.currency_refresh = True
     for index, slot in enumerate(json.loads(row["slots"])):
         msg.merchandise.add(
             index=index,
@@ -212,6 +221,18 @@ def handlers(
     def _balance(player: sqlite3.Row, currency: int) -> int:
         return int(player["gold" if currency == CURRENCY_GOLD else "diamond"])
 
+    def _stone(player: sqlite3.Row) -> int:
+        """Store 7's soul stone for this stay; a stay that began before
+        legends_item existed (0) gets one now."""
+        stone = int(player["legends_item"])
+        if stone == 0:
+            stone = mystery.soul_stone(conn, cfg, int(player["id"]), rng)
+            conn.execute(
+                "UPDATE players SET legends_item = ? WHERE id = ?", (stone, int(player["id"]))
+            )
+            conn.commit()
+        return stone
+
     def query_or_refresh(session: Session, req):
         name = "QueryOrRefreshStoreInfoRes"
         store, op = int(req.type), int(req.op)
@@ -264,8 +285,9 @@ def handlers(
             row = _load(player, store_row)
             log.info("store %d refreshed for player %d (refresh %d today)",
                      store, pid, int(row["refresh_used"]))
+        stone = _stone(player) if store == mystery.LEGENDS_STORE else None
         res = registry.message_class(name)(status=STATUS_OK)
-        res.store.CopyFrom(client_store(registry, store_row, row, *appear))
+        res.store.CopyFrom(client_store(registry, store_row, row, *appear, stone))
         fill_required(res)
         return res
 
@@ -291,15 +313,31 @@ def handlers(
         if merch is None or cfg.item(int(merch["item"])) is None:
             return _refused(name, STATUS_INTERNAL, f"merchandise {slots[index]} unknown")
         currency, price = int(merch["price_type"]), int(merch["price"])
-        if currency not in SHORT_STATUS:
-            log.warning(
-                "merchandise %d price_type %d is not tracked in Wave 1; refused",
-                int(merch["entry"]), currency,
-            )
-            return _refused(name, STATUS_INTERNAL, f"price_type {currency}")
-        if _balance(player, currency) < price:
-            return _refused(name, SHORT_STATUS[currency], f"{price} in {currency}")
-        _charge(session, pid, currency, price)
+        if store == mystery.LEGENDS_STORE:
+            # Store 7 takes soul stones, not price_type: ceil(price /
+            # item_diamond_info[stone].diamond) of the stay's stone
+            # (LegendsUI.lua:200-206, ShopBuyPanel.lua:266-270).
+            stone = _stone(player)
+            worth = cfg.item_diamond(stone) or 0
+            if worth <= 0:
+                return _refused(name, STATUS_INTERNAL, f"stone {stone} has no diamond value")
+            currency, price = stone, -(-price // worth)
+            have = next((int(r["amount"]) for r in db.items_of(conn, pid)
+                         if int(r["entry"]) == stone), 0)
+            if have < price:
+                return _refused(name, STATUS_NOT_ENOUGH_ITEMS, f"{price} x {stone}, have {have}")
+            left = db.take_item(conn, pid, stone, price)
+            notify.items_changed(registry, session, [(stone, left)])
+        else:
+            if currency not in SHORT_STATUS:
+                log.warning(
+                    "merchandise %d price_type %d is not tracked in Wave 1; refused",
+                    int(merch["entry"]), currency,
+                )
+                return _refused(name, STATUS_INTERNAL, f"price_type {currency}")
+            if _balance(player, currency) < price:
+                return _refused(name, SHORT_STATUS[currency], f"{price} in {currency}")
+            _charge(session, pid, currency, price)
         granted = item.grant_prizes(
             conn, cfg, pid,
             [(item.CATEGORY_ITEM, int(merch["item"]), int(merch["amount"]))],

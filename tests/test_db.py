@@ -580,6 +580,7 @@ def test_wave1_world_migrates_without_loss(tmp_path) -> None:
 
 LEGENDS_COLUMNS = {
     "legends_energy", "legends_appear", "legends_stay", "legends_shown", "legends_day",
+    "legends_item",
 }
 
 

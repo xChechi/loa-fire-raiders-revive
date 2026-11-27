@@ -385,6 +385,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # max(level, max_level). Not a level cap (LevelHelp.lua:16-36 caps by the
     # player level only).
     ("heroes", "max_level", "INTEGER NOT NULL DEFAULT 0"),
+    # Run 13 fix: the soul stone (an item_diamond_info entry) store 7 takes in
+    # payment during its current stay, ClientStore.item (MysteryData.lua:52-54).
+    ("players", "legends_item", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

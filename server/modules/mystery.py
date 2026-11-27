@@ -128,6 +128,18 @@ def send_away(conn: sqlite3.Connection, pid: int, now: float) -> None:
     log.info("celestial merchant sent away by player %d", pid)
 
 
+def soul_stone(conn: sqlite3.Connection, cfg: Config, pid: int, rng) -> int:
+    """The soul stone store 7 takes this stay ("今天我想要…灵魂石",
+    GameSceneOtherPanel.lua:428-431): an item_diamond_info entry, picked at
+    random among those the player owns, or among all of them when the player
+    owns none. The client names it but not how it is chosen; this rule is the
+    server's own (run 13 fix)."""
+    entries = cfg.item_diamond_entries()
+    owned = {int(r["entry"]) for r in db.items_of(conn, pid) if int(r["amount"]) > 0}
+    pool = [e for e in entries if e in owned] or entries
+    return pool[rng.randrange(len(pool))]
+
+
 def on_energy_spent(
     conn: sqlite3.Connection,
     cfg: Config,
@@ -190,6 +202,9 @@ def _roll(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Se
     permanent = store == STORE and is_permanent(store_row, player)
     stay = 0 if permanent else int(store_row["stay_time"])
     slots = json.dumps(shop.generate_slots(conn, cfg, player, store_row, rng))
+    stone = soul_stone(conn, cfg, pid, rng) if store == LEGENDS_STORE else None
+    if stone is not None:
+        conn.execute("UPDATE players SET legends_item = ? WHERE id = ?", (stone, pid))
     conn.execute(
         "INSERT INTO stores (player_id, store, lastupdate, slots, refresh_used, refresh_day)"
         " VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT(player_id, store) DO UPDATE SET"
@@ -207,7 +222,7 @@ def _roll(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Se
         "SELECT * FROM stores WHERE player_id = ? AND store = ?", (pid, store)
     ).fetchone()
     msg = registry.message_class("ShowStoreNotify")(onEnergyCost=True)
-    msg.store.CopyFrom(shop.client_store(registry, store_row, row, at, stay))
+    msg.store.CopyFrom(shop.client_store(registry, store_row, row, at, stay, stone))
     fill_required(msg)
     session.queue(5, 2020, msg)
     log.info("merchant of store %d appeared for player %d after %d energy (stay %d)",
