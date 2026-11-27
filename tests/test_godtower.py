@@ -159,6 +159,32 @@ def test_enter_and_win_floor1_pays_drops_sets_cd_300(reg, world):
     ).fetchone()[0]) == 1
 
 
+def test_win_rests_the_angel_and_lists_it_in_5_2517(reg, world, caplog):
+    # O-W4-1 default: the angel that beat a team rests with its heroes; the
+    # client excludes GodChallengeRes.angel from the line-up (NpcTowerUI.lua:914).
+    conn, pid, handlers, session, _clock = world
+    _fight(reg, handlers, session, FLOOR1, 0, heroes=[300000], angel=4)
+    assert list(_state(reg, handlers, session).angel) == [4]
+    assert json.loads(_player(conn, pid)["god_rest_angels"]) == [4]
+    # Fielding the resting angel on the next team pays nothing (336009).
+    with caplog.at_level(logging.WARNING, logger="loa.godtower"):
+        res = _fight(reg, handlers, session, FLOOR1, 1, heroes=[301000], angel=4)
+    assert "336009" in caplog.text and res.result == 0
+    assert int(_player(conn, pid)["god_fight_status"]) == 0b01
+    # Another angel may fight the second team.
+    assert _fight(reg, handlers, session, FLOOR1, 1, heroes=[301000], angel=5).result == 1
+
+
+def test_reset_frees_rested_angel(reg, settings, cfg):
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, vip=8)
+    _fight(reg, handlers, session, FLOOR1, 0, heroes=[300000], angel=4)
+    assert list(_state(reg, handlers, session).angel) == [4]
+    _call(reg, handlers, session, 2519, "GodLevelResetReq")
+    state = _state(reg, handlers, session)
+    assert list(state.angel) == [] and list(state.heros) == []
+    assert _fight(reg, handlers, session, FLOOR1, 0, heroes=[300000], angel=4).result == 1
+
+
 def test_loss_pays_nothing_adds_cd(reg, world):
     conn, pid, handlers, session, _clock = world
     res = _fight(reg, handlers, session, FLOOR1, 0, heroes=[300000], result=0)

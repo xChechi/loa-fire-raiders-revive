@@ -85,6 +85,18 @@ before it (:29-35). Bronze pays that floor's visible_drops (the ruling),
 silver its stage_info.silver_card, gold its gold_card. `diamond` carries
 the price paid: no Lua reads it.
 
+The resting angel (plan B2 Wave 4, settled point 12 and O-W4-1): the client
+lets no divine-ruins team fight without an angel (LineFrame.lua:667-670,
+z00304 女神不能为空, every store type but the campaign), and
+GodChallengeRes carries a `repeated angel` resting list (allProtos.proto:
+7880) that NpcTowerUI.lua:914 passes as excludeAngels (NpcTowerLine.lua:
+34-37). The rules text x07044 (Language_cn.lua:488-494, points 3 and 4)
+names only heroes as resting. Default O-W4-1, until the owner rules: the
+winning angel rests with its heroes until the floor is cleared or reset
+(tests test_win_rests_the_angel_and_lists_it_in_5_2517,
+test_reset_frees_rested_angel). "Heroes only" would drop the angel from
+rest_angels in `fight`.
+
 No God*Res has a `status` field (allProtos.proto:7853-8071), so a refusal
 changes nothing, logs a WARNING with its language.db code and answers the
 current state.
