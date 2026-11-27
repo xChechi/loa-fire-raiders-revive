@@ -46,6 +46,7 @@ STATUS_SOLD_OUT = 329988             # language.db 此商品已经卖完
 STATUS_LEVEL_LOCKED = 327957         # language.db 未满足此玩法的等级
 STATUS_MERCHANT_GONE = 329986        # language.db 商人已经消失
 STATUS_NOT_ENOUGH_ITEMS = 327942     # language.db 没有足够道具 (store 7's soul stones)
+STATUS_NOT_ENOUGH_SMELT = 337006     # language.db 神器精华不足，可前往熔炼来获取
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -55,7 +56,10 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # tracked gold and diamonds; Wave 4 A8 adds the coins of store 25 魔王地宫商店
 # (81 devil_money) and store 28 神兽商店 (86 pet_money). The client checks
 # the balance before it sends 5_2135 (ShopBuyPanel.lua:478-497) and no
-# language.db code names either coin, so a short one answers 327942.
+# language.db code names either coin, so a short one answers 327942. Run 15
+# adds store 11 神器商店: 618 of its 716 rows cost 61 (ClientPlayer.
+# COST_ATRIFACT_TYPE, ClientPlayer.lua:156), the artifact smelt currency that
+# artifact.py credits to players.artifact_smelt; short answers 337006.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -63,12 +67,14 @@ CURRENCY_FIELDS = {
     CURRENCY_DIAMOND: "diamond",
     item.CATEGORY_DEVIL_MONEY: "devil_money",
     item.CATEGORY_PET_MONEY: "pet_money",
+    item.CATEGORY_ARTIFACT_SMELT: "artifact_smelt",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
     CURRENCY_DIAMOND: STATUS_NOT_ENOUGH_DIAMOND,
     item.CATEGORY_DEVIL_MONEY: STATUS_NOT_ENOUGH_ITEMS,
     item.CATEGORY_PET_MONEY: STATUS_NOT_ENOUGH_ITEMS,
+    item.CATEGORY_ARTIFACT_SMELT: STATUS_NOT_ENOUGH_SMELT,
 }
 
 _default_rng = random.SystemRandom()

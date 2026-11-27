@@ -214,8 +214,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **A refused purchase shows "Purchase successful" and a Sold stamp** (stores 3 and 11):
             `shop.py:355-360` refuses price types 51 (arena coins) and 61 (artifact smelt currency)
             with 327681, but the `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status.
-            Store 11's type 61 is already tracked as `players.artifact_smelt`, so the Artifact Shop
-            could sell; store 3 waits for the arena (Wave 5).
+            Store 11: the shop now charges type 61 from `players.artifact_smelt` (short answers
+            337006 神器精华不足) and pushes the `artifact_smelt` field. Fixed, not yet seen in the
+            client.
+            Store 3 (type 51, arena coins) stays refused on purpose: it belongs to the arena wave.
       - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
             `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never

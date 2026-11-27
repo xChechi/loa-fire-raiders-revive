@@ -590,3 +590,55 @@ def test_store25_sells_for_devil_money(reg, cfg, world) -> None:
 
 def test_store28_sells_for_pet_money(reg, cfg, world) -> None:
     _coin_buy(reg, cfg, world, 28, 86, "pet_money")
+
+
+# --- store 11 (神器商店), run 15 finding 1 ---------------------------------------
+# 618 of its 716 rows cost price type 61, the artifact smelt currency
+# (ClientPlayer.COST_ATRIFACT_TYPE, players.artifact_smelt); the rest diamonds.
+def _artifact_store(reg, cfg, world):
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(11) if int(r["price_type"]) == 61)
+    _query(reg, handlers, session, store=11)
+    _seed_slots(conn, pid, 11, [int(merch["entry"])])
+    return conn, pid, handlers, session, merch
+
+
+def _smelt(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT artifact_smelt FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def test_store11_sells_for_smelt_currency(reg, cfg, world) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session, merch = _artifact_store(reg, cfg, world)
+    price = int(merch["price"])
+    conn.execute("UPDATE players SET artifact_smelt = ? WHERE id = ?", (price + 5, pid))
+    conn.commit()
+    before = _wallet(conn, pid)
+    session.outbox.clear()
+    assert _buy(reg, handlers, session, store=11, index=0).status == 0
+    assert _smelt(conn, pid) == 5
+    assert _wallet(conn, pid) == before
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        int(merch["item"]): int(merch["amount"])}
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["artifact_smelt"])]
+    assert [list(m.data) for m in pushed] == [[5.0]]
+
+
+def test_store11_short_smelt_currency_refuses_337006(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch = _artifact_store(reg, cfg, world)
+    conn.execute("UPDATE players SET artifact_smelt = ? WHERE id = ?",
+                 (int(merch["price"]) - 1, pid))
+    conn.commit()
+    before = _wallet(conn, pid)
+    session.outbox.clear()
+    assert _buy(reg, handlers, session, store=11, index=0).status == 337006
+    assert _smelt(conn, pid) == int(merch["price"]) - 1
+    assert _wallet(conn, pid) == before
+    assert list(items_of(conn, pid)) == []
+    slots = json.loads(conn.execute(
+        "SELECT slots FROM stores WHERE player_id = ? AND store = 11", (pid,)).fetchone()[0])
+    assert slots[0]["buy"] == 0
+    assert session.outbox == []
