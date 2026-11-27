@@ -348,24 +348,74 @@ def base_unit(cfg: Config, hero_row) -> dict[str, float]:
     return out
 
 
-def bonus(conn: sqlite3.Connection, cfg: Config, hero_row) -> dict[str, float]:
-    """The main and sub attributes of every signet the hero wears, on unit
-    fields; ratio types are a share of base_unit. Set bonuses are not here
-    (no signet_set_info lookup in server/config, see the B5 report)."""
-    out: dict[str, float] = {}
-    base = None
-    for row in conn.execute(
+def _worn(conn: sqlite3.Connection, hero_row) -> list[sqlite3.Row]:
+    return conn.execute(
         "SELECT * FROM signets WHERE player_id = ? AND hero = ? ORDER BY id",
         (int(hero_row["player_id"]), int(hero_row["entry"])),
-    ):
+    ).fetchall()
+
+
+def active_set(conn: sqlite3.Connection, cfg: Config, hero_row) -> sqlite3.Row | None:
+    """The signet_set_info row the hero's worn signets complete, or None
+    (plan B2 Wave 4, A4).
+
+    - The client only shows ClientHero.singet_set, a signet_set_info.entry
+      (StampDataHelp.lua:459-478, HeroStampsInfo.lua:69); it never derives it.
+    - A set is set_number (4 in every row) worn parts of one
+      signet_info.set_entry; a hero wears one signet per part 1..4.
+    - The quality of a signet is the one the client shows next to the set
+      text: signet_quality_info by its number of sub attributes
+      (StampRenderInfoPanel.lua:42-48, 105-106), not signet_info.quality.
+    - O-W4-6 default: with mixed qualities the lowest one names the row.
+    """
+    qualities: dict[int, list[int]] = {}
+    for row in _worn(conn, hero_row):
+        info = cfg.signet(int(row["entry"]))
+        if info is None:
+            raise KeyError(f"signet_info has no row for worn signet {row['entry']}")
+        subs = len(json.loads(row["sub_attrs"] or "[]"))
+        qualities.setdefault(int(info["set_entry"]), []).append(cfg.signet_quality(subs))
+    for set_entry, found in qualities.items():
+        row = cfg.signet_set(set_entry, min(found))
+        if len(found) >= int(row["set_number"]):
+            return row
+    return None
+
+
+def _add_attr(out: dict, cfg: Config, hero_row, base: list, kind: int, value: float) -> None:
+    if kind in RATIO_FIELDS:
+        if not base:
+            base.append(base_unit(cfg, hero_row))
+        for field in RATIO_FIELDS[kind]:
+            out[field] = out.get(field, 0.0) + value * base[0][field]
+    for field in ATTR_FIELDS.get(kind, ()):
+        out[field] = out.get(field, 0.0) + value
+
+
+def bonus(conn: sqlite3.Connection, cfg: Config, hero_row) -> dict[str, float]:
+    """The main and sub attributes of every signet the hero wears, on unit
+    fields; ratio types are a share of base_unit. A completed set
+    (active_set) adds its set_attribute_type x attribute_multi the same way:
+    a 比率修正 type (81, 86, 88, 89) is that share of base_unit, type 13 adds
+    attribute_multi itself ("4件套：暴击伤害+300"). Type 0 sets carry only a
+    set_buff, which no Lua reads: no stat. No Lua reads attribute_multi or
+    attribute_add either; attribute_add is NULL in all 50 rows, so a value
+    there is refused rather than guessed."""
+    out: dict[str, float] = {}
+    base: list = []
+    for row in _worn(conn, hero_row):
         for attr in json.loads(row["main_attrs"] or "[]") + json.loads(row["sub_attrs"] or "[]"):
-            kind, value = int(attr["attr_type"]), float(attr["attr_value"])
-            if kind in RATIO_FIELDS:
-                base = base_unit(cfg, hero_row) if base is None else base
-                for field in RATIO_FIELDS[kind]:
-                    out[field] = out.get(field, 0.0) + value * base[field]
-            for field in ATTR_FIELDS.get(kind, ()):
-                out[field] = out.get(field, 0.0) + value
+            _add_attr(out, cfg, hero_row, base, int(attr["attr_type"]), float(attr["attr_value"]))
+    worn_set = active_set(conn, cfg, hero_row)
+    if worn_set is not None:
+        if worn_set["attribute_add"] not in (None, "", 0, "0"):
+            raise ValueError(
+                f"signet_set_info {worn_set['entry']} has attribute_add "
+                f"{worn_set['attribute_add']!r}, which no stock row uses"
+            )
+        kind = int(worn_set["set_attribute_type"] or 0)
+        if kind:
+            _add_attr(out, cfg, hero_row, base, kind, float(worn_set["attribute_multi"]))
     return out
 
 

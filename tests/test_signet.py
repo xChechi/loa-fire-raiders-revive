@@ -545,3 +545,133 @@ def test_equip_unequip_and_level_up_push_the_full_hero_stats(reg, settings, cfg,
     h[(5, 2735)](session, reg.message_class("SignetUnequipReq")(hero_entry=HERO, signet_id=sid))
     check({"signet0": 0})
     assert built().unit == built().base_unit
+
+
+# --- the 4-piece set (plan B2 Wave 4, A4) ---------------------------------------
+# Star-1 set 1 猛攻 signets are 101010<q><part> (1, star, set, quality, part):
+# signet_info.quality q rolls q - 1 subs, and the client's quality of a signet
+# is signet_quality_info by that sub count (StampRenderInfoPanel.lua:42-48,
+# 105-106). signet_set_info 10101 = set 1 quality 1, 4 pieces, type 89 x 0.04
+# (攻击+4%); 10102 = quality 2, 0.08.
+def _set_signets(conn, cfg, pid, entries):
+    return [_owned_signet(conn, cfg, pid, e)["id"] for e in entries]
+
+
+def _wear(conn, pid, ids, hero=HERO):
+    """Exactly `ids` are worn by `hero`, every other signet is in the bag."""
+    conn.execute("UPDATE signets SET hero = 0 WHERE player_id = ?", (pid,))
+    conn.executemany("UPDATE signets SET hero = ? WHERE id = ?", [(hero, s) for s in ids])
+    conn.commit()
+
+
+def _hero_row(conn, entry=HERO):
+    return conn.execute("SELECT * FROM heroes WHERE entry = ?", (entry,)).fetchone()
+
+
+def _set1(quality_by_part):
+    return [10101000 + 10 * q + part for part, q in enumerate(quality_by_part, start=1)]
+
+
+def _own_sum(conn, cfg, pid, ids):
+    """signet.bonus of each signet worn alone, summed: the pieces without a set."""
+    out: dict = {}
+    for sid in ids:
+        _wear(conn, pid, [sid])
+        for field, value in signet.bonus(conn, cfg, _hero_row(conn)).items():
+            out[field] = out.get(field, 0.0) + value
+    return out
+
+
+
+def test_four_parts_of_one_set_activate_it(reg, settings, cfg, world) -> None:
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    _wear(conn, pid, _set_signets(conn, cfg, pid, _set1([1, 1, 1, 1])))
+    active = signet.active_set(conn, cfg, _hero_row(conn))
+    assert active is not None and int(active["entry"]) == 10101
+
+
+def test_three_parts_no_set(reg, settings, cfg, world) -> None:
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, _set1([1, 1, 1]))
+    _wear(conn, pid, ids)
+    assert signet.active_set(conn, cfg, _hero_row(conn)) is None
+    # A fourth piece of another set (set 2 守御, part 4) does not complete it.
+    assert int(cfg.signet(10102014)["set_entry"]) == 2
+    _wear(conn, pid, ids + _set_signets(conn, cfg, pid, [10102014]))
+    assert signet.active_set(conn, cfg, _hero_row(conn)) is None
+
+
+def test_mixed_quality_takes_lowest(reg, settings, cfg, world) -> None:
+    # O-W4-6 default: the lowest quality among the four pieces.
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, _set1([3, 3, 2, 3]))
+    _wear(conn, pid, ids)
+    subs = [len(json.loads(_signet_row(conn, s)["sub_attrs"])) for s in ids]
+    assert subs == [2, 2, 1, 2]
+    assert int(signet.active_set(conn, cfg, _hero_row(conn))["entry"]) == 10102
+
+
+def test_set_attack_4pct_adds_to_unit(reg, settings, cfg, world) -> None:
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, _set1([1, 1, 1, 1]))
+    own = _own_sum(conn, cfg, pid, ids)
+    _wear(conn, pid, ids)
+    got = signet.bonus(conn, cfg, _hero_row(conn))
+    base = signet.base_unit(cfg, _hero_row(conn))
+    # Type 89 全系列攻击力 (比率修正): 0.04 x the base power and magic.
+    for field in ("power", "magic"):
+        assert got[field] == pytest.approx(own.get(field, 0.0) + 0.04 * base[field])
+    for field in set(got) - {"power", "magic"}:
+        assert got[field] == pytest.approx(own.get(field, 0.0)), field
+
+
+def test_crit_damage_set_adds_a_flat_300(reg, settings, cfg, world) -> None:
+    # Set 5 激怒 quality 1: type 13 is not a 比率修正 type, attribute_multi 300
+    # is the amount itself ("4件套：暴击伤害+300").
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, [10105010 + part for part in range(1, 5)])
+    own = _own_sum(conn, cfg, pid, ids)
+    _wear(conn, pid, ids)
+    assert int(signet.active_set(conn, cfg, _hero_row(conn))["entry"]) == 10501
+    got = signet.bonus(conn, cfg, _hero_row(conn))
+    assert got["crit_damage_base"] == pytest.approx(own.get("crit_damage_base", 0.0) + 300)
+
+
+def test_buff_only_set_shows_but_adds_no_stat(reg, settings, cfg, world) -> None:
+    # Set 6 决斗: set_attribute_type 0, a set_buff no Lua reads.
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, [10106010 + part for part in range(1, 5)])
+    own = _own_sum(conn, cfg, pid, ids)
+    _wear(conn, pid, ids)
+    assert int(signet.active_set(conn, cfg, _hero_row(conn))["entry"]) == 10601
+    got = signet.bonus(conn, cfg, _hero_row(conn))
+    assert set(got) == set(own)
+    for field, value in got.items():
+        assert value == pytest.approx(own[field]), field
+
+
+def test_equip_fourth_piece_pushes_singet_set(reg, settings, cfg, world) -> None:
+    from server.db import grant_hero
+    conn, pid, _h, session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    ids = _set_signets(conn, cfg, pid, _set1([1, 1, 1, 1]))
+    _wear(conn, pid, ids[:3])
+    h = _sig_handlers(reg, settings, conn, cfg)
+    session.outbox.clear()
+    h[(5, 2733)](session, reg.message_class("SignetEquipReq")(hero_entry=HERO, signet_id=ids[3]))
+    assert _hero_values(session, HERO)["singet_set"] == 10101
+    session.outbox.clear()
+    h[(5, 2735)](session, reg.message_class("SignetUnequipReq")(hero_entry=HERO, signet_id=ids[3]))
+    assert _hero_values(session, HERO)["singet_set"] == 0

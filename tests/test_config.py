@@ -467,3 +467,11 @@ def test_item_diamond_with_an_empty_value_is_none(tmp_path) -> None:
         assert c.item_diamond(1) is None
     finally:
         c.close()
+
+
+def test_config_signet_quality_by_sub_count(cfg) -> None:
+    # signet_quality_info amount 0..4 -> quality 1..5, the quality a signet
+    # shows (StampRenderInfoPanel.lua:42-48).
+    assert [cfg.signet_quality(n) for n in range(5)] == [1, 2, 3, 4, 5]
+    with pytest.raises(KeyError, match="signet_quality_info"):
+        cfg.signet_quality(5)

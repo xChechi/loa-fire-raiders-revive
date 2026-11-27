@@ -338,6 +338,14 @@ class Config:
             raise KeyError(f"signet_set_info has no row for set {set_entry} quality {quality}")
         return rows[0]
 
+    def signet_quality(self, amount: int) -> int:
+        """The quality a signet with `amount` sub attributes shows:
+        signet_quality_info by amount (StampRenderInfoPanel.lua:42-48)."""
+        row = self._one("signet_quality_info", "signet_quality_info", "amount", int(amount))
+        if row is None:
+            raise KeyError(f"signet_quality_info has no row for amount {amount}")
+        return int(row["quality"])
+
     def hero_breakthrough(self, level: int):
         rows = self._all(
             "hero_breakthrough_info", "hero_breakthrough_info",

@@ -360,3 +360,33 @@ def test_client_hero_max_level_is_the_highest_level_reached(reg, cfg, tmp_path) 
     conn.execute("UPDATE heroes SET level = 70 WHERE id = ?", (hid,))
     conn.commit()
     assert build_client_hero(reg, cfg, heroes_of(conn, pid)[0]).max_level == 70
+
+
+def test_client_hero_carries_singet_set(reg, cfg, tmp_path) -> None:
+    """ClientHero.singet_set is the signet_set_info.entry the client shows
+    (StampDataHelp.lua:459-466): 10101 for four star-1 猛攻 pieces of
+    quality 1, 0 with three. The notify fields carry the same value."""
+    import random
+
+    from server.db import add_signet
+    from server.modules import signet
+    from server.modules.hero import (
+        build_client_hero_with_runes, hero_notify_fields_with_runes, runes_of,
+    )
+
+    conn = connect(tmp_path / "set.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_hero(conn, pid, 100000, 10, star=1, level=10)
+    for part in range(1, 5):
+        sid = add_signet(conn, pid, 10101010 + part)
+        signet.ensure_rolled(conn, cfg, conn.execute(
+            "SELECT * FROM signets WHERE id = ?", (sid,)).fetchone(), random.Random(2))
+        conn.execute("UPDATE signets SET hero = 100000 WHERE id = ?", (sid,))
+    conn.commit()
+    row = heroes_of(conn, pid)[0]
+    runes = runes_of(conn, row)
+    assert build_client_hero_with_runes(reg, cfg, row, runes, conn=conn).singet_set == 10101
+    assert hero_notify_fields_with_runes(reg, cfg, row, runes, conn=conn)["singet_set"] == 10101
+    conn.execute("UPDATE signets SET hero = 0 WHERE id = ?", (sid,))
+    conn.commit()
+    assert build_client_hero_with_runes(reg, cfg, row, runes, conn=conn).singet_set == 0

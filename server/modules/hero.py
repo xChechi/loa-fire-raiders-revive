@@ -273,6 +273,12 @@ def build_client_hero_with_runes(
                 raise KeyError(f"signet_info has no row for worn signet {worn['entry']}")
             signets[int(info["part"]) - 1] = int(worn["id"])
         msg.signets.extend(signets)
+        # "套装属性" (ClientHero.lua:168): the signet_set_info.entry of the
+        # completed set, 0 for none (StampDataHelp.lua:459-461).
+        from server.modules import signet
+
+        worn_set = signet.active_set(conn, cfg, row)
+        msg.singet_set = int(worn_set["entry"]) if worn_set is not None else 0
     msg.model = 0
     msg.awaken = 0
     # "历史最高等级" (ClientHero.lua:164): a rebirth keeps the old level in
@@ -308,6 +314,9 @@ def hero_notify_fields_with_runes(
     for name in ("ability", "level", "xp", "star", "quality", "prototype",
                  "max_level"):
         fields[name] = getattr(hero, name)
+    if conn is not None:
+        # Only a build with conn knows the worn signets (ClientHero.lua:368-370).
+        fields["singet_set"] = hero.singet_set
     return fields
 
 
