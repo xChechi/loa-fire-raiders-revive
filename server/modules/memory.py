@@ -97,7 +97,22 @@ answers the current state. Codes (language.db, table language):
 327957 未满足此玩法的等级, 338026 英雄回忆录不存在, 328193 关卡未开启,
 328194 关卡不可重复刷, 328196 没有进入关卡, 327939 体力不足, 338024 挑战次数不足,
 331009 战斗冷却中, 338078 指定英雄未上阵, 336009 这位英雄/女神正在休息中，不可出战,
-336013 数据异常,.
+336013 数据异常,; commit 2: 327938 钻石不足, 331010 没有战斗冷却, 338021
+购买次数已经达到上限, 336011 当前未击败任何对手，无需重置, 336008 宝箱已经领过了,
+328197 星级不够.
+
+Commit 2 rules: 5_2683 {entry, level 0..2} empties one partly beaten
+difficulty's mask and resting list, free and unlimited (no variable names a
+cost or a cap). 5_2681 clears the whole cooldown for
+MEMORY_CD_RESET_CHECKPOINT_PRICE diamonds. 5_2685 {entry, check_point_entry,
+times} sweeps a cleared difficulty: per time it pays what the clearing fight
+pays except hero and angel xp (MemorySweepRes has no field for them, as the
+campaign sweep), costs times x stage energy and uses `times` attempts.
+5_2687 {entry, times} buys attempts for one chapter at the
+MEMORY_SWEEP_BUY_PRICE tier of each purchase (MMTools:getCost =
+godtower.tier_price per purchase), capped per chapter per day by vip_info
+20190. 5_2679 {box 0..7, entry = book} pays the book's award<box> once its
+stars reach req<box>.
 
 5_2697 MemoryGetAllBoxesReq has no Lua sender and is not handled.
 """
@@ -114,7 +129,7 @@ from typing import Callable
 from server import db
 from server.config import Config
 from server.modules import drops, hero, item, mystery, notify
-from server.modules.godtower import full_mask, var_int
+from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -132,6 +147,14 @@ STATUS_IN_CD = 331009           # language.db 战斗冷却中
 STATUS_HERO_REQ = 338078        # language.db 指定英雄未上阵
 STATUS_RESTING = 336009         # language.db 这位英雄/女神正在休息中，不可出战
 STATUS_BAD_DATA = 336013        # language.db 数据异常,
+STATUS_NO_DIAMOND = 327938      # language.db 钻石不足
+STATUS_NO_CD = 331010           # language.db 没有战斗冷却
+STATUS_BUY_MAX = 338021         # language.db 购买次数已经达到上限
+STATUS_NO_RESET_NEEDED = 336011 # language.db 当前未击败任何对手，无需重置
+STATUS_BOX_TAKEN = 336008       # language.db 宝箱已经领过了
+STATUS_NO_STARS = 328197        # language.db 星级不够
+
+VIP_BUY_ATTEMPTS = 20190        # vip_info 回忆录每天可购买扫荡次数
 
 FUNCTION_MEMORY = 10460         # 英雄编年史, function.unlock_level 64
 CHAPTER_MEMORY = 11             # chapter_info.type of the chronicle chapters
@@ -613,10 +636,225 @@ def handlers(
                  mask, f", cleared, prizes {drops.as_triples(rolled)}" if cleared else "")
         return _answer_end(res, pid, now)
 
+    # 5_2683 MemoryResetReq {entry = chapter, level = difficulty - 1} -> {}
+    def reset(session: Session, req):
+        chapter, diff = int(req.entry), int(req.level) + 1
+        row = _player(session)
+        if row is None:
+            log.warning("5_2683 before any character exists")
+            return _res("MemoryResetRes")
+        pid = int(row["id"])
+        today = _roll_day(pid, now_of())
+        if _chapter_info(chapter) is None or diff not in DIFFICULTIES:
+            _warn(f"5_2683 chapter {chapter} level {req.level}", STATUS_NO_MEMORY,
+                  "not a chronicle difficulty")
+            return _res("MemoryResetRes")
+        rec = _record(_records(pid), chapter)
+        mask = int(rec["result"][diff - 1])
+        if mask == 0 or _passed(chapter, rec, diff):
+            # RecallLevelDetailUI.lua:263-279: a group beaten and a group left.
+            _warn(f"5_2683 chapter {chapter} difficulty {diff}", STATUS_NO_RESET_NEEDED,
+                  f"group mask {mask} is empty or full")
+            return _res("MemoryResetRes")
+        rec["result"][diff - 1] = 0
+        rec["rest"][diff - 1] = []
+        _save(pid, chapter, rec, today)
+        log.info("5_2683 player %d reset chapter %d difficulty %d (mask was %d)",
+                 pid, chapter, diff, mask)
+        return _res("MemoryResetRes")
+
+    # 5_2681 MemoryCdResetReq {} -> {}
+    def cd_reset(session: Session, req):
+        row = _player(session)
+        if row is None:
+            log.warning("5_2681 before any character exists")
+            return _res("MemoryCdResetRes")
+        pid, now = int(row["id"]), now_of()
+        left, _locked = _cd(row, now)
+        cost = var_int(cfg, "MEMORY_CD_RESET_CHECKPOINT_PRICE")
+        if left <= 0:
+            _warn(f"5_2681 player {pid}", STATUS_NO_CD, "no cooldown to clear")
+        elif int(row["diamond"]) < cost:
+            _warn(f"5_2681 player {pid}", STATUS_NO_DIAMOND,
+                  f"needs {cost} diamonds, has {row['diamond']}")
+        else:
+            db.spend(conn, pid, diamond=cost)
+            conn.execute("UPDATE players SET memory_cd = 0, memory_cd_at = ? WHERE id = ?",
+                         (int(now), pid))
+            conn.commit()
+            notify.player_changed(registry, session, {"diamond": int(_row(pid)["diamond"])})
+            log.info("5_2681 player %d cleared %d s of cooldown for %d diamonds",
+                     pid, left, cost)
+        return _res("MemoryCdResetRes")
+
+    # 5_2685 MemorySweepReq {entry = chapter, check_point_entry = stage, times}
+    #   -> {drops[ClientPrizes], reward}
+    def sweep(session: Session, req):
+        chapter, lvl, times = int(req.entry), int(req.check_point_entry), int(req.times)
+        res = registry.message_class("MemorySweepRes")()
+        row = _player(session)
+        if row is None:
+            log.warning("5_2685 before any character exists")
+            fill_required(res)
+            return res
+        pid, now = int(row["id"]), now_of()
+        row = db.refresh_energy(conn, cfg, row)
+        today = _roll_day(pid, now)
+        found = _stage_of(lvl)
+        why = None
+        if _level_short(row) is not None:
+            why = STATUS_LEVEL, _level_short(row)
+        elif found is None or found[1] != chapter:
+            why = STATUS_NO_MEMORY, f"stage {lvl} is not in chronicle chapter {chapter}"
+        else:
+            stage, _chapter, diff = found
+            rec = _record(_records(pid), chapter)
+            energy = times * int(stage["energy"] or 0)
+            if not _passed(chapter, rec, diff):
+                why = STATUS_NO_STARS, f"difficulty {diff} of chapter {chapter} is not cleared"
+            elif times < 1:
+                why = STATUS_BAD_DATA, f"times {times}"
+            elif times > _remaining(rec):
+                why = STATUS_NO_ATTEMPTS, f"times {times}, {_remaining(rec)} left"
+            elif int(row["energy"]) < energy:
+                why = STATUS_NO_ENERGY, f"needs {energy} energy, has {row['energy']}"
+        if why is not None:
+            _warn(f"5_2685 chapter {chapter} stage {lvl} x{times} for player {pid}", *why)
+            fill_required(res)
+            return res
+
+        per_time = [
+            drops.roll(cfg, int(stage["visible_drops"] or 0), rng=rng)
+            + drops.roll(cfg, int(stage["invisible_drops"] or 0), rng=rng)
+            for _ in range(times)
+        ]
+        gold = times * int(stage["gold"] or 0)
+        prizes = [t for rolled in per_time for t in drops.as_triples(rolled)]
+        if gold:
+            prizes.append((item.CATEGORY_GOLD, 0, gold))
+        # grant_prizes vets the whole list before it writes, so it runs first.
+        granted = item.grant_prizes(conn, cfg, pid, prizes)
+        try:
+            db.spend_energy(conn, pid, energy)
+            mystery.on_energy_spent(conn, cfg, registry, session, pid, energy, rng=rng, now=now)
+            rec["used"] = int(rec["used"]) + times
+            _save(pid, chapter, rec, today)
+            xp_change = db.add_player_xp(conn, cfg, pid, times * int(stage["player_xp"] or 0))
+        except Exception:
+            log.error("5_2685 stage %d x%d: prizes %s granted to player %d but a later "
+                      "write failed", lvl, times, prizes, pid, exc_info=True)
+            raise
+
+        for rolled in per_time:
+            entry = res.drops.add()
+            for prize in drops.to_prize_entries(registry, rolled):
+                entry.drop.add().CopyFrom(prize)
+        # prizes is every time's drops in order, then the gold.
+        item.mark_converted([d for e in res.drops for d in e.drop], granted)
+        item.announce(registry, session, granted)
+        notify.items_changed(registry, session, granted["items"])
+        fresh = _row(pid)
+        notify.player_changed(registry, session, {
+            "gold": int(fresh["gold"]), "xp": int(fresh["xp"]),
+            "level": int(fresh["level"]), "energy": int(fresh["energy"]),
+            "max_energy": int(fresh["max_energy"]),
+        })
+        if xp_change["levelled"]:
+            before, after = xp_change["before"], xp_change["after"]
+            notify.level_up(registry, session, (before[0], before[2], before[3]),
+                            (after[0], after[2], after[3]))
+        log.info("5_2685 player %d swept stage %d x%d: %d energy, prizes %s",
+                 pid, lvl, times, energy, prizes)
+        fill_required(res)
+        return res
+
+    # 5_2687 MemoryBuySweepReq {times, entry = chapter} -> {}
+    def buy(session: Session, req):
+        chapter, times = int(req.entry), int(req.times)
+        row = _player(session)
+        if row is None:
+            log.warning("5_2687 before any character exists")
+            return _res("MemoryBuySweepRes")
+        pid = int(row["id"])
+        today = _roll_day(pid, now_of())
+        why = None
+        if _level_short(row) is not None:
+            why = STATUS_LEVEL, _level_short(row)
+        elif _chapter_info(chapter) is None:
+            why = STATUS_NO_MEMORY, f"chapter {chapter} is not a chronicle chapter"
+        else:
+            rec = _record(_records(pid), chapter)
+            bought = int(rec["bought"])
+            cap = vip_int(cfg, VIP_BUY_ATTEMPTS, int(row["vip"]))
+            raw = cfg.variable("MEMORY_SWEEP_BUY_PRICE")
+            if raw in (None, ""):
+                raise KeyError("variables.MEMORY_SWEEP_BUY_PRICE is missing")
+            price = sum(tier_price(raw, n) for n in range(bought + 1, bought + times + 1))
+            if times < 1:
+                why = STATUS_BAD_DATA, f"times {times}"
+            elif bought + times > cap:
+                why = STATUS_BUY_MAX, f"{bought} + {times} > {cap} at VIP {row['vip']}"
+            elif int(row["diamond"]) < price:
+                why = STATUS_NO_DIAMOND, f"needs {price} diamonds, has {row['diamond']}"
+        if why is not None:
+            _warn(f"5_2687 chapter {chapter} x{times} for player {pid}", *why)
+            return _res("MemoryBuySweepRes")
+        db.spend(conn, pid, diamond=price)
+        rec["bought"] = bought + times
+        _save(pid, chapter, rec, today)
+        notify.player_changed(registry, session, {"diamond": int(_row(pid)["diamond"])})
+        log.info("5_2687 player %d bought %d attempt(s) of chapter %d for %d diamonds",
+                 pid, times, chapter, price)
+        return _res("MemoryBuySweepRes")
+
+    # 5_2679 MemoryBoxReq {box 0..7, entry = book} -> {}
+    def box(session: Session, req):
+        book, k = int(req.entry), int(req.box)
+        row = _player(session)
+        if row is None:
+            log.warning("5_2679 before any character exists")
+            return _res("MemoryBoxRes")
+        pid = int(row["id"])
+        book_row = next((b for b in cfg.memory_books() if int(b["id"]) == book), None)
+        why = None
+        if _level_short(row) is not None:
+            why = STATUS_LEVEL, _level_short(row)
+        elif book_row is None or not 0 <= k < BOXES or not int(book_row[f"award{k}"] or 0):
+            why = STATUS_NO_MEMORY, f"book {book} has no box {k}"
+        else:
+            records = _records(pid)
+            state = _box_states(pid, records, book_row)[k]
+            if state == 2:
+                why = STATUS_BOX_TAKEN, f"box {k} of book {book} is taken"
+            elif state != 1:
+                why = STATUS_NO_STARS, (f"book {book} has {_book_stars(records, book)} "
+                                        f"stars, box {k} needs {book_row[f'req{k}']}")
+        if why is not None:
+            _warn(f"5_2679 player {pid}", *why)
+            return _res("MemoryBoxRes")
+        rolled = drops.roll(cfg, int(book_row[f"award{k}"]), rng=rng)
+        granted = item.grant_prizes(conn, cfg, pid, drops.as_triples(rolled))
+        conn.execute("INSERT INTO memory_boxes (player_id, book, box) VALUES (?, ?, ?)",
+                     (pid, book, k))
+        conn.commit()
+        item.announce(registry, session, granted)
+        notify.items_changed(registry, session, granted["items"])
+        notify.player_changed(registry, session, {
+            "gold": granted["gold"], "diamond": granted["diamond"],
+        })
+        log.info("5_2679 player %d opened box %d of book %d: %s", pid, k, book,
+                 drops.as_triples(rolled))
+        return _res("MemoryBoxRes")
+
     return {
         (5, 2673): books,
         (5, 2675): chapters,
         (5, 2677): difficulty,
+        (5, 2679): box,
+        (5, 2681): cd_reset,
+        (5, 2683): reset,
+        (5, 2685): sweep,
+        (5, 2687): buy,
         (5, 2689): start,
         (5, 2691): end,
         (5, 2693): resting,

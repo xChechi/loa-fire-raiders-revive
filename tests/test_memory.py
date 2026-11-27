@@ -274,3 +274,135 @@ def test_attempts_reset_at_5am(reg, world, caplog):
     clock["now"] = datetime(2026, 11, 26, 5, 0).timestamp()
     assert _difficulty(reg, handlers, session, CH1).remaining_battle == 5
     assert _start(reg, handlers, session, SIMPLE1).flag == memory.FLAG_OK
+
+
+def test_reset_clears_a_partly_beaten_difficulty(reg, world, caplog):
+    conn, pid, handlers, session, _clock = world
+    _seed(conn, pid, CH1, [1, 0, 0])
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        # Nothing beaten on common yet: nothing to reset (336011).
+        _call(reg, handlers, session, 2683, "MemoryResetReq", entry=CH1, level=1)
+    assert "336011" in caplog.text
+    _fight(reg, handlers, session, COMMON1, 0, heroes=[100000])
+    assert list(_difficulty(reg, handlers, session, CH1).result) == [1, 1, 0]
+    _call(reg, handlers, session, 2683, "MemoryResetReq", entry=CH1, level=1)
+    assert list(_difficulty(reg, handlers, session, CH1).result) == [1, 0, 0]
+    rest = _call(reg, handlers, session, 2693, "MemorySmallCheckpointQueryReq", entry=CH1)
+    assert rest.common == ""
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        # A cleared difficulty is not reset either (the button needs a group left).
+        _call(reg, handlers, session, 2683, "MemoryResetReq", entry=CH1, level=0)
+    assert "336011" in caplog.text
+    assert list(_difficulty(reg, handlers, session, CH1).result) == [1, 0, 0]
+
+
+def test_cd_reset_costs_100(reg, settings, cfg, caplog):
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, diamond=0)
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _call(reg, handlers, session, 2681, "MemoryCdResetReq")
+    assert "331010" in caplog.text
+    _fight(reg, handlers, session, SIMPLE1, 0, result=0)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _call(reg, handlers, session, 2681, "MemoryCdResetReq")
+    assert "327938" in caplog.text
+    listing = _call(reg, handlers, session, 2675, "MemoryCheckpointQueryReq", entry=1)
+    assert listing.time == int(T0) + 300
+
+    conn.execute("UPDATE players SET diamond = 150 WHERE id = ?", (pid,))
+    conn.commit()
+    session.outbox.clear()
+    _call(reg, handlers, session, 2681, "MemoryCdResetReq")
+    assert int(_player(conn, pid)["diamond"]) == 50
+    assert session.outbox, "the diamond change is pushed"
+    listing = _call(reg, handlers, session, 2675, "MemoryCheckpointQueryReq", entry=1)
+    assert (listing.time, listing.is_cd) == (0, 0)
+
+
+def _sweep(reg, handlers, session, chapter, stage, times):
+    return _call(reg, handlers, session, 2685, "MemorySweepReq",
+                 entry=chapter, check_point_entry=stage, times=times)
+
+
+def test_sweep_uses_attempts_and_energy(reg, world, caplog):
+    conn, pid, handlers, session, _clock = world
+    _seed(conn, pid, CH1, [1, 0, 0])
+    before = _player(conn, pid)
+    res = _sweep(reg, handlers, session, CH1, SIMPLE1, 2)
+    assert len(res.drops) == 2 and all(len(d.drop) >= 1 for d in res.drops)
+    paid = _items(conn, pid)
+    for entry in res.drops:
+        for prize in entry.drop:
+            assert prize.category == 20 and paid[prize.refer] >= prize.amount
+    after = _player(conn, pid)
+    assert int(after["energy"]) == int(before["energy"]) - 12
+    assert int(after["xp"]) > int(before["xp"]) or int(after["level"]) > int(before["level"])
+    assert _difficulty(reg, handlers, session, CH1).remaining_battle == 3
+
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        assert len(_sweep(reg, handlers, session, CH1, COMMON1, 1).drops) == 0
+        assert len(_sweep(reg, handlers, session, CH1, SIMPLE1, 4).drops) == 0
+    assert "328197" in caplog.text and "338024" in caplog.text
+    assert _difficulty(reg, handlers, session, CH1).remaining_battle == 3
+    assert int(_player(conn, pid)["energy"]) == int(after["energy"])
+
+
+def _buy(reg, handlers, session, chapter, times):
+    return _call(reg, handlers, session, 2687, "MemoryBuySweepReq", entry=chapter, times=times)
+
+
+def test_buy_tiers_40_then_60(reg, settings, cfg, caplog):
+    # vip_info 20190 at VIP 6: 10 buys a day; MEMORY_SWEEP_BUY_PRICE 40|5,60|5,...
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, diamond=1000, vip=6)
+    _buy(reg, handlers, session, CH1, 5)
+    assert int(_player(conn, pid)["diamond"]) == 1000 - 5 * 40
+    _buy(reg, handlers, session, CH1, 2)
+    assert int(_player(conn, pid)["diamond"]) == 800 - 2 * 60
+    detail = _difficulty(reg, handlers, session, CH1)
+    assert (detail.buy_times, detail.remaining_battle) == (7, 12)
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _buy(reg, handlers, session, CH1, 4)        # 7 + 4 > 10
+    assert "338021" in caplog.text
+    assert int(_player(conn, pid)["diamond"]) == 680
+    # Each chapter counts its own buys.
+    assert _difficulty(reg, handlers, session, BOOK1_CHAPTERS[1]).buy_times == 0
+
+
+def test_buy_at_vip0_refused(reg, world, caplog):
+    conn, pid, handlers, session, _clock = world
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _buy(reg, handlers, session, CH1, 1)
+    assert "338021" in caplog.text
+    assert _difficulty(reg, handlers, session, CH1).buy_times == 0
+
+
+def _box(reg, handlers, session, book, box):
+    return _call(reg, handlers, session, 2679, "MemoryBoxReq", entry=book, box=box)
+
+
+def test_box_needs_3_stars(reg, world, caplog):
+    conn, pid, handlers, session, _clock = world
+    _seed(conn, pid, BOOK1_CHAPTERS[0], [1, 3, 0])
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _box(reg, handlers, session, 1, 0)
+    assert "328197" in caplog.text
+    assert _items(conn, pid) == {}
+
+    conn.execute("UPDATE memory_chapters SET result = '[1,3,7]' WHERE player_id = ?", (pid,))
+    conn.commit()
+    listing = _call(reg, handlers, session, 2675, "MemoryCheckpointQueryReq", entry=1)
+    assert list(listing.box)[:2] == [1, 0]
+    session.outbox.clear()
+    _box(reg, handlers, session, 1, 0)
+    assert _items(conn, pid), "award0 2301100 is paid"
+    assert session.outbox
+    books = _call(reg, handlers, session, 2673, "MemoryStartReq")
+    assert list(books.box_state)[:8] == [2, 0, 0, 0, 0, 0, 0, 0]
+
+    paid = _items(conn, pid)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.memory"):
+        _box(reg, handlers, session, 1, 0)
+    assert "336008" in caplog.text
+    assert _items(conn, pid) == paid
