@@ -230,6 +230,23 @@ def test_angel_climb_buys_buffs_and_extra_treasure_opens(reg, cfg, tmp_path):
     assert int(_player(conn, pid)["diamond"]) == 2000 - 600 - 3 * 100 + paid_back
 
 
+def test_angel_climb_short_of_diamonds_logs_no_extra_opens(reg, cfg, tmp_path):
+    conn, pid, handlers, session, _clock = _world(tmp_path, cfg, reg, diamond=600)
+    angeltrial.load_state(conn, cfg, pid, T0)
+    conn.execute("UPDATE angeltrials SET crash_level = 12 WHERE player_id = ?", (pid,))
+    conn.commit()
+    _save(reg, handlers, session, {10090: [1, 1, 0, 0, 1]})
+    _exec(reg, handlers, session, [10090])
+    [row] = _log_rows(conn, pid)
+    data, prizes = json.loads(row["data"]), json.loads(row["prizes"])
+    # The climb takes all 600; the three treasures give their free prize but
+    # no extra open is paid (8_2523 answers unchanged).
+    assert data[7:] == [3, 0]
+    paid_back = sum(a for c, _r, a in prizes if c == 9)
+    assert paid_back < 100
+    assert int(_player(conn, pid)["diamond"]) == paid_back
+
+
 def test_angel_nothing_to_climb_logs_338122(reg, cfg, tmp_path):
     conn, pid, handlers, session, _clock = _world(tmp_path, cfg, reg, diamond=1000)
     angeltrial.load_state(conn, cfg, pid, T0)

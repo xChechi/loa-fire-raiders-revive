@@ -316,6 +316,7 @@ def handlers(
         wanted = (ATTACK_EFFECTS if attack else ()) + (DEFENCE_EFFECTS if defend else ())
         prizes: list[list[int]] = []
         bought = treasure_floors = 0
+        opens_each = None            # extra opens made on every treasure floor so far
         attack_rate = defence_rate = 0.0
         floor = cur
         while floor < target:
@@ -337,10 +338,15 @@ def handlers(
                 if event == angeltrial.EVENT_TREASURE:
                     treasure_floors += 1
                     prizes += _triples(res.eventResult.treasureEvent.prizes)
+                    made = 0
                     if boxes > 0:
                         opened = _call(angel_h, (8, 2523), session,
                                        "AngeltrialsBuyTreasureReq", count=boxes)
+                        # A shortfall answers no prizes: nothing was paid or opened.
+                        if len(opened.prizes):
+                            made = boxes
                         prizes += _triples(opened.prizes)
+                    opens_each = made if opens_each is None else min(opens_each, made)
                     _call(angel_h, (8, 2525), session, "AngeltrialsEndBuyTreasureReq")
                 else:
                     for index, buff_id in enumerate(res.eventResult.buffShopEvent.angeltrialsBuffs):
@@ -369,7 +375,7 @@ def handlers(
         state = angeltrial.load_state(conn, cfg, pid, now_of())
         _write_log(pid, TYPE_ANGEL, [
             STATUS_OK, cur, int(state["level"]), int(state["points"]), bought,
-            attack_rate, defence_rate, treasure_floors, boxes,
+            attack_rate, defence_rate, treasure_floors, opens_each or 0,
         ], prizes)
         log.info("5_2773 angel trials for player %d: floors %d -> %d for %d diamonds, "
                  "%d buff(s), %d treasure(s), prizes %s", pid, cur, int(state["level"]),
