@@ -655,6 +655,9 @@ def handlers(
             res.prizes.add(category=category, refer=refer, amount=amount)
         item.announce(registry, session, granted)
         notify.player_changed(registry, session, {"gold": granted["gold"]})
+        # StampUI.lua:590-593 redraws the essence header from g_roleData when
+        # 5_2740 arrives, so these notifies must land first.
+        session.reply_after = len(session.outbox)
         log.info("player %d decomposed signets %s for %d essence, %d gold",
                  pid, ids, essence, gold)
         fill_required(res)

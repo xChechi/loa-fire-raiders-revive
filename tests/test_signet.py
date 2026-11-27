@@ -468,6 +468,26 @@ def test_decompose_pays_essence(reg, settings, cfg, world) -> None:
     assert _signet_row(conn, c) is not None
 
 
+def test_decompose_sends_its_notifies_before_the_reply(reg, settings, cfg, world) -> None:
+    """StampUI.lua:590-593 redraws the essence header from g_roleData.player
+    when 5_2740 arrives, so the essence and gold notifies go first."""
+    conn, pid, _h, session = world
+    a = _owned_signet(conn, cfg, pid, PART1, level_=3)["id"]    # 70 essence, 200 gold
+    h = _sig_handlers(reg, settings, conn, cfg)
+    session.outbox.clear()
+    h[(5, 2739)](session, reg.message_class("SignetDecomposeReq")(signet_ids=[a]))
+    assert _player_values(session, "signet_essence") == [70]
+    assert session.reply_after == len(session.outbox) > 0
+    assert session.reply_last is False
+
+
+def test_refused_decompose_keeps_the_reply_first(reg, settings, cfg, world) -> None:
+    conn, pid, _h, session = world
+    h = _sig_handlers(reg, settings, conn, cfg)
+    h[(5, 2739)](session, reg.message_class("SignetDecomposeReq")(signet_ids=[]))
+    assert session.reply_after == 0
+
+
 def test_bonus_sums_equipped_attrs(reg, settings, cfg, world) -> None:
     conn, pid, _h, session = world
     from server.db import grant_hero
