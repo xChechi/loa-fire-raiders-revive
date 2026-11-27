@@ -172,10 +172,13 @@ def handlers(
     # 5_2939 PetNewReq {entry} -> PetNewRes {} (the client inserts star 0)
     def activate(session: Session, req):
         player = _player(session)
-        pid, entry = int(player["id"]), int(req.entry)
         name = "5_2940 PetNewRes"
         res = registry.message_class("PetNewRes")()
         fill_required(res)
+        if player is None:
+            _warn(name, STATUS_LEVEL, "no player for this session")
+            return res
+        pid, entry = int(player["id"]), int(req.entry)
         info = _info(entry)
         if _locked(player):
             _warn(name, STATUS_LEVEL, f"player level {player['level']}")
@@ -203,8 +206,13 @@ def handlers(
     # 5_2941 PetUpgradeReq {entry} -> PetUpgradeRes {pet {entry, star}}
     def upgrade(session: Session, req):
         player = _player(session)
-        pid, entry = int(player["id"]), int(req.entry)
         name = "5_2942 PetUpgradeRes"
+        if player is None:
+            _warn(name, STATUS_LEVEL, "no player for this session")
+            res = registry.message_class("PetUpgradeRes")()
+            fill_required(res)
+            return res
+        pid, entry = int(player["id"]), int(req.entry)
 
         def answer():
             res = registry.message_class("PetUpgradeRes")()

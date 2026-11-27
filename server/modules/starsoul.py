@@ -253,6 +253,9 @@ def handlers(
     def _gate(name: str, player, req):
         """The hero row, or None after a logged refusal (function level,
         unknown hero, quality below 40, idx outside 0..6)."""
+        if player is None:
+            _warn(name, STATUS_NO_HERO, f"hero {req.hero_entry}: no player for this session")
+            return None
         unlock = cfg.function_unlock(FUNCTION)
         if int(player["level"]) < unlock:
             _warn(name, STATUS_FUNCTION_LOCKED, f"player level {player['level']} < {unlock}")
@@ -268,6 +271,8 @@ def handlers(
 
     def query(session: Session, req):
         player = _player(session)
+        if player is None:
+            return _empty("QueryStarSoulRes")
         pid = int(player["id"])
         unlock = cfg.function_unlock(FUNCTION)
         if int(player["level"]) < unlock:
@@ -291,10 +296,10 @@ def handlers(
     def unlock_soul(session: Session, req):
         name = "StarSoulUnlockRes"
         player = _player(session)
-        pid = int(player["id"])
         row = _gate(name, player, req)
         if row is None:
             return _empty(name)
+        pid = int(player["id"])
         entry, idx = int(row["entry"]), int(req.star_idx)
         souls = souls_of(conn, pid, entry)
         line = int(row["star_soul_line"])
@@ -328,10 +333,10 @@ def handlers(
     def upgrade_soul(session: Session, req):
         name = "StarSoulUpgradeRes"
         player = _player(session)
-        pid = int(player["id"])
         row = _gate(name, player, req)
         if row is None:
             return _empty(name)
+        pid = int(player["id"])
         entry, idx = int(row["entry"]), int(req.star_idx)
         unlocked, level = souls_of(conn, pid, entry)[idx]
         if not unlocked:
@@ -357,10 +362,10 @@ def handlers(
     def reset(session: Session, req):
         name = "StarSoulHeroResetRes"
         player = _player(session)
-        pid = int(player["id"])
         row = _gate(name, player, req)
         if row is None:
             return _empty(name, amount=0)
+        pid = int(player["id"])
         entry = int(row["entry"])
         souls = souls_of(conn, pid, entry)
         if souls[0][1] == 1:

@@ -210,3 +210,17 @@ def test_activate_and_upgrade_push_every_hero(world, reg):
     assert pushed() == {100000, 101000}
     _upgrade(handlers, session, reg, WOLF)
     assert pushed() == {100000, 101000}
+
+
+def test_no_player_is_refused_not_raised(reg, settings, cfg, caplog) -> None:
+    import logging
+    conn = connect(settings.db_path)              # no player row at all
+    handlers = pet.handlers(reg, settings, conn, cfg)
+    session = Session(writer=None, peer="t", bound_port=0)
+    with caplog.at_level(logging.WARNING, logger="loa.pet"):
+        new = handlers[(5, 2939)](session, reg.message_class("PetNewReq")(entry=WOLF))
+        up = handlers[(5, 2941)](session, reg.message_class("PetUpgradeReq")(entry=WOLF))
+    assert caplog.text.count("327957") == 2
+    new.SerializeToString()
+    assert not up.HasField("pet")
+    up.SerializeToString()

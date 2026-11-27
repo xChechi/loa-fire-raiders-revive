@@ -257,3 +257,12 @@ def test_bonus_is_cumulative_row(reg, settings, cfg, world) -> None:
     assert out["duck_base"] == 72 and out["block_base"] == 57
     assert "magic_defense" not in out
     assert all(v != 0 for v in out.values())
+
+
+def test_no_player_is_refused_not_raised(reg, settings, cfg, caplog) -> None:
+    conn = connect(settings.db_path)              # no player row at all
+    session = Session(writer=None, peer="t", bound_port=0)
+    with caplog.at_level(logging.WARNING, logger="loa.awaken"):
+        res = _send(reg, settings, conn, cfg, session)
+    assert "327941" in caplog.text
+    assert res == reg.message_class("AwakenLevelUpRes")()

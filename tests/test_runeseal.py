@@ -222,3 +222,12 @@ def test_bonus_is_ceil_of_add_rate(reg, settings, cfg, world) -> None:
     row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hero_id,)).fetchone()
     # add_rate 2.0: ceil(60 x 3) - 60 = 120, ceil(12 x 3) - 12 = 24.
     assert runeseal.bonus(conn, cfg, row) == {"max_hp": 120.0, "power": 24.0}
+
+
+def test_no_player_is_refused_not_raised(reg, settings, cfg, caplog) -> None:
+    conn = connect(settings.db_path)              # no player row at all
+    session = Session(writer=None, peer="t", bound_port=0)
+    with caplog.at_level(logging.WARNING, logger="loa.runeseal"):
+        res = _send(reg, settings, conn, cfg, session, FixedRng(1), runeseal.OP_QUERY)
+    assert "327941" in caplog.text
+    assert res.entry == HERO and res.level == 0

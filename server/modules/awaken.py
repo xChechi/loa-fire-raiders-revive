@@ -145,10 +145,10 @@ def handlers(
 
     def level_up(session: Session, req):
         player = _player(session)
-        pid = int(player["id"])
-        row = _hero(pid, req.hero)
+        row = None if player is None else _hero(int(player["id"]), req.hero)
         if row is None:
             return _refused(STATUS_NO_HERO, f"hero {req.hero}")
+        pid = int(player["id"])
         entry = int(row["entry"])
         unlock = cfg.function_unlock(FUNCTION)
         if int(player["level"]) < unlock:

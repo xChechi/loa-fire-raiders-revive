@@ -262,3 +262,16 @@ def test_below_level70_changes_nothing(reg, settings, cfg, world, caplog) -> Non
         _upgrade(reg, _h(reg, settings, conn, cfg), session, 0)
     assert "327957" in caplog.text
     assert _souls(conn, pid)[0] == (1, 1) and _stones(conn, pid) == 10
+
+
+def test_no_player_is_refused_not_raised(reg, settings, cfg, caplog) -> None:
+    conn = connect(settings.db_path)              # no player row at all
+    h = _h(reg, settings, conn, cfg)
+    session = Session(writer=None, peer="t", bound_port=0)
+    res = h[(5, 2887)](session, reg.message_class("QueryStarSoulReq")())
+    assert len(res.hero_star_soul) == 0
+    with caplog.at_level(logging.WARNING, logger="loa.starsoul"):
+        _unlock(reg, h, session, 1)
+        _upgrade(reg, h, session, 0)
+        res = h[(5, 2893)](session, reg.message_class("StarSoulHeroResetReq")(hero_entry=HERO))
+    assert caplog.text.count("327941") == 3 and res.amount == 0

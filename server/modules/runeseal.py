@@ -165,11 +165,11 @@ def handlers(
     def develop(session: Session, req):
         entry, op = int(req.hero), int(req.op)
         player = _player(session)
-        pid = int(player["id"])
-        row = _hero(pid, entry)
+        row = None if player is None else _hero(int(player["id"]), entry)
         if row is None:
             _warn(op, STATUS_NO_HERO, f"hero {entry}")
             return _res(entry, None)
+        pid = int(player["id"])
         if op == OP_QUERY:
             return _res(entry, row)
         if op not in (OP_ONE, OP_ALL):
