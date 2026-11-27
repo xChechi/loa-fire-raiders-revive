@@ -1168,6 +1168,111 @@ Logs and DB copies (not in the repo): `C:/tmp/loa-w3acc2/server-*.{err,out}.log`
 `docs/screens/en-2026-11-27-acc-w3-2/r<NN>-...` (121 frames, JPEG q85; not committed with this
 write-up).
 
+### Run 14 (27-11-2026): the run-13 fixes in the client
+
+Same AVD `LOA_API30` (run 13's repaired config, app still installed), same APK. Server code:
+`master` HEAD **`9a84450`** at the start (fixes `96b82c6`, `7747458`, `4d54430`, `dbba839`,
+`41ee603`, `dbd0e26`, `9a5143b`; tests `273a853`). Rows 1 and 2 (`14:43`-`14:50`) were served
+from the repo root; `git status` at `14:54` showed only another agent's uncommitted
+`server/modules/godtower.py` and its test, so store, signet and login code were `9a84450`'s.
+From `14:56` on every row was served from a fixed export, `git archive 9a84450` into
+`C:/tmp/loa-run14/srv/`, whose `settings.toml` points `stock_dir`/`english_dir` at the repo's
+`.stock` and `data/en` by absolute path (no junctions). `master` moved to `e05dff5` during the
+run (Wave 4 Phase A); none of that was served. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `14:41` and the same at `15:26`; every row ran on a
+copy in `C:/tmp/loa-run14/`. Single deliberate taps outside fights. The fight tap loop ran
+bounded and the next tap waited for the `adb` queue to drain. No row was lost to stray input.
+
+**Outcome: rows 1-6 pass, with two new store-7 findings (a relaunch during a stay makes the shop
+loop, and "Send away" leaves the stall standing until the next query). Row 7 diagnoses the Demon
+Onslaught loss: this five-hero account is under-powered against Pandora, and her 60 % female
+immunity cuts its damage by about 37 %. A two-man line-up loses faster. Server
+`Traceback|ERROR` 0, no unanswered id, logcat 1 `LUA ERROR` (the city background swap at 15:00).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Store 7 appears and sells | **PASS** | `throwaway-r1-store7.db` (19, `legends_energy` 390; items 209000 and 104000 raised to 20 each). Two sweeps: `14:45:07 merchant of store 7 appeared ... after 402 energy (stay 3600)`; she picked `legends_item 104000`. The stall bubble reads "Today I want **Soul Stone (Mage)**. Hand it over!". The shop draws whole prices 10 / 257 / 255 / 10 / 29 / 10 with the Mage stone as icon and counter "x20", plus **Refresh** and **Dismiss Herald**. Buy: "Buy 5 Hela soul stones for 10" → `14:46:46 bought merchandise 700830 (store 7 slot 0) for 10 in 104000`, counter x10, slot "Sold", DB 104000 20 → 10, item 303000 ×5 arrived; the Bag shows the stone at 10. Too few: the client floats "you don't have enough Soul Stones!" and sends nothing. At protocol level `5_2135 {7, index 1}` answers 327942 (`252 x 104000, have 10`), nothing charged. The client's drawn order differs from the server's slot order, but each slot's price matches its item (e.g. Sword Spirit Sigil 70,400 → 252). | `r1-02-city`, `r1-03-shop`, `r1-04-buypanel`, `r1-05-bought`, `r1-06-tooffew`, `r3c-05-bag`, `probe-r1-refusal.txt` |
+| 2 | Refresh | **PASS** | "Spend 100 Diamonds to refresh?" (`refresh_cost` step 1, type 9) → `14:47:45 store 7 refreshed (refresh 1 today)`. All six goods changed (700400, 800440, 800160, 700345, 700910, 700980), the stone stays 104000 (counter x10), diamonds 17,488 → 17,388. | `r2-01-refresh-ask`, `r2-02-refreshed` |
+| 3 | Send away; next login quiet; a later appearance picks again and sells | **PASS, with finding 2** | `throwaway-r3-sendaway.db` (r1's end, store-7 counters cleared, energy 390). `14:57:43` appeared (stone 104000). Dismiss Herald → "Send the Herald away?" → OK → `14:59:00 celestial merchant sent away`. The bubble goes, but **the stall stays** until the next `5_2129`. A tap on her: `14:59:45 merchant of store 7 left ... (stay 77)`, refused 329986 with `5_2022`, and she walks off. Next login (relaunch): no notice, and the server log still holds that **one** "left" line. Later appearance on `throwaway-r3c-reappear.db` (`legends_shown` 0, energy 390): `15:03:32` appeared, `legends_item` **209000**, "Today I want Soul Stone (Astral Hunter)", counter x20 → `15:04:41 bought merchandise 700660 ... for 10 in 209000`, 20 → 10. | `r3-02-city` to `r3-09-next-login`, `r3c-02-city`, `r3c-03-shop`, `r3c-04-bought` |
+| 4 | Signet level-up on a worn signet | **PASS** | `throwaway-r4-signet.db` (run 13's row-7 end: signet 1 worn by 100000 at +1, essence 485). Advance → `15:07:32 signet 1 1 level-up tries ..., +1 -> +2`. Four screencaps right after the tap all show essence **455** (485 − 30), gold 1,311,746, "+2 Blessing (1)-Fine", HP 396 and the new sub-stat Crit 60. No frame shows the old level. The mark reads HP 396 / Crit 60; DB `level 2`, essence 455. `LUA ERROR` 0. | `r4-03-advance-panel`, `r4-04-flick1` to `-4`, `r4-05-slot`, `r4-06-slot-detail` |
+| 5 | Signet decompose | **PASS** | The bag signet (+0, HP 220) → Dismantle "to obtain 50" → OK → `15:08:54 decomposed signets [2] for 50 essence, 0 gold`. The first frame after the tap already reads **505** while the Rewards panel opens; DB 505. | `r5-01-detail`, `r5-02`, `r5-03-after1`, `-2` |
+| 6 | Regression | **PASS** | Same copy. 10012: `15:10:08 finished ... 3 star(s), won=True`. Relaunch `login ok`; server killed and restarted (`15:11:42` banner), `15:12:28 login ok`, `created character` 0. `dbdiff.py` before/after the restart: `players`, `signets`, `bless`, `hero_develop`, `items` identical; only the passive train settlement moved. `grep -cE "Traceback\|ERROR"` = **0** in all 18 server logs. Logcat (12 captures) `FATAL` 0, `LUA ERROR` **1** (finding 3). "no handler" 0 and "zero stub" 0: the unanswered list is empty, **as in run 13**. | `r6-01-victory`, `r6-02-relaunch`, `r6-03-after-restart`, `server-restart.err.log` |
+| 7 | Demon Onslaught diagnosis | **diagnosed (no fix)** | See the paragraph below. All-male rerun: `15:24:10 5_2731 stage 8050100 lost`. | `r7-01-lineup`, `r7-02-allmale`, `r7c-01-pandora`, `r7c-02-lineup`, `r7c-03-result`, `probe-r7-units.txt` |
+
+**Row 7, why Pandora wins.** Stage 8050100 ("Demon Onslaught Week 5 Difficulty 1") is a single
+unit, `npc_group_info` 8050100 → npc **80501001 Pandora1**: level 47, star 5, quality 44,
+`max_hp` **81,811**, power/magic **1,630**, defence 531, magic defence 500, agility 224, crit 236.
+Its skill0 10500000 "Calamity Hellfire" hits all and cuts DEF and Toughness by 30 % for 2 turns.
+Its skill3 10503000 carries buff 10503000 "Female Immunity" (`effect_type 19`, args 4/1/0.4/1/2),
+which the stock row describes as "Immune to 60% of damage from female Heroes"
+(`magic_army_recommand_info` 8050100 desc0). `BattleUnit.lua:1272-1277` lowers damage from a
+`GENDER_WOMAN` attacker by the target's `additional[112].scale`; how effect 19 fills slot 112 was
+not traced. The recommended heroes are 315000, 206000, 200000, 203000, 101000 and 309000; this
+account owns none of them. Run 13's preset copy (`throwaway-r7-mojun.db` = run 13's `r05b`,
+heroes 47 at quality 53, star 6, skills at chain end, angel 47) sends these units (probe, `unit`):
+
+| Hero | Gender | max_hp | power = magic | defence | `unit − base_unit` |
+|---|---|---|---|---|---|
+| 100000 Rose Knight | male | 10,219 | 1,473 | 912 | +20 HP, +2 DEF, +2 MDEF, +1 Tenacity (hero develop) |
+| 104000 Mage | female | 10,143 | 1,735 | 642 | +130 HP, +56 ATK/MAG, +50 Agility, +25 Hit/Crit (Demon Blade medal + gear) |
+| 210000 Jungle Ranger | female | 10,128 | 1,742 | 627 | gear only |
+| 209000 Astral Hunter | male | 10,359 | 1,715 | 613 | gear only |
+| 202000 Imperial Sentinel | female | 9,736 | 1,536 | 734 | none |
+
+Every Wave 3 source this copy holds reaches the unit: develop on 100000, the mage medal on the
+only mage. No signet, breakthrough, rebirth or artifact rows exist on it, so none is missing.
+The angel reads `ability 0`. Five heroes bring 50,585 HP and an attack sum of 8,201, but the three
+women lose 60 %, so the effective sum is 1,473 + 1,715 + 0.4 × 5,013 ≈ **5,193 (−37 %)** against
+81,811 HP. Meanwhile Pandora's 1,630 hits all five behind 30 % less DEF. That line-up lost in 72 s
+and 63 s in run 13. The two-man line-up (Rose Knight + Astral Hunter + Idol Angel, on
+`throwaway-r7c-allmale-d1.db` with the Demon Onslaught `levels` row and `mojun_times` cleared)
+brings 20,578 HP and 3,188 attack at full damage and **lost in 42 s** (`15:23:28`-`15:24:10`). A
+first try on `r7b` met difficulty 2 instead: run 13 had cleared Lv.1 at protocol level, so the
+copy faced 8050200, Pandora2 (level 55, 139,702 HP, ATK 3,113, DEF 907), and lost in 31 s. So the
+loss is not a server defect: the units carry their bonuses and the enemy is the client's own
+table row. The presets are already beyond a realistic level-47 account (quality 53, star 6, max
+skills). An honest level-47 roster with these five heroes would be weaker still and lose. Winning
+needs the stage's design answer: enough strong **male** heroes, which the recommended list points
+to, and this account does not have.
+
+Findings (no server code was changed in this run):
+
+1. **A relaunch during a store-7 stay makes the Divine Shop loop.** After the relaunch at
+   `14:48` (r1 copy) one tap on the stall opened and closed LegendsUI **166 times in 36 s**
+   (`14:50:08`-`14:50:44`, `logcat-r3-loop.txt`), each cycle sending `5_2129 {7, 1}` twice, and the
+   shop was never usable. Cause, read from the client: `g_roleData.legendsStayTime/AppearTime` are
+   set only by a `5_2020` push (`RPGGame.lua:901-903`). After a relaunch they are 0, so
+   `LegendsUI:updateStayTime` (`LegendsUI.lua:343-361`) sees the stay as over and calls
+   `legendsShouldGoCall` (query + close). The server answers with the live store, and the `5_2130`
+   listener's `legendsStayTime == 0` branch (`FunctionType.lua:619-627`) opens LegendsUI again.
+   Store 2 avoids this because `MysteryUI.lua:272` also takes the stay from `5_2130`. Diagnosis:
+   during a live stay the server must re-send `5_2020 {store 7, onEnergyCost false}` at login
+   (it sends it only at the appearance).
+2. **"Send away" leaves the stall standing.** `5_2589` ends the stay, but no `5_2022` follows, so
+   the stall (drawn from the client's `shenIsCome` flag) stays until the next `5_2129` is refused.
+   Here that was a tap on her 45 s later. Diagnosis: queue `5_2022 {store 7}` with the empty
+   `5_2589` answer.
+3. **City background swap at 15:00:** `MainScene...:1040: error in function 'setDisplayFrame'.
+   argument #2 is 'string'; 'CCSpriteFrame' expected` in `changeBgHdr`, when the city turned to its
+   evening backdrop (`logcat-r3-part1.txt`). Client-side, not tied to a server message; possibly a
+   regenerated `data/en` image missing from a sprite sheet (not checked).
+4. The "merchant left" log fired once more, on `r4` (`15:06:14`), the first login of run 13's
+   copy, whose merchant had been sent away under the old code. That copy's relaunch and restart
+   logged none.
+5. Stone pick: two appearances on the same account picked 104000, then 209000, among the owned
+   stones (the bought Hela 303000 was a third candidate the second time).
+
+Copies (all in `C:/tmp/loa-run14/`, never served from `data/`): `world.db`, `base.db` (run 13's);
+`throwaway-r1-store7.db` (19, energy 390, items.id 16 entry 209000 +2 and items.id 40 entry
+104000 +14, both raised, not inserted, marker `QA-DELETE-ME-throwaway-r1-store7.txt`;
+`r3-sendaway` and `r3c-reappear` inherit them); `throwaway-r3-sendaway.db` and
+`throwaway-r3c-reappear.db` (store-7 counters cleared); `throwaway-r4-signet.db` (run 13's
+`throwaway-r07-signet.db`); `throwaway-r7-mojun.db` (run 13's `r05b`), `-r7b-allmale` and
+`-r7c-allmale-d1` (Demon Onslaught progress cleared). No row was inserted. Logs:
+`server-*.{err,out}.log`, `logcat-*.txt`, `probe-*.txt`, `db-after-*.db`,
+`db-before/after-restart.db`. Helpers as run 13, plus `findid.py` and the export `srv/`. Frames:
+`docs/screens/en-2026-11-27-run14/` (42 frames, JPEG q85).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

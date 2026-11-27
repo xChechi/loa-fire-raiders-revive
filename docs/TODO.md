@@ -176,6 +176,28 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             (×20 via `MMTaskListView.lua:29`) and `TrainCe...:557` 'qualityVO' nil, both in a
             session driven by stray input.
       Ready for your emulator pass.
+      **Status 27-11-2026, afternoon (run 14 in `docs/dev-loop.md` section 7, server `9a84450`
+      from a fixed export, every row on a copy, `data/player.db` SHA-1 unchanged):** the run-13
+      fixes hold in the client. Store 7 names its stone ("Today I want Soul Stone (Mage)"), prices
+      in whole stones, draws Refresh and Dismiss Herald, sells for stones, and refuses a short
+      purchase without charging. Refresh changes the goods and keeps the stone. The leave notice
+      fires once. A later appearance picks a stone again (209000) and sells. A worn signet's
+      level-up shows the new essence and level at once with no flicker. Decompose shows the new
+      essence at once. Regression (fight, relaunch, restart) clean; server greps 0; no unanswered
+      id. **New from that run:**
+      - [ ] **Relaunch during a store-7 stay: the Divine Shop loops** (166 open/close cycles in
+            36 s). The client keeps the stay only from `5_2020` (`RPGGame.lua:901-903`), which the
+            server sends only at the appearance; login must re-send `5_2020 {7, onEnergyCost false}`
+            while the stay lasts.
+      - [ ] **"Send away" leaves the stall standing** until the next `5_2129` is refused: `5_2589`
+            should queue `5_2022 {store 7}`.
+      - [ ] Logcat: `MainScene...:1040` `setDisplayFrame` got a string when the city switched to
+            its evening background at 15:00 (client side; maybe a regenerated `data/en` image).
+      - [ ] **Demon Onslaught is a roster problem, not a server bug:** Pandora1 (81,811 HP,
+            ATK 1,630) takes 60 % less from female heroes, and three of this account's five are
+            women (effective attack −37 %). A two-man line-up lost faster (42 s). The units carry
+            their Wave 3 bonuses; winning needs the recommended male heroes, which the account
+            lacks. Design decision for you; no fix proposed.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
