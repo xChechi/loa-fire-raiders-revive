@@ -449,11 +449,18 @@ def handlers(
             res.status = why
             fill_required(res)
             return res
-        if cost:
-            db.spend(conn, pid, diamond=cost)
-        conn.execute("UPDATE players SET nickname = ?, change_nickname = 1 WHERE id = ?",
-                     (name, pid))
-        conn.commit()
+        # One transaction: db.spend's commit carries the pending rename with
+        # it, and a failure on either side rolls both back.
+        try:
+            conn.execute("UPDATE players SET nickname = ?, change_nickname = 1 WHERE id = ?",
+                         (name, pid))
+            if cost:
+                db.spend(conn, pid, diamond=cost)
+            else:
+                conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         if cost:
             notify.player_changed(registry, session, {
                 "diamond": int(conn.execute(

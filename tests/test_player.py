@@ -737,6 +737,43 @@ def test_first_rename_free_second_costs_1000(reg, settings, cfg, row) -> None:
     assert find_player(conn, "stefan")["nickname"] == "Stefan"
 
 
+def test_paid_rename_that_fails_keeps_the_diamonds(reg, settings, cfg, row) -> None:
+    """The diamond spend and the rename are one transaction: a rename the
+    database refuses leaves the diamonds where they were."""
+    import sqlite3
+
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn, diamond=1500)
+    conn.execute("UPDATE players SET change_nickname = 1")
+    conn.execute("CREATE TRIGGER no_rename BEFORE UPDATE OF nickname ON players"
+                 " BEGIN SELECT RAISE(ABORT, 'no rename'); END")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        _rename(reg, handlers, session, "Other")
+    conn.commit()
+    stored = find_player(conn, "stefan")
+    assert (stored["nickname"], stored["diamond"]) == ("stefan", 1500)
+
+
+def test_paid_rename_whose_spend_fails_keeps_the_name(reg, settings, cfg, row, monkeypatch) -> None:
+    from server import db
+
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn, diamond=1500)
+    conn.execute("UPDATE players SET change_nickname = 1")
+    conn.commit()
+
+    def broken_spend(*_a, **_k):
+        raise ValueError("spend failed")
+
+    monkeypatch.setattr(db, "spend", broken_spend)
+    with pytest.raises(ValueError):
+        _rename(reg, handlers, session, "Other")
+    conn.commit()
+    stored = find_player(conn, "stefan")
+    assert (stored["nickname"], stored["diamond"]) == ("stefan", 1500)
+
+
 def test_rename_same_refused_327954(reg, settings, cfg, row) -> None:
     conn, _r = row
     handlers, session = _profile(reg, settings, cfg, conn)
