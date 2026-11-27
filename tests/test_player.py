@@ -484,25 +484,11 @@ def test_level_reporter_query_answers_empty(reg, settings, cfg) -> None:
     res.SerializeToString()
 
 
-def test_sync_red_point_sends_nothing_and_is_registered(
-    reg, settings, cfg, caplog, monkeypatch
-) -> None:
-    # 5_2039 SyncRedPointReq has no Res (GameToolsBtnPanel.lua:102-120 sends
-    # it every 60 s): the handler returns None, so the server sends nothing.
-    import logging
-
-    monkeypatch.setattr(player, "_red_point_logged", False)
+def test_sync_red_point_moved_to_the_chronicles(reg, settings, cfg) -> None:
+    # 5_2039 is answered by memory.py with the red-point notify (run 15
+    # finding 3, tests/test_memory.py); player.py no longer registers it.
     conn = connect(settings.db_path)
-    handlers = player.handlers(reg, settings, conn, cfg)
-    assert (5, 2039) in handlers
-    req = reg.message_class("SyncRedPointReq")(angel_count=0)
-    with caplog.at_level(logging.DEBUG, logger="loa.player"):
-        assert handlers[(5, 2039)](None, req) is None
-        assert handlers[(5, 2039)](None, req) is None
-    lines = [r for r in caplog.records if "5_2039 SyncRedPointReq has no Res" in r.getMessage()]
-    assert len(lines) == 1
-    assert lines[0].levelno == logging.DEBUG
-    assert lines[0].getMessage() == "5_2039 SyncRedPointReq has no Res; nothing to send"
+    assert (5, 2039) not in player.handlers(reg, settings, conn, cfg)
 
 
 def test_query_myself_sends_last_signet_and_signets(reg, cfg, row) -> None:

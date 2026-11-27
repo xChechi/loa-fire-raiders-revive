@@ -115,6 +115,18 @@ godtower.tier_price per purchase), capped per chapter per day by vip_info
 stars reach req<box>.
 
 5_2697 MemoryGetAllBoxesReq has no Lua sender and is not handled.
+
+Red point (run 15 finding 3): RecallLevelListUI.lua:272 and RecallAwardListUI.
+lua:79 write g_roleData.btnDataManager.serverGetAlertAry[19], an array the
+client creates only when a 5_2008 ident-10 notify arrives (GameBtnDataManager.
+lua:42-54 via GameToolsBtnPanel.lua:634-644). The main-city panel asks for it
+with 5_2039 SyncRedPointReq from its ctor and every 60 s (GameToolsBtnPanel.
+lua:102-120); 5_2039 has no Res. So this module answers 5_2039 with that
+notify: slot 19 (notifyAry 回忆录, GameToolsBtnPanel.lua:58, drawn on the
+RECALL button at :838-839) is 1 while any book holds a box in state 1, else 0.
+It is the only slot the server sends; the client fills the other 47 with 0
+(and forces 50-52 to 1 itself, :721-724). After a win or a box the client
+sets slot 19 on its own (the two lines above).
 """
 
 from __future__ import annotations
@@ -154,6 +166,7 @@ STATUS_NO_RESET_NEEDED = 336011 # language.db 当前未击败任何对手，无�
 STATUS_BOX_TAKEN = 336008       # language.db 宝箱已经领过了
 STATUS_NO_STARS = 328197        # language.db 星级不够
 
+RED_POINT_SLOT = 19             # notifyAry 回忆录, GameToolsBtnPanel.lua:58
 VIP_BUY_ATTEMPTS = 20190        # vip_info 回忆录每天可购买扫荡次数
 
 FUNCTION_MEMORY = 10460         # 英雄编年史, function.unlock_level 64
@@ -847,7 +860,24 @@ def handlers(
                  drops.as_triples(rolled))
         return _res("MemoryBoxRes")
 
+    # 5_2039 SyncRedPointReq {angel_count} -> no Res; queues 5_2008 ident 10.
+    def red_points(session: Session, req):
+        row = _player(session)
+        claimable = 0
+        if row is not None and _level_short(row) is None:
+            pid = int(row["id"])
+            records = _records(pid)
+            claimable = int(any(
+                state == 1
+                for book_row in cfg.memory_books()
+                for state in _box_states(pid, records, book_row)
+            ))
+        refer = int(row["id"]) if row is not None else 0
+        notify.red_points(registry, session, refer, {RED_POINT_SLOT: claimable})
+        return None
+
     return {
+        (5, 2039): red_points,
         (5, 2673): books,
         (5, 2675): chapters,
         (5, 2677): difficulty,

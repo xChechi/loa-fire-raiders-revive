@@ -216,10 +216,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             with 327681, but the `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status.
             Store 11's type 61 is already tracked as `players.artifact_smelt`, so the Artifact Shop
             could sell; store 3 waits for the arena (Wave 5).
-      - [ ] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
+      - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
             `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never
-            sends. Suspected fix: one red-point notify at login.
+            sent. The main-city panel asks for it with `5_2039` (ctor and every 60 s,
+            `GameToolsBtnPanel.lua:102-120`), so `memory.py` now answers `5_2039` with that
+            notify, slot 19 = 1 while a chronicles box is claimable (player.py no longer
+            registers `5_2039`). Fixed, not yet seen in the client.
       - [ ] **`5_2169` can be answered empty:** the zero stub already sends an empty
             `QueryAvatarListRes` and the avatar panel opens without a crash, also with an explicit
             empty handler (tested on a throwaway export). Registering it is your call.

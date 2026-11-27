@@ -418,3 +418,42 @@ def test_box_needs_3_stars(reg, world, caplog):
         _box(reg, handlers, session, 1, 0)
     assert "336008" in caplog.text
     assert _items(conn, pid) == paid
+
+
+def _red_points(reg, handlers, session):
+    """5_2039 SyncRedPointReq has no Res; the handler queues one 5_2008."""
+    session.outbox.clear()
+    req = reg.message_class("SyncRedPointReq")(angel_count=0)
+    assert handlers[(5, 2039)](session, req) is None
+    assert [(s, c) for s, c, _m in session.outbox] == [(5, 2008)]
+    msg = session.outbox[0][2]
+    msg.SerializeToString()
+    return msg
+
+
+def test_red_point_notify_creates_the_chronicles_slot(reg, world):
+    # GameToolsBtnPanel.lua:102 sends 5_2039 from its ctor; the ident-10
+    # 5_2008 builds serverGetAlertAry (GameBtnDataManager.lua:42-54), which
+    # RecallLevelListUI.lua:272 and RecallAwardListUI.lua:79 index at [19].
+    _conn, pid, handlers, session, _clock = world
+    msg = _red_points(reg, handlers, session)
+    assert msg.ident == 10
+    assert msg.flags == 1 << 18        # notifyAry[19] 回忆录, GameToolsBtnPanel.lua:58
+    assert msg.refer == pid
+    assert list(msg.data) == [0.0]
+
+
+def test_red_point_lit_while_a_box_is_claimable(reg, world):
+    conn, pid, handlers, session, _clock = world
+    _seed(conn, pid, BOOK1_CHAPTERS[0], [1, 3, 7])     # 3 stars, box 0 needs 3
+    assert list(_red_points(reg, handlers, session).data) == [1.0]
+    _box(reg, handlers, session, 1, 0)
+    assert list(_red_points(reg, handlers, session).data) == [0.0]
+
+
+def test_red_point_sent_below_64_with_the_slot_off(reg, settings, cfg):
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, level=10)
+    _seed(conn, pid, BOOK1_CHAPTERS[0], [1, 3, 7])
+    msg = _red_points(reg, handlers, session)
+    assert msg.flags == 1 << 18
+    assert list(msg.data) == [0.0]

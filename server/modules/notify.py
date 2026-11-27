@@ -1,8 +1,9 @@
 """Server-to-client pushes: 5_2008, 5_2036, 5_2012.
 
 5_2008 ClientNotification idents (RoleData.lua:21-38): 1 player, 2 hero,
-3 angel, 4 item, 6 task, 7 mail, 9 hero base unit. Idents 1, 2, 3 and 9 share
-the byte-indexed flag mask of flags_for, each over its own field order.
+3 angel, 4 item, 6 task, 7 mail, 9 hero base unit, 10 red points. Idents 1, 2,
+3, 9 and 10 share the byte-indexed flag mask of flags_for, each over its own
+field order.
 
 These are notify ids with no paired Req, so they are queued on the session and
 written by the dispatcher through Session.send.
@@ -24,6 +25,7 @@ IDENT_ITEM = 4
 IDENT_TASK = 6
 IDENT_MAIL = 7
 IDENT_BASE = 9
+IDENT_RED_POINT = 10
 
 # ClientPlayer.PLAYER_FIELD_DIC, verbatim and in order. The 1-based index into
 # this tuple is the bit RoleData:onPlayerInfoChange tests.
@@ -185,6 +187,27 @@ def items_changed(registry: Registry, session: Session, pairs) -> None:
     for entry, amount in pairs:
         msg.data.append(float(entry))
         msg.data.append(float(amount))
+    fill_required(msg)
+    session.queue(5, 2008, msg)
+
+
+def red_points(registry: Registry, session: Session, refer: int, points: dict) -> None:
+    """Ident 10, GameToolsBtnPanel:onMainBtnRedChange (GameToolsBtnPanel.lua:
+    1112-1145): bit i-1 of flags names the slot notifyAry[i] (:39-91, slot = i),
+    data holds one value per set bit in slot order. Its first arrival creates
+    serverGetAlertAry (GameBtnDataManager.lua:42-54), which several screens
+    index without a nil check."""
+    slots = sorted(points)
+    mask = 0
+    for slot in slots:
+        mask |= 1 << (slot - 1)
+    if FLAGS_BYTE_ORDER == "big":
+        mask = int.from_bytes(mask.to_bytes(8, "little"), "big")
+    msg = registry.message_class("ClientNotification")(
+        ident=IDENT_RED_POINT, flags=mask, refer=int(refer)
+    )
+    for slot in slots:
+        msg.data.append(float(points[slot]))
     fill_required(msg)
     session.queue(5, 2008, msg)
 

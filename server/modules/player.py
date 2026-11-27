@@ -17,9 +17,6 @@ from server.settings import Settings
 
 log = logging.getLogger("loa.player")
 
-# 5_2039 logs its "nothing to send" line once per process.
-_red_point_logged = False
-
 # RPGGame sets g_roleData.cspvpState = 99 as "off season" before it asks.
 MAGIC_STATE_OFF_SEASON = 99
 
@@ -355,16 +352,6 @@ def handlers(
         fill_required(res)
         return res
 
-    def sync_red_point(session: Session, req):
-        """5_2039 SyncRedPointReq (GameToolsBtnPanel.lua:102-120, every 60 s
-        in the city) has no Res: return None so the server sends nothing and
-        stops logging "no handler" (O-W3-4)."""
-        global _red_point_logged
-        if not _red_point_logged:
-            _red_point_logged = True
-            log.debug("5_2039 SyncRedPointReq has no Res; nothing to send")
-        return None
-
     def _variable(key: str) -> str:
         raw = cfg.variable(key)
         if raw in (None, ""):
@@ -477,7 +464,6 @@ def handlers(
         (5, 2005): query_myself,
         (5, 2027): change_avatar,
         (5, 2029): change_nickname,
-        (5, 2039): sync_red_point,
         (5, 2317): game_ready,
         (5, 2623): level_reporters,
         (5, 2801): push_messages,
