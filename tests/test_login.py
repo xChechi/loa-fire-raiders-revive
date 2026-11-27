@@ -506,6 +506,28 @@ def test_query_myself_tells_an_expired_merchant_to_leave(reg, settings, cfg) -> 
     assert len(gone) == 1 and gone[0].store == 2
 
 
+def test_a_sent_away_merchant_leaves_once_not_at_every_login(reg, settings, cfg) -> None:
+    """Run 13 row 1: after 5_2589 every later login logged "merchant of store 7
+    left" and queued 5_2022 {7} again. The leave notice fires once."""
+    import time
+
+    from server.modules import mystery, player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    conn.execute(
+        "UPDATE players SET level = 19, legends_appear = ?, legends_stay = 3600 WHERE id = ?",
+        (int(time.time()) - 100, pid),
+    )
+    conn.commit()
+    mystery.send_away(conn, pid, time.time())
+    handlers = player.handlers(reg, settings, conn, cfg)
+    req = reg.message_class("QueryMyselfReq")()
+    for _ in range(3):
+        handlers[(5, 2005)](session, req)
+    gone = [m.store for s, c, m in session.outbox if (s, c) == (5, 2022)]
+    assert gone == [7]
+
+
 def test_login_hero_payload_carries_the_rune_stats(reg, settings, cfg) -> None:
     """QueryMyselfRes.heroes is what the client fights and shows with until a
     notify says otherwise, so a levelled rune's stats must be in it."""

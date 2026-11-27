@@ -90,9 +90,12 @@ def present(player: sqlite3.Row, now: float, store: int = STORE) -> bool:
     return appear > 0 and (stay == 0 or now < appear + stay)
 
 
-def expire(registry: Registry, session: Session, player: sqlite3.Row, now: float,
+def expire(conn: sqlite3.Connection, registry: Registry, session: Session,
+           player: sqlite3.Row, now: float,
            stores: tuple[int, ...] = (STORE, LEGENDS_STORE)) -> bool:
-    """Queue 5_2022 {store} for each of `stores` whose stay has run out."""
+    """Queue 5_2022 {store} for each of `stores` whose stay has run out, once:
+    the appearance is then cleared (appear and stay 0, as before any
+    appearance), so a later login or query does not announce it again."""
     left = False
     for store in stores:
         col = COLUMNS[store]
@@ -102,6 +105,11 @@ def expire(registry: Registry, session: Session, player: sqlite3.Row, now: float
         msg = registry.message_class("DisapperStoreNotify")(store=store)
         fill_required(msg)
         session.queue(5, 2022, msg)
+        conn.execute(
+            f"UPDATE players SET {col.appear} = 0, {col.stay} = 0 WHERE id = ?",
+            (int(player["id"]),),
+        )
+        conn.commit()
         log.info("merchant of store %d left player %d (appeared %d, stay %d)",
                  store, int(player["id"]), appear, stay)
         left = True
