@@ -185,12 +185,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       level-up shows the new essence and level at once with no flicker. Decompose shows the new
       essence at once. Regression (fight, relaunch, restart) clean; server greps 0; no unanswered
       id. **New from that run:**
-      - [ ] **Relaunch during a store-7 stay: the Divine Shop loops** (166 open/close cycles in
+      - [x] **Relaunch during a store-7 stay: the Divine Shop loops** (166 open/close cycles in
             36 s). The client keeps the stay only from `5_2020` (`RPGGame.lua:901-903`), which the
             server sends only at the appearance; login must re-send `5_2020 {7, onEnergyCost false}`
-            while the stay lasts.
-      - [ ] **"Send away" leaves the stall standing** until the next `5_2129` is refused: `5_2589`
-            should queue `5_2022 {store 7}`.
+            while the stay lasts. Fixed in `e279615`; seen in run 15 (no loop).
+      - [x] **"Send away" leaves the stall standing** until the next `5_2129` is refused: `5_2589`
+            should queue `5_2022 {store 7}`. Fixed in `06f4c69`; seen in run 15 (she walks off at
+            once, one leave line).
       - [ ] Logcat: `MainScene...:1040` `setDisplayFrame` got a string when the city switched to
             its evening background at 15:00 (client side; maybe a regenerated `data/en` image).
       - [ ] **Demon Onslaught is a roster problem, not a server bug:** Pandora1 (81,811 HP,
@@ -198,6 +199,38 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             women (effective attack −37 %). A two-man line-up lost faster (42 s). The units carry
             their Wave 3 bonuses; winning needs the recommended male heroes, which the account
             lacks. Design decision for you; no fix proposed.
+      **Status 27-11-2026, evening (run 15 in `docs/dev-loop.md` section 7, server `662342e`
+      from a fixed export, every row on a copy, `data/player.db` SHA-1 unchanged):** the Wave 4
+      systems run in the client. Pass: store 7 (sell, send away, quiet relaunch, the `5_2020`
+      re-send), store 2 for a VIP, the signet set (A4) and the artifact set line (A5), profile
+      (avatar, free rename, 1000-diamond second rename), upgrade soul, divine soul (pray, a
+      one-coupon call-up to tower 4 with no Lua error, equip), chronicles (guide, one star, 4/5
+      attempts, the 3-star box), awakening to idx 6 with the skill kept after a relaunch, the
+      assistant (gold trial and one hero-trial win in its log), divinity, rune engraving
+      (HP 120 → 125 at 4 %), star soul (unlock for 10, free first reset), divine beast, and
+      relaunch plus server restart. Catacombs partial (fight 1 won in the client, fight 2 lost,
+      the rest at protocol level, then a real sweep). Server greps 0; `5_2169` is the only
+      unanswered id. **Open from that run:**
+      - [ ] **A refused purchase shows "Purchase successful" and a Sold stamp** (stores 3 and 11):
+            `shop.py:355-360` refuses price types 51 (arena coins) and 61 (artifact smelt currency)
+            with 327681, but the `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status.
+            Store 11's type 61 is already tracked as `players.artifact_smelt`, so the Artifact Shop
+            could sell; store 3 waits for the arena (Wave 5).
+      - [ ] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
+            `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
+            `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never
+            sends. Suspected fix: one red-point notify at login.
+      - [ ] **`5_2169` can be answered empty:** the zero stub already sends an empty
+            `QueryAvatarListRes` and the avatar panel opens without a crash, also with an explicit
+            empty handler (tested on a throwaway export). Registering it is your call.
+      - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
+            floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
+            never shown, so the early-finish price could not be checked in the client.
+      - [ ] Guide 14301 is never saved (64 saves 14302, then 14304); the guided path itself ran.
+      - [ ] Logcat: `GameSceneOtherPanel.lua:471` 'chatTxt1' nil when the merchant is sent away
+            during her speech bubble (client timer race).
+      - [ ] Divinity values are shown and applied flat (HP +1); whether the stock game meant a
+            percentage cannot be told from the client.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

@@ -1273,6 +1273,174 @@ Copies (all in `C:/tmp/loa-run14/`, never served from `data/`): `world.db`, `bas
 `db-before/after-restart.db`. Helpers as run 13, plus `findid.py` and the export `srv/`. Frames:
 `docs/screens/en-2026-11-27-run14/` (42 frames, JPEG q85).
 
+### Run 15 (27-11-2026): Wave 4 systems in the client
+
+Same AVD `LOA_API30` (cold boot `-no-snapshot-load`, qemu pid 42760, app already installed),
+same APK. Server code: `master` HEAD **`662342e`**, served from a fixed export
+(`git archive 662342e` into `C:/tmp/loa-run15/srv/`, `settings.toml` pointing at the repo's
+`.stock` and `data/en` by absolute path, no junctions) by run 8's `throwaway_server.py`. The one
+temporary code change of this run (an explicit empty `5_2169` answer, item B4) was made in that
+export's `server/modules/player.py` only, served once (`server-s5-patched`), and reverted by
+re-extracting the file from `662342e`; the repo's `git diff --stat` is empty. `data/player.db`
+SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `17:43` and the same at `19:01`; every
+row ran on a copy in `C:/tmp/loa-run15/`. The rows ran from `17:46` to `19:00`. Single
+deliberate taps outside fights; the three fight tap loops ran in the foreground, bounded, so
+the `adb` queue was empty before the next tap. No row was lost to stray input. The store rows
+start from run 14's `throwaway-r3c-reappear.db`; the Wave 4 rows from run 13's
+`throwaway-r11-advance.db` (level 60), migrated by `db.connect` into `base.db`.
+
+**Outcome: 16 of the 17 rows run pass; row 13 (catacombs) is partial, because the client won
+the first fight and lost the second, and the rest of floor 1 and floor 2 were won at
+protocol level before a real sweep in the client. Every B and C item was seen except the
+catacomb early-finish price, which the client never offered. Two new findings matter: a
+refused purchase in stores 3 and 11 shows "Purchase successful" and a Sold stamp in the
+client, and the chronicles screens hit a `serverGetAlertAry` nil error 5 times because the
+server never sends a red-point notify. Server `Traceback|ERROR` 0 in all 11 logs; the only
+unanswered id is `5_2169`, which the zero stub already answers with an empty list without a
+crash; logcat 6 `LUA ERROR` (1 client race at send-away, 5 in chronicles).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Store 7 sells one slot, is sent away, a later login is quiet | **PASS** | `throwaway-s1-store7.db` (19, `legends_energy` 390, store-7 state cleared). Two sweeps at protocol level with the app stopped: `17:46:28 merchant of store 7 appeared ... (stay 3600)`. Then the client: "Divine Shop", Time Left 00:58:32, stone counter x10, Refresh and Dismiss Herald. Buy "Soul Stone (Guardian) ×5 for 10" → `17:48:23 bought merchandise 700170 (store 7 slot 1) for 10 in 209000`, counter x0, slot Sold. Dismiss Herald → OK → `17:48:45 celestial merchant sent away` and in the same second `merchant of store 7 left ...`. The merchant walks off at once. Relaunch at `17:50`: no second "left" line, no `5_2020`. | `s1-02-shop`, `s1-03-buypanel`, `s1-04-bought`, `s1-06-after-dismiss`, `s1-07-gone`, `s1-08-relaunch`, `server-s1.err.log` |
+| 2 | Signet essence header right after a level-up | **PASS** (quick re-check) | `throwaway-r72c-angels.db`. Sigils → Rose Knight → Blessing (1) +1 → Advance → `19:00:24 signet 1 1 level-up tries ..., +1 -> +2`. The header reads 455 (485 − 30) in the first frame, HP 396. | `r02-02`, `r02-04-after` |
+| 3 | Four parts of one signet set show the set (A4) | **PASS** | `throwaway-s6-sets.db` (base + three bag signets 10103012/13/14, QA rows 99901-99903). Socketed parts 2, 3, 4 on Rose Knight (part 1 was worn). The Mark panel reads **"Set: Blessing, 4-Piece Set: HP +5%"**, HP 528. DB: the four signets on hero 100000. | `s6-03-detail`, `s6-06-set` |
+| 4 | Two artifacts of one set: set line and add popup (A5) | **PASS** | Same copy, items 1513700 and 1513600 (Fire Sprite Necklace and Ring, QA rows). `18:07:34 equipped artifact 4 (1513700) at position 2`, `18:07:49 equipped artifact 5 (1513600) at position 3`. On the second equip the float reads "HP +35, P.ATK +28, Agility +4", and the Set Skill box shows **"Blaze Set+0 [2-Piece]: All heroes ATK +46, plus 0.36% of total ATK"**. Artifact power 44 → 67 → 90. | `s6-07-art-slot`, `s6-08-equip1`, `s6-09-equip2-popup`, `s6-10-set-line` |
+| 5 | Hero power | **skipped** (A6 did not run) | | |
+| 6 | Profile: avatar, free rename, second rename 1000 diamonds | **PASS** | `throwaway-s4-arena-profile.db` (base). Change Avatar → Rose Knight → close: `18:00:08 changed the head to 100000 (type 2)`. Change Name "First rename is free" → "QAone" → `18:00:55 renamed 'stefan' -> 'QAone' for 0 diamonds`. Second Change Name: **"This rename costs 1000"** (cancelled). After a relaunch (s5) the head is still Rose Knight. | `s4-06-avatar-chosen`, `s4-07-avatar-changed`, `s4-08-rename-panel`, `s4-10-renamed`, `s4-11-second-rename`, `s5-01-patched-panel` |
+| 7 | Upgrade soul, one step, stats rise | **PASS** | `throwaway-r72-wave4.db` (72, heroes 72, items below). The panel opens from the **Ascend** button (h20006 升灵 is translated "Ascend", `RoleUpStarPanel.lua:233-260`). Rose Knight holds 0 of its stones ("X1 (0)"); Astral Hunter holds 18: 升级 → `18:24:01 hero 209000 upgrade soul (1, 0) -> (1, 1) for {209000: 1}`, panel Lv.1 "HP +1000", cost counter 18 → 17. The hero's Attributes tab was not opened. | `r07-04-panel`, `r07-05-hunter`, `r07-06-up` |
+| 8 | Divine soul: pray, call-up, equip, `god_soul_ability` | **PASS** (ability 0 by design) | Six prays `18:19:47`-`18:20:14` (towers 1→2→1→2→3→1; three souls 3000, 5100, 1200), gold 20,000,000 → 19,928,000. Summon ×1 (one coupon): `18:20:34 called up x1 for 1 coupons: souls [], tower 4`; the panel lights tower 4, Summon greys, **no `LUA ERROR`**. Hero → Jungle Ranger slot 1 → ATK Divine Soul → Equip: `18:21:06 soul 3 on hero 210000 position 1`. 神魂战力 reads **0** (`godsoul.py:135`, A6 skipped). | `r08-02-pray`, `r08-03-prays`, `r08-04-summon`, `r08-05-callup1`, `r08-08-equipped` |
+| 9 | Chronicles at 64: guide, one stage, one star, one box | **PASS** (guide ids differ) | `throwaway-r09-memory.db` (63, xp 6 short). A Death Mine sweep levels to 64: "Unlocks: Hero Chronicles / Hero Awakening", `18:10:20 guide_id 14302 saved` (14301 is never saved), the Princess and the hand lead to Trial → Hero Chronicles (`18:10:59 guide_id 14304`). Chapter 1, group 1 Easy, auto: `18:13:36 5_2691 stage 7010100 group 0 won ... prizes [(20, 3000000, 2), (20, 1700, 1)]`. The page reads **"Obtained: ★x1"** and **"Challenges: 4/5"**. Groups 2 and 3 Easy won (`18:15:27`, `18:16:19`), chest bar 3/24, the 3-star box Claim → `18:17:05 opened box 0 of book 1: [(20, 1700, 30), (20, 3000000, 10)]`. 5 `LUA ERROR` (finding 3). | `r09-04-swept` to `r09-07-chron`, `r09-17-result`, `r09-21-chapter`, `r09-22-attempts`, `r09-27-3stars`, `r09-28-chest`, `r09-29-claimed` |
+| 10 | Awakening: one step, skill shown, survives a relaunch | **PASS** | Rose Knight (71+, Purple, 3-star): `18:22:20 awakened to idx 1 (100010) ... and 33000 gold`, "Awaken Lv.1 1-Star". On `throwaway-r72b-more.db` (items for idx 1-5 raised) five more steps `18:47:36`-`18:47:55` to idx 6 (100060), "Awaken Lv.2 0-Star". Skills tab in the same session: **"Power of the Rose Lv.1"** (next level at "Awaken Lv.3 0-Star"). After the relaunch to `r72c` (`18:49`) the skill is still Lv.1 (94a8df4). The model is unchanged (first model at idx 18). | `r10-03-awaken`, `r10-04-step1`, `r10-05-idx6`, `r10-07-skills-bottom`, `r10-08-relaunch-skill` |
+| 11 | Assistant: gold-trial run logged; hero trials once | **PASS** | Gold trial had no manual run today ("Clear manually first"); an auto fight was refused (`18:34:21 5_2215 auto fight ... refused 330245: no manual run on record`); a manual fight: `18:36:01 run 1: damage 278228`. Assistant → Gold Trial (250405 damage, 442925 gold shown) → Start All: `18:37:44 5_2773 gold trial: 1 run(s) at 250405 damage, 712925 gold (ladder claimed)`. Log tab: "You challenged today's Gold BOSS 1 times, Total dealt 250405 Damage", 712,925 gold. Hero trials (Friday: mage only): on `r72` the day's 3 runs were used ("No attempts left" in the log tab). On `r72b` (`herotrials_fs` 0, cooldown 0): `18:46:39` one win, then the second run refused by the 60 s cooldown (333314) as designed; log tab **"You challenged Mage Academy-Difficulty ... Rewards obtained"** with the four prizes. | `r11-11-gold`, `r11-15-start`, `r11-25-goldend`, `r11-26-goldcfg`, `r11-27-log`, `r11-30-cfg`, `r11-31-log` |
+| 12 | Divinity at 66: one star | **PASS** | Growth → Divinity → 添加英雄 → Rose Knight: "Frost Lv.0", Current Stats HP/P.DEF/M.DEF/ATK **+1**, cost 10 crystals (500) and 6000 gold. Star Up → `18:24:59 hero 100000 godhead 0 (0, 0) -> (0, 1) ... 6000 gold, 10x 2300`; first star lit, crystals 490. | `r12-03-hero`, `r12-04-star` |
+| 13 | Catacombs: floor 1 (three fights), rewards, sweep after floor 2 | **PARTIAL** | Opponents show their kill buffs (DR +20 % first turns, DMG +9 %, Initial Rage +200 / DR). Fight 1 in the client: `18:39:04 5_2839 stage 10001010 started ..., buffs []`, won `18:39:36`. All five heroes and the one angel then rest ("Resting", "You haven't deployed an Angel yet"). On `r72b`/`r72c` (10 heroes and 2 angels added) fight 2: `buffs [100000007]`, "Damage Blocked 928/956" floats over the heroes, **lost** at `18:53:08` (the added heroes have skill level 1). Fights 2-3 and floor 2 at protocol level (`probe-r13-floor1*.txt`, `probe-r13-floor2.txt`): buffs grow to `[100000007, 100000003]`, `floor 1 cleared (first)`, `floor 2 cleared (first)`. Client: Next Floor 3, Sweep → "Sweep starting from Floor 1" → `18:55:57 5_2831 swept floors 1-2, cooling until ...597`; the Rewards popup comes at once (Gold 4100, Catacombs Token 20, Rune Engraving Stone 4, Divinity Crystal 18), Sweeps Left 0. | `r13-03`, `r13-06`, `r13-13-float`, `r13-14-lineup`, `r13-15-fight2-start`, `r13-16`, `r13-20-cat-floor3`, `r13-22-sweeping`, `r13-23-after-sweep` |
+| 14 | Rune engraving: one step, rune values rise by `add_rate` | **PASS** | Rose Knight had no runes, so the HP rune was charged first (`18:29:23 rune 0 op 1: level 0 -> 2, rune_val 10`; HP 120). 刻印 → Engrave: `18:29:42 1 engraving steps, 10x 2400, ... level 0 score 16`. Engrave All: `18:29:56 7 engraving steps, 70x 2400, ... level 1 score 12`; the panel reads "Engrave Lv.1, Rune Stat Bonus **4%**", **HP 120 → 125**. | `r14-03-seal`, `r14-06-charged`, `r14-08-seal-after`, `r14-09-engrave-all` |
+| 15 | Star soul: idx 0 levelled, idx 1 unlocked | **PASS** | Astral Hunter: Upgrade ×4 (`18:25:53`-`18:26:20`, idx 0 to level 5 for 2/2/3/3 stones). ATK Star Soul "Cost 10", Unlock → "Each hero may choose only one Star Soul path" → `18:26:42 star soul 1 unlocked for 10x 2700`, counter 490 → 480. Reset: **"Spend 0 Diamonds ... (Each hero can reset for free 1 times)"** → `18:27:02 star souls reset (1), 0 diamonds, 20x 2700 back`, Rewards 20 stones, diamonds 50,000. | `r15-01-starsoul`, `r15-04-before-unlock`, `r15-05-unlocked`, `r15-06-reset-ask`, `r15-07-reset` |
+| 16 | Divine beast: activate, one star | **PASS** | Shadow Wolf 60/30 → Activate → `18:27:35 activated beast 1000 for {8010000: 30}`, "You obtained a new Divine Beast", Bonus Power 900. Star Up → `18:27:49 raised beast 1000 to star 1 for {8010000: 20, 3000: 120}`, 升星成功 "战力 900 → 1080". | `r16-01-pet`, `r16-02-activated`, `r16-03-star` |
+| 17 | Relaunch and server restart | **PASS** | `r72c`: app stopped, `db-before-restart.db`, server killed and restarted (`18:56:30` banner), relaunch, `db-after-restart.db`. `dbdiff.py`: `god_souls`, `memory_chapters`, `memory_boxes`, `godhood`, `star_souls`, `pets`, `helper_configs`, `helper_logs`, `hero_trial_clears`, `items`, `angels`, `runes`, `signets`, `artifacts` identical; only `players.energy_at` and the passive train settlement moved. The awakened skill survives the relaunch (row 10). | `r17-01-after-restart`, `server-restart.err.log` |
+| 18 | Greps, logcat, unanswered ids | **server PASS (0); logcat 6; ids: `5_2169` only** | `grep -cE "Traceback\|ERROR"` = **0** in all 11 server logs. Logcat (17 captures) `FATAL` 0, `LUA ERROR` **6**: 1 in `logcat-s1-part1.txt` (finding 4), 5 in `logcat-r09-end.txt` (finding 3). The `r72` capture starts at `18:19`, after its login (cleared by hand). "no handler" once: `5_2169 QueryAvatarListReq, answering a zero stub` (`server-s4`), the deliberate gap of B4. Against run 13 (empty) the list gains `5_2169` only because this run opened the avatar panel. | the logs above |
+
+**B items.**
+
+1. **e279615, relaunch during a store-7 stay: PASS.** The merchant appeared while the app was
+   stopped; the client then logged in (`17:47:16 merchant of store 7 still in town ...: 5_2020
+   re-sent`), tapping her opened the Divine Shop with the right time left (00:58:32), and it
+   stayed open: no loop. Logcat shows 5 lines mentioning Legends in the whole session against
+   run 14's 166 cycles (`s1-01-login`, `s1-02-shop`).
+2. **06f4c69, "Send away" answers with one leave notice: PASS.** The `5_2589` and the
+   `left player 1` line carry the same second (`17:48:45`); the stall walks off at once
+   (run 14: it stood until the next query). After the relaunch the server log still holds one
+   "left" line and no new `5_2020` (`s1-06`, `s1-07`, `s1-08`).
+3. **`5_2020` at login for a VIP-permanent store 2: PASS.** `throwaway-s2-store2vip.db` (VIP 14,
+   `mystery_energy` 600): `17:51:02 merchant of store 2 appeared ... (stay 0)`. At the next
+   login `17:51:49 merchant of store 2 still in town ...: 5_2020 re-sent`. The stall stands in
+   the city; the shop opens with "Next auto-refresh: Today 21:00" and no time left, after the
+   merchant's sell-your-junk offer (`17:52:43 sold all junk [(1050, 12)] for 6000 gold`)
+   (`s2-01-city`, `s2-02-shop`, `s2-03-shop-open`).
+4. **`5_2169` (avatar list): no crash either way.** Unregistered, the server does not leave it
+   unanswered: `18:00 no handler for 5_2169 QueryAvatarListReq, answering a zero stub`, and
+   `stub_response` (`server/net/server.py:68-79`) sends an empty `QueryAvatarListRes` (`b''`).
+   The panel opens with System, Hero and Angel avatars and no fourth section; `LUA ERROR` 0
+   (`s4-04`, `s4-05`). With the temporary handler (export only, `RUN15 patch: 5_2169 answered
+   with an empty avatar list`): the same bytes (`b''`, checked in Python), the same panel, and a
+   second open from the cached list too; `LUA ERROR` 0 (`s5-01-patched-panel`,
+   `s5-02-patched-reopen`). The empty list reaches `GruopInfoCtr.lua:162-181` as an empty
+   table with `showNum` 0, and `GroupInfoHeadRenderPanel.lua:51` was not reached.
+5. **Stores 3 and 11 refused purchases.** Store 3 (Arena Shop): all 128 merchandise rows ask for
+   price type **51** (arena coins). With 0 coins the client refuses by itself ("Arena Coins
+   Insufficient", nothing sent, `s3-04`). With `arena_point` 1000 (`throwaway-s4-...`) it sends
+   the buy: `17:58:54 merchandise 300180 price_type 51 is not tracked in Wave 1; refused` →
+   `BuyMerchandiseRes refused 327681`, and the client shows **"Purchase successful" and a Sold
+   stamp**, coins still 1,000 (`s4-02-arena-refused`). Store 11 (Artifact Shop, Growth →
+   Artifact → 商店): 716 rows, **618 with price type 61** (the smelt currency, header 250) and
+   98 with diamonds (type 9). Buying "Artifact Advance Stone ×20 for 160" (type 61):
+   `17:56:19 merchandise 1105590 price_type 61 ... refused 327681`, again "Purchase
+   successful" and Sold, the counter still 250 (finding 1;
+   `s3-07-artshop`, `s3-08-artbuy`, `s3-09-artrefused`).
+
+**C items.**
+
+- **godsoul:** a single call-up gives no soul, moves to tower 4 and raises no Lua error (row 8).
+  The empty repeated fields arrive as nil and the client takes the "tower 4" branch.
+- **godhood:** the panel shows the values as plain numbers ("HP: +1", no "%"), the server adds
+  them flat (`godhood.py:149-176`). `hero_godhood_info` idx 0 holds 1 for every property up to
+  level 8 and 5/1/1/1 at level 9 star 8, so the bonus is negligible on a 10k-HP hero. Whether
+  the stock game meant a percentage cannot be told from the client: it only prints the number
+  (`GodheadInfoPanel.lua:189-200`).
+- **devilpalace:** the buffs reach the fight: the start answer lists the won stages' buffs per
+  fielded hero, and in fight 2 the client floats "Damage Blocked" on the heroes (DR +20 % of
+  stage 1). **The early-finish price was not seen:** the client shows the sweep's rewards at
+  once and never shows a running sweep; the server's cooldown was 2 × `DEVIL_BUY_CLEAN_TIME`
+  = 40 s and had run out before the relaunch (`5_2827` type 0; a probe `5_2833` was refused
+  338142 "no sweep is cooling"). No diamonds were charged (50,240 before and after).
+- **awaken:** the new skill is listed in the same session right after the step, and after a
+  relaunch it is still there (row 10).
+- **starsoul:** unlocking idx 1 costs 10 stones in the client too; the first reset is free and
+  refunds the 20 stones (row 15).
+- **memory:** the chapter star count lights per won group (x1, then x3), and the group shows
+  "Challenges: 4/5" after one win (row 9).
+
+Findings (no server code was changed in this run):
+
+1. **A refused purchase shows "Purchase successful".** Stores 3 (price type 51) and 11 (type 61)
+   are refused with 327681 (`shop.py:355-360`, `SHORT_STATUS` lacks 51 and 61), but the
+   `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status: it floats d00171 购买成功
+   and stamps the slot Sold. Nothing is charged or granted, so client and server disagree
+   until the shop is queried again. Store 3 needs an arena (Wave 5); store 11's type 61 is the
+   artifact smelt currency, which the server already tracks (`players.artifact_smelt`), so the
+   Artifact Shop could sell now.
+2. **`5_2169` is safe to answer empty.** The zero stub already does so without a crash; a
+   registered handler would send the same bytes and stop the "no handler" line. Decision for
+   the owner (9b409b4 left it open).
+3. **Chronicles: `RecallLevelListUI.lua:272` and `RecallAwardList…:79` index
+   `serverGetAlertAry` (nil), 5 times** (each win and the box claim). The array is created only
+   by `GameBtnDataManager:updateBtnDataHdr` (`GameBtnDataManager.lua:42-54`), which runs when a
+   `5_2008` notify with ident 10 (`NOTIFICATION_RED_POINT`, `RoleData.lua:28, 273-277`)
+   arrives (`GameToolsBtnPanel.lua:634-644`). The server never sends one (`5_2039` has no Res,
+   `player.py:358-366`). The screens kept working (stars, attempts, the box). Suspected fix: one
+   red-point notify at login.
+4. **Send-away during the merchant's speech bubble: `GameSceneOtherPanel.lua:471` 'chatTxt1'
+   nil** (`17:48:55`, ten seconds after the bubble). The bubble's 10 s removal timer
+   (`legendsChatHandle`, `:466-480`) is not cancelled by `legendsLeaveChatShow` (`:364-380`),
+   which already removed the labels. A stock client race; the server cannot avoid it except by
+   timing.
+5. **Guide 14301 is never saved:** the level-up to 64 saves 14302 directly, the chronicles
+   screen then 14304. The guided path itself (Princess, hand on Trial and Hero Chronicles) ran.
+6. **Catacombs need one angel per fight.** Every line-up needs an angel and each fight rests
+   its units (a loss rests none), so a one-angel account clears one stage per floor, the same
+   rule as Divine Ruins (run 13 finding 6). With added angels the client still lost fight 2,
+   on heroes at skill level 1.
+7. **The catacomb sweep never shows its timer.** It pays at once and the server's cooldown
+   (20 s per floor) is short; the early-finish button (`5_2833`) was not reachable in the
+   client. Not a defect as such; the C doubt stays open.
+8. **`god_soul_ability` shows 0** (神魂战力: 0) by design while A6 is skipped
+   (`godsoul.py:135`).
+9. **Old sent-away state:** the first login of each copy built from run 13's world logs one
+   `merchant of store 7 left player 1 (appeared 1795772468, stay 211)` (s3, s6), as in run 14
+   finding 4. Harmless.
+10. **Untranslated / layout (client):** 神秘商店 (store 2 title), 神器总战力, 商店/熔炼/神器/闯关,
+    规则, 神魂战力, 我的神魂, 添加英雄 (Divinity and Runes), 刻印, 升级 and 泛泛之交 (upgrade
+    soul), 获取途径, 升星成功/战力 (beast), 未达成 (chronicles chest), 已击败, 佣兵,
+    战士斗场/法师学院/射手丛林, the gold-trial Princess bubble, 声音设置/推送设置/礼包兑换; the
+    assistant's hero-trial "Difficulty" picker shows no number; "Owne0pcs" overlaps in the
+    buy panels.
+
+Copies (all in `C:/tmp/loa-run15/`, never served from `data/`; each `prep-*.db` is the
+prepared state before the client touched it): `base.db` (run 13's `r11-advance`, migrated);
+`throwaway-s1-store7.db` (run 14's `r3c`, store-7 state cleared, energy 120);
+`-s2-store2vip.db` (s1's end, VIP 14, `mystery_energy` 600); `-s3-stores.db` (base);
+`-s4-arena-profile.db` (base, `arena_point` 1000); `-s5-avatarpatch.db` (s4's end);
+`-s6-sets.db` (base + signets 99901-99903 and items 1513700/1513600); `-r09-memory.db` (63,
+xp 6 short); `-r72-wave4.db` (r09's end, 72, heroes 72, gold 20 M, diamonds 50 k, items 2500
+×20, 2700/2300/2400 ×500, 2600 ×100, 8010000 ×60, 3000 +300, awakening items);
+`-r72b-more.db` (r72's end, hero trials cleared, awakening items for idx 1-5, heroes
+99950-99959); `-r72c-angels.db` (r72b's end, angels 99960-99961). Inserted and raised rows are
+listed in the `QA-DELETE-ME-*.txt` markers and were left in the throwaway copies as evidence.
+Logs: `server-*.{err,out}.log`, `logcat-*.txt`, `probe-*.txt`, `db-after-*.db`,
+`db-before/after-restart.db`, `sha1-before.txt`. Helpers as run 14 (copied with paths
+changed) plus the export `srv/`. Frames: `docs/screens/en-2026-11-27-run15/` (123 frames,
+JPEG q85; not committed with this write-up).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
