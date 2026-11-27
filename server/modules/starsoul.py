@@ -71,7 +71,7 @@ found; the panel still shows them.
 
 Status codes (language.db):
   327938 钻石不足, 327941 英雄不存在, 327942 没有足够道具,
-  327957 未满足此玩法的等级, 338153 星魂等级已经达到上限,
+  327957 未满足此玩法的等级, 338017 英雄品质不够, 338153 星魂等级已经达到上限,
   338154 星魂不存在, 338155 星魂已解锁, 338156 星魂未解锁,
   338157 星魂不需要重置, 338158 星魂解锁等级不够.
 338155 also names an idx 1/2 unlock once a line is chosen: the line already
@@ -102,6 +102,7 @@ STATUS_NOT_ENOUGH_DIAMOND = 327938   # 钻石不足
 STATUS_NO_HERO = 327941              # 英雄不存在
 STATUS_NOT_ENOUGH_ITEMS = 327942     # 没有足够道具
 STATUS_FUNCTION_LOCKED = 327957      # 未满足此玩法的等级
+STATUS_QUALITY = 338017              # 英雄品质不够
 STATUS_TOP_LEVEL = 338153            # 星魂等级已经达到上限
 STATUS_NO_SOUL = 338154              # 星魂不存在
 STATUS_UNLOCKED = 338155             # 星魂已解锁
@@ -261,8 +262,11 @@ def handlers(
             _warn(name, STATUS_FUNCTION_LOCKED, f"player level {player['level']} < {unlock}")
             return None
         row = _hero(int(player["id"]), req.hero_entry)
-        if row is None or _quality(row) < MIN_QUALITY:
-            _warn(name, STATUS_NO_HERO, f"hero {req.hero_entry} not owned or below quality 40")
+        if row is None:
+            _warn(name, STATUS_NO_HERO, f"hero {req.hero_entry} not owned")
+            return None
+        if _quality(row) < MIN_QUALITY:
+            _warn(name, STATUS_QUALITY, f"hero {req.hero_entry} below quality {MIN_QUALITY}")
             return None
         if hasattr(req, "star_idx") and not 0 <= int(req.star_idx) < SOULS:
             _warn(name, STATUS_NO_SOUL, f"star_idx {req.star_idx}")

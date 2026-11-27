@@ -275,3 +275,19 @@ def test_no_player_is_refused_not_raised(reg, settings, cfg, caplog) -> None:
         _upgrade(reg, h, session, 0)
         res = h[(5, 2893)](session, reg.message_class("StarSoulHeroResetReq")(hero_entry=HERO))
     assert caplog.text.count("327941") == 3 and res.amount == 0
+
+
+def test_low_quality_hero_gets_the_quality_code(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, _hero_id, session = world
+    grant_item(conn, pid, STONE, 10)
+    h = _h(reg, settings, conn, cfg)
+    with caplog.at_level(logging.WARNING, logger="loa.starsoul"):
+        h[(5, 2891)](session, reg.message_class("StarSoulUpgradeReq")(
+            hero_entry=LOW_HERO, star_idx=0))
+    assert "338017" in caplog.text and "327941" not in caplog.text
+    assert _souls(conn, pid, LOW_HERO)[0] == (1, 1) and _stones(conn, pid) == 10
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.starsoul"):
+        h[(5, 2891)](session, reg.message_class("StarSoulUpgradeReq")(
+            hero_entry=999999, star_idx=0))
+    assert "327941" in caplog.text and "338017" not in caplog.text
