@@ -144,6 +144,8 @@ def restore(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: 
         if store == LEGENDS_STORE:
             stone = int(player["legends_item"]) or soul_stone(conn, cfg, pid, _default_rng)
             if stone is None:
+                log.warning("store 7 stay of player %d not re-sent at login: no soul stone"
+                            " to name", pid)
                 continue
             conn.execute("UPDATE players SET legends_item = ? WHERE id = ?", (stone, pid))
             conn.commit()

@@ -326,3 +326,21 @@ def test_store7_appears_again_after_expire_cleared_the_stay(reg, cfg, world) -> 
     row = _row(conn, pid)
     assert mystery.present(row, next_day + 3599, mystery.LEGENDS_STORE)
     assert mystery.expire(conn, cfg, reg, session, row, now=next_day + 3599) is False
+
+
+# --- restore at login (run 14, e279615) -----------------------------------------
+def test_restore_with_no_soul_stone_logs_the_skip(reg, cfg, world, monkeypatch, caplog) -> None:
+    """A store 7 stay with no legends_item and an empty item_diamond_info has
+    no stone to name: restore sends no 5_2020 {7} and says so in a WARNING."""
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99)) is True
+    conn.execute("UPDATE players SET legends_item = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    session.outbox.clear()
+    monkeypatch.setattr(cfg, "item_diamond_entries", lambda: [])
+    with caplog.at_level("WARNING", logger="loa.mystery"):
+        mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 60)
+    assert _pushed(session, 7) == []
+    assert any(r.levelname == "WARNING" and "store 7" in r.getMessage()
+               and "not re-sent" in r.getMessage() for r in caplog.records)
