@@ -652,3 +652,109 @@ def test_login_sends_the_divine_ruins_fight_status(reg, cfg, row) -> None:
     conn.execute("UPDATE players SET god_fight_status = 5 WHERE id = ?", (int(r["id"]),))
     conn.commit()
     assert _query(reg, cfg, conn).player.fight_status == 5
+
+
+# --- profile (plan B2 Wave 4, A7) ---------------------------------------------
+# PLAYER_BASE_IMAGE = 100000..107000 (type 1); a type-2 head is the
+# npc_info.head_icon_id of an owned hero of quality 40 or more
+# (GruopInfoCtr.lua:52-63, GroupInfoHeadRenderPanel.lua:165); type 3 an owned
+# angel's angel_entry (GruopInfoCtr.lua:67-79).
+def _profile(reg, settings, cfg, conn, diamond=0):
+    from server.net.server import Session
+
+    conn.execute("UPDATE players SET diamond = ?", (diamond,))
+    conn.commit()
+    handlers = player.handlers(reg, settings, conn, cfg)
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.player_id = int(find_player(conn, "stefan")["id"])
+    return handlers, session
+
+
+def _avatar(reg, handlers, session, avatar, avatar_type):
+    res = handlers[(5, 2027)](session, reg.message_class("ChangeAvatarReq")(
+        avatar=avatar, avatar_type=avatar_type))
+    res.SerializeToString()
+    return res
+
+
+def _rename(reg, handlers, session, name):
+    res = handlers[(5, 2029)](session, reg.message_class("ChangeNicknameReq")(nickname=name))
+    res.SerializeToString()
+    return res
+
+
+def test_change_avatar_base_image(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn)
+    res = _avatar(reg, handlers, session, 103000, 1)
+    assert (res.status, res.avatar, res.avatar_type) == (0, 103000, 1)
+    stored = find_player(conn, "stefan")
+    assert (stored["avatar"], stored["avatar_type"]) == (103000, 1)
+    sent = player.build_client_player(reg, stored)
+    assert (sent.avatar, sent.avatar_type) == (103000, 1)
+    # Not one of the eight base images.
+    assert _avatar(reg, handlers, session, 108000, 1).status == 327950
+
+
+def test_change_avatar_unowned_hero_refused_327950(reg, settings, cfg, row) -> None:
+    from server.db import grant_angel
+
+    conn, r = row
+    handlers, session = _profile(reg, settings, cfg, conn)
+    assert _avatar(reg, handlers, session, 100000, 2).status == 327950       # not owned
+    grant_hero(conn, int(r["id"]), 100000, 30)
+    assert _avatar(reg, handlers, session, 100000, 2).status == 327950       # below purple
+    conn.execute("UPDATE heroes SET quality = 40")
+    conn.commit()
+    res = _avatar(reg, handlers, session, 100000, 2)
+    assert (res.status, res.avatar, res.avatar_type) == (0, 100000, 2)
+    assert _avatar(reg, handlers, session, 500000, 3).status == 327950       # angel not owned
+    grant_angel(conn, int(r["id"]), 500000, 1, 1)
+    assert _avatar(reg, handlers, session, 500000, 3).status == 0
+    # Type 4 (the timed heads of 5_2170) has no source offline.
+    assert _avatar(reg, handlers, session, 702000, 4).status == 327950
+    stored = find_player(conn, "stefan")
+    assert (stored["avatar"], stored["avatar_type"]) == (500000, 3)
+
+
+def test_first_rename_free_second_costs_1000(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn, diamond=1500)
+    assert _rename(reg, handlers, session, " 龙骑士 ").status == 0
+    stored = find_player(conn, "stefan")
+    assert (stored["nickname"], stored["change_nickname"], stored["diamond"]) == ("龙骑士", 1, 1500)
+    assert player.build_client_player(reg, stored).change_nickname == 1
+    assert _rename(reg, handlers, session, "Stefan").status == 0
+    stored = find_player(conn, "stefan")
+    assert (stored["nickname"], stored["diamond"]) == ("Stefan", 500)
+    # The diamonds go out in an ident-1 notify before the reply.
+    from server.modules import notify
+    sent = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+            and m.ident == notify.IDENT_PLAYER and m.flags & notify.flags_for(["diamond"])]
+    assert sent and list(sent[-1].data) == [500]
+    # The third rename needs 1000 again: refused, nothing changes.
+    assert _rename(reg, handlers, session, "Other").status == 327938
+    assert find_player(conn, "stefan")["nickname"] == "Stefan"
+
+
+def test_rename_same_refused_327954(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn)
+    assert _rename(reg, handlers, session, "stefan").status == 327954
+    assert _rename(reg, handlers, session, "   ").status == 327953
+    assert find_player(conn, "stefan")["change_nickname"] == 0
+
+
+def test_rename_too_long_refused_327964(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    handlers, session = _profile(reg, settings, cfg, conn)
+    assert _rename(reg, handlers, session, "七个汉字的名字").status == 327964    # 7 characters
+    assert _rename(reg, handlers, session, "六个汉字名字").status == 0          # 6 is allowed
+    assert find_player(conn, "stefan")["nickname"] == "六个汉字名字"
+
+
+def test_rename_taken_by_another_player_refused_327955(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    create_player(conn, "other", "Taken", guide_id=0)
+    handlers, session = _profile(reg, settings, cfg, conn)
+    assert _rename(reg, handlers, session, "Taken").status == 327955

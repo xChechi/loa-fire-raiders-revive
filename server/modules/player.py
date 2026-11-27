@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 from server import db
 from server.config import Config
-from server.modules import angel, breakthrough, events, guide, hero, item, mystery
+from server.modules import angel, breakthrough, events, guide, hero, item, mystery, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -24,6 +24,19 @@ _red_point_logged = False
 MAGIC_STATE_OFF_SEASON = 99
 
 SIGNET_DAY_HOUR = 5     # signet buys reset at 05:00 (O-W3-9)
+
+# Profile (plan B2 Wave 4, A7). ChangeAvatarRes and ChangeNicknameRes carry a
+# `status`: a non-zero one is floated by MMMsgDispatcher.lua:106-130 and the
+# listener (GruopInfoCtr.lua:107-130) does not run.
+STATUS_NO_DIAMOND = 327938      # language.db 钻石不足
+STATUS_AVATAR = 327950          # language.db 头像还不能使用
+STATUS_NAME_EMPTY = 327953      # language.db 昵称为空
+STATUS_NAME_SAME = 327954       # language.db 修改前的昵称和修改后相同
+STATUS_NAME_TAKEN = 327955      # language.db 昵称已经被使用
+STATUS_NAME_LONG = 327964       # language.db 名字过长
+AVATAR_BASE, AVATAR_HERO, AVATAR_ANGEL = 1, 2, 3    # ClientPlayer.lua:25
+NAME_MAX_CHARS = 6              # ChangeNamePanel.lua:155-160, c00062 名字不能超过6个字
+AVATAR_HERO_QUALITY = 40        # floor(quality / 10) >= 4 (GroupInfoHeadRenderPanel.lua:165)
 
 # Double-reward switches (YunyinActivity) sent closed: one is open while
 # s_time <= now < e_time (NpcTowerUI.lua:691-692), so s_time = e_time = 0 is
@@ -94,6 +107,10 @@ def build_client_player(registry: Registry, row: sqlite3.Row):
     msg.guildlevel_point = int(row["gve_money"])
     # The divine-ruins floor's dead groups (ClientPlayer.lua:427,542-547).
     msg.fight_status = int(row["god_fight_status"])
+    # Wave 4 A7: the profile's head type and the rename-was-used flag
+    # (ChangeNamePanel.lua:121 shows the price when it is not 0).
+    msg.avatar_type = int(row["avatar_type"])
+    msg.change_nickname = int(row["change_nickname"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
@@ -336,8 +353,108 @@ def handlers(
             log.debug("5_2039 SyncRedPointReq has no Res; nothing to send")
         return None
 
+    def _variable(key: str) -> str:
+        raw = cfg.variable(key)
+        if raw in (None, ""):
+            raise KeyError(f"variables.{key} is missing")
+        return str(raw)
+
+    def _avatar_allowed(pid: int, avatar: int, avatar_type: int) -> bool:
+        """The heads the client offers (GruopInfoCtr.lua:36-89): the
+        PLAYER_BASE_IMAGE ids; the npc_info.head_icon_id of an owned hero of
+        quality 40 or more (only those are drawn, GroupInfoHeadRenderPanel.lua:
+        165); an owned angel's angel_entry. Type 4, the timed heads of 5_2170,
+        has no source offline."""
+        if avatar_type == AVATAR_BASE:
+            return avatar in {int(x) for x in _variable("PLAYER_BASE_IMAGE").split(",") if x}
+        if avatar_type == AVATAR_HERO:
+            for hero_row in db.heroes_of(conn, pid):
+                quality_row = hero.quality_row_for(cfg, int(hero_row["entry"]), int(hero_row["quality"]))
+                if int(quality_row["quality"]) < AVATAR_HERO_QUALITY:
+                    continue
+                npc_row = cfg.npc(int(quality_row["prototype"]))
+                if npc_row is None:
+                    raise KeyError(f"npc_info has no row for prototype {quality_row['prototype']}")
+                if int(npc_row["head_icon_id"] or 0) == avatar:
+                    return True
+            return False
+        if avatar_type == AVATAR_ANGEL:
+            return any(int(a["angel_entry"]) == avatar for a in db.angels_of(conn, pid))
+        return False
+
+    # 5_2027 ChangeAvatarReq {avatar, avatar_type} -> {status, avatar, avatar_type}
+    def change_avatar(session: Session, req):
+        row = _row(session)
+        avatar, avatar_type = int(req.avatar), int(req.avatar_type)
+        res = registry.message_class("ChangeAvatarRes")(status=0)
+        if row is None or not _avatar_allowed(int(row["id"]), avatar, avatar_type):
+            log.warning("5_2027 head %d type %d refused (%d)", avatar, avatar_type, STATUS_AVATAR)
+            res.status = STATUS_AVATAR
+            fill_required(res)
+            return res
+        conn.execute("UPDATE players SET avatar = ?, avatar_type = ? WHERE id = ?",
+                     (avatar, avatar_type, int(row["id"])))
+        conn.commit()
+        res.avatar, res.avatar_type = avatar, avatar_type
+        log.info("player %d changed the head to %d (type %d)", int(row["id"]), avatar, avatar_type)
+        fill_required(res)
+        return res
+
+    # 5_2029 ChangeNicknameReq {nickname} -> {status}. The client trims the
+    # name, refuses an empty one and more than 6 characters itself, and on
+    # status 0 sets the nickname and change_nickname = 1 locally
+    # (ChangeNamePanel.lua:146-162, GruopInfoCtr.lua:125-130); neither is a
+    # PLAYER_FIELDS name, so nothing else is pushed but the diamonds paid.
+    def change_nickname(session: Session, req):
+        row = _row(session)
+        res = registry.message_class("ChangeNicknameRes")(status=0)
+        if row is None:
+            log.warning("5_2029 before any character exists")
+            res.status = STATUS_NAME_EMPTY
+            fill_required(res)
+            return res
+        pid, name = int(row["id"]), str(req.nickname).strip()
+        # The first rename costs CHANGE_NAME_COST_FIRSTTIME, every later one
+        # CHANGE_NAME_COST (ChangeNamePanel.lua:121-137), in diamonds.
+        key = "CHANGE_NAME_COST" if int(row["change_nickname"]) else "CHANGE_NAME_COST_FIRSTTIME"
+        cost = int(_variable(key))
+        taken = conn.execute(
+            "SELECT 1 FROM players WHERE nickname = ? AND id != ?", (name, pid)
+        ).fetchone()
+        why = None
+        if not name:
+            why = STATUS_NAME_EMPTY
+        elif name == row["nickname"]:
+            why = STATUS_NAME_SAME
+        elif len(name) > NAME_MAX_CHARS:
+            why = STATUS_NAME_LONG
+        elif taken:
+            why = STATUS_NAME_TAKEN
+        elif int(row["diamond"]) < cost:
+            why = STATUS_NO_DIAMOND
+        if why is not None:
+            log.warning("5_2029 rename of player %d to %r refused (%d)", pid, name, why)
+            res.status = why
+            fill_required(res)
+            return res
+        if cost:
+            db.spend(conn, pid, diamond=cost)
+        conn.execute("UPDATE players SET nickname = ?, change_nickname = 1 WHERE id = ?",
+                     (name, pid))
+        conn.commit()
+        if cost:
+            notify.player_changed(registry, session, {
+                "diamond": int(conn.execute(
+                    "SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()["diamond"]),
+            })
+        log.info("player %d renamed %r -> %r for %d diamonds", pid, row["nickname"], name, cost)
+        fill_required(res)
+        return res
+
     return {
         (5, 2005): query_myself,
+        (5, 2027): change_avatar,
+        (5, 2029): change_nickname,
         (5, 2039): sync_red_point,
         (5, 2317): game_ready,
         (5, 2623): level_reporters,

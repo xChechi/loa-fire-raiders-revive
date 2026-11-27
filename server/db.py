@@ -388,6 +388,11 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # Run 13 fix: the soul stone (an item_diamond_info entry) store 7 takes in
     # payment during its current stay, ClientStore.item (MysteryData.lua:52-54).
     ("players", "legends_item", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 4 A7, the profile: ClientPlayer.avatar_type (field 19, "1默认的
+    # 2英雄 3女神", ClientPlayer.lua:25) and change_nickname (field 23, "是否免费
+    # 修改过名字 0没有,1有", ClientPlayer.lua:38).
+    ("players", "avatar_type", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "change_nickname", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

@@ -770,3 +770,21 @@ def test_wave2_world_migrates_without_loss(tmp_path) -> None:
     for table in WAVE3_TABLES:
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
     conn.close()
+
+
+def test_a7_profile_columns_added_to_an_existing_world(tmp_path) -> None:
+    # Plan B2 Wave 4 A7: ClientPlayer.avatar_type (field 19, "1默认的 2英雄 3女神",
+    # ClientPlayer.lua:25) and change_nickname (field 23, "0没有,1有",
+    # ClientPlayer.lua:38).
+    path = tmp_path / "player.db"
+    conn = connect(path)
+    create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.close()
+    conn = _drop_and_reopen(path, "players", ["avatar_type", "change_nickname"])
+    cols = _columns(conn, "players")
+    for name in ("avatar_type", "change_nickname"):
+        assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+            "INTEGER", 1, "0"), name
+    row = conn.execute("SELECT * FROM players").fetchone()
+    assert (row["username"], row["avatar_type"], row["change_nickname"]) == ("stefan", 0, 0)
+    conn.close()
