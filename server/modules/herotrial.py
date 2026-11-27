@@ -95,6 +95,16 @@ def _cooldown(cfg: Config, stage: sqlite3.Row) -> int:
     return HERO_TRIAL_COOLDOWN_S
 
 
+def cleared(conn: sqlite3.Connection, pid: int) -> dict[int, int]:
+    """{stage entry: best star} of every hero trial the player has won."""
+    return {
+        int(r["entry"]): int(r["star"])
+        for r in conn.execute(
+            "SELECT entry, star FROM hero_trial_clears WHERE player_id = ?", (int(pid),)
+        )
+    }
+
+
 def handlers(
     registry: Registry,
     settings: Settings,
@@ -238,6 +248,13 @@ def handlers(
                 f"UPDATE players SET herotrials_{vocation} = herotrials_{vocation} + 1,"
                 f" herotrials_{vocation}_cd = ? WHERE id = ?",
                 (int(now) + _cooldown(cfg, stage), pid),
+            )
+            # The assistant (helper.py, 10091) repeats only a stage won.
+            conn.execute(
+                "INSERT INTO hero_trial_clears (player_id, entry, star, count)"
+                " VALUES (?, ?, ?, 1) ON CONFLICT(player_id, entry) DO UPDATE SET"
+                " star = MAX(star, excluded.star), count = count + 1",
+                (pid, entry, star),
             )
             conn.commit()
             res.success = True

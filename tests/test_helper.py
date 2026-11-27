@@ -261,12 +261,78 @@ def test_angel_nothing_to_climb_logs_338122(reg, cfg, tmp_path):
     assert angeltrial.load_state(conn, cfg, pid, T0)["opened"] == 0
 
 
-def test_exec_hero_trials_refused_with_todo(reg, cfg, tmp_path, caplog):
+def _clear(conn, pid, entry, star=3):
+    conn.execute(
+        "INSERT INTO hero_trial_clears (player_id, entry, star, count) VALUES (?, ?, ?, 1)",
+        (pid, entry, star),
+    )
+    conn.commit()
+
+
+def test_query_hero_trials_reports_the_best_cleared_stage(reg, cfg, tmp_path):
+    """max_level of each slot (days 1..6, Sunday vocation 1..3) is the
+    highest herotrials_stage_info entry won of that weekday and vocation
+    (HeroTryPanel.lua:315-326, AssistantData.lua:1156-1173)."""
     conn, pid, handlers, session, _clock = _world(tmp_path, cfg, reg)
+    for entry in (1000, 1200, 2200, 1020, 1220):
+        _clear(conn, pid, entry)
+    real = _reals(_query(reg, handlers, session, [10091]))[10091]
+    assert real[:10] == [0] + [3] * 9                    # no run used yet
+    assert real[10:] == [1000, 0, 2200, 0, 0, 0, 1020, 0, 1220]
+
+
+def test_exec_hero_trials_repeats_a_cleared_stage(reg, cfg, tmp_path, caplog):
+    """T0 is Wednesday: slot 3 (vocation 3). The run is 5_2333 + 5_2335 at
+    the stage's best star, paid like a manual win, one helper_logs row with
+    the runs and the stage (HeroTryDataCell.lua). The 60 s cooldown of
+    herotrial (O-W3-1) stops the run after one win; a run inside it is
+    logged with 333314."""
+    from server.modules import herotrial
+
+    conn, pid, handlers, session, clock = _world(tmp_path, cfg, reg)
+    _clear(conn, pid, 1200, star=2)
+    _exec(reg, handlers, session, [10091])
+    after = _player(conn, pid)
+    assert (after["herotrials_ss"], after["herotrials_ss_cd"]) == (1, int(T0) + 60)
+    assert (after["herotrials_zs"], after["herotrials_fs"]) == (0, 0)
+    [row] = _log_rows(conn, pid)
+    data = json.loads(row["data"])
+    assert len(data) == helper.REAL_LENGTH[10091]
+    assert data == [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1200, 0, 0, 0, 0, 0, 0]
+    prizes = json.loads(row["prizes"])
+    assert prizes
+    owned = {int(r["entry"]): int(r["amount"]) for r in db.items_of(conn, pid)}
+    for category, refer, amount in prizes:
+        assert category == 20 and owned.get(refer, 0) >= amount
+    assert herotrial.cleared(conn, pid) == {1200: 2}
+    # Inside the cooldown: refused by 5_2333, logged with its code.
     with caplog.at_level(logging.WARNING, logger="loa.helper"):
         _exec(reg, handlers, session, [10091])
-    assert "TODO" in caplog.text
+    assert json.loads(_log_rows(conn, pid)[-1]["data"])[0] == 333314
+    assert int(_player(conn, pid)["herotrials_ss"]) == 1
+    # After it: the next runs, then the runs run out (the client's condition 2).
+    clock["now"] = T0 + 60
+    _exec(reg, handlers, session, [10091])
+    clock["now"] = T0 + 120
+    _exec(reg, handlers, session, [10091])
+    assert int(_player(conn, pid)["herotrials_ss"]) == 3
+    assert len(_log_rows(conn, pid)) == 4
+    clock["now"] = T0 + 180
+    _exec(reg, handlers, session, [10091])
+    assert len(_log_rows(conn, pid)) == 4
+
+
+def test_exec_hero_trials_skips_an_unbeaten_stage(reg, cfg, tmp_path, caplog):
+    conn, pid, handlers, session, _clock = _world(tmp_path, cfg, reg)
+    _clear(conn, pid, 1000)                         # Monday's, not today's
+    with caplog.at_level(logging.WARNING, logger="loa.helper"):
+        _exec(reg, handlers, session, [10091])
+        _save(reg, handlers, session, {10091: [0, 0, 2200, 0, 0, 0, 0, 0, 0]})
+        _clear(conn, pid, 1200)
+        _exec(reg, handlers, session, [10091])      # configured 2200: not won
+    assert "condition 1" in caplog.text
     assert _log_rows(conn, pid) == []
+    assert int(_player(conn, pid)["herotrials_ss"]) == 0
 
 
 def test_exec_divine_ruins_sweeps_a_cleared_chapter(reg, cfg, tmp_path):

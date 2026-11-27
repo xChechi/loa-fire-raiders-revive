@@ -281,6 +281,15 @@ CREATE TABLE IF NOT EXISTS helper_logs (
     prizes    TEXT    NOT NULL,
     date      INTEGER NOT NULL
 );
+-- Hero trials won (herotrials_stage_info.entry, best star, wins), for the
+-- assistant's 10091. Not `levels`: entry 1000 is also a stage_info entry.
+CREATE TABLE IF NOT EXISTS hero_trial_clears (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    entry     INTEGER NOT NULL,
+    star      INTEGER NOT NULL DEFAULT 0,
+    count     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, entry)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it

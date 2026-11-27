@@ -110,13 +110,16 @@ costs, by calling the modules' own handlers on the player's session:
   for min(wanted, left) sweeps.
 - 10092: mojun 5_2729 + 5_2731 (result 1, no line-up, so no unit xp) once per
   run left, on the configured stage of today's monster or the highest passed.
-- 10091 hero trials: REFUSED. TODO: herotrial records no cleared stage (5_2335
-  writes only the per-vocation counters, herotrial.py:236-242), so "a stage
-  already cleared" cannot be known. herotrial.result would need to record a
-  win, e.g. db.upsert_level(conn, pid, entry, star=star, count_delta=1), for
-  the reals' max_level and for the run to call 5_2333 + 5_2335. Until then
-  max_level is 0 (the client shows ass000083 and drops the type itself) and
-  an exec of 10091 is a WARNING.
+- 10091 hero trials: herotrial's 5_2335 records each win in
+  hero_trial_clears (best star; its own table, as entry 1000 is also a
+  stage_info entry). max_level of a slot is the highest stage won of that
+  weekday and vocation (0: the client shows ass000083 and drops the type).
+  The run takes today's slots (herotrial.weekday, the 05:00 day; Sunday has
+  three), the configured stage or the best won, and calls 5_2333 + 5_2335 at
+  its best star once per run left, stopping at the first refusal. Owner
+  check: herotrial's 60 s cooldown per vocation (O-W3-1) refuses the second
+  run of an exec, so each exec wins once per vocation; an exec inside the
+  cooldown logs 333314 英雄试炼处于冷却中.
 
 What the client filters itself (no history, no runs left, sweeps set to 0) is
 a WARNING here and writes no log row; the client already shows its own
@@ -169,7 +172,10 @@ VIP_ANGEL_RATE = 20070           # vip_info 女神试炼快速通关层数比例
 GOLD_DAMAGE_RATE = 0.9           # ass000094 point 4 (Language_cn.lua:4425-4426)
 ATTACK_EFFECTS = (2,)            # angeltrials_buff_info 强攻
 DEFENCE_EFFECTS = (3, 4)         # 善守 物理防御, 识破 法术防御
-DAY_VOCATIONS = (1, 2, 3, 1, 2, 3)   # AssistantData.lua:1188-1196
+# The nine 10091 slots, (herotrials weekday 0 = Sunday, vocation): days 1..6
+# (AssistantData.lua:1188-1196), then Sunday vocation 1, 2, 3
+# (HeroTryPanel.lua:205-227). Config, real and log index them alike.
+HERO_SLOTS = ((1, 1), (2, 2), (3, 3), (4, 1), (5, 2), (6, 3), (0, 1), (0, 2), (0, 3))
 
 
 def _var(cfg: Config, key: str) -> str:
@@ -438,23 +444,82 @@ def handlers(
                  "(ladder %s)", pid, runs, damage, gold, "claimed" if reached else "none")
 
     # --- hero trials ----------------------------------------------------------
-    def _hero_real(session: Session, row) -> list[float]:
+    def _hero_left(session: Session) -> dict[int, int]:
         info = _call(hero_h, (5, 2331), session, "HerotrialsInfoReq")
         limit = int(info.maxTrialTimes)
-        left = {
+        return {
             v: max(0, limit - int(getattr(info, f"{name}_trialTimes")))
             for v, name in herotrial.VOCATIONS.items()
         }
-        times = [left[v] for v in DAY_VOCATIONS] + [left[1], left[2], left[3]]
-        # max_level stays 0: herotrial keeps no record of a cleared stage.
-        return [STATUS_OK] + times + [0] * 9
+
+    def _hero_best(won: dict[int, int], weekday: int, vocation: int) -> int:
+        """The highest stage entry won of that weekday and vocation, 0 for
+        none (the rows run in difficulty order, AssistantData.lua:1156-1173)."""
+        best = 0
+        for entry in won:
+            stage = cfg.herotrials_stage(entry)
+            if stage is None:
+                raise KeyError(f"hero_trial_clears holds unknown stage {entry}")
+            if (int(stage["weekday"]), int(stage["vocation"])) == (weekday, vocation):
+                best = max(best, entry)
+        return best
+
+    def _hero_real(session: Session, row) -> list[float]:
+        left = _hero_left(session)
+        times = [left[v] for _w, v in HERO_SLOTS]
+        won = herotrial.cleared(conn, int(row["id"]))
+        return [STATUS_OK] + times + [_hero_best(won, w, v) for w, v in HERO_SLOTS]
 
     def _exec_hero(session: Session, row) -> None:
-        log.warning(
-            "5_2773 hero trials for player %d: not run. TODO: herotrial records no "
-            "cleared stage (5_2335), so the assistant cannot tell which stage was "
-            "beaten; condition 1 (do it by hand first)", int(row["id"]),
-        )
+        pid = int(row["id"])
+        now = now_of()
+        today = herotrial.weekday(now)
+        conf = [int(x) for x in _config(pid, TYPE_HERO)]
+        won = herotrial.cleared(conn, pid)
+        data = [STATUS_OK] + [0] * (REAL_LENGTH[TYPE_HERO] - 1)
+        prizes: list[list[int]] = []
+        ran = False
+        for slot, (weekday, vocation) in enumerate(HERO_SLOTS):
+            if weekday != today:
+                continue
+            entry = conf[slot] or _hero_best(won, weekday, vocation)
+            stage = cfg.herotrials_stage(entry) if entry else None
+            if (stage is None or entry not in won
+                    or (int(stage["weekday"]), int(stage["vocation"])) != (weekday, vocation)):
+                log.warning("5_2773 hero trials for player %d: stage %d of weekday %d "
+                            "vocation %d not won, condition 1 (do it by hand first); "
+                            "nothing run", pid, entry, weekday, vocation)
+                continue
+            left = _hero_left(session)[vocation]
+            if left <= 0:
+                log.warning("5_2773 hero trials for player %d: vocation %d has no run "
+                            "left (%d), condition 2; nothing run", pid, vocation,
+                            herotrial.STATUS_NO_TIMES)
+                continue
+            ran = True
+            runs = 0
+            for _ in range(left):
+                _call(hero_h, (5, 2333), session, "HerotrialsBattleReq", trialEntry=entry)
+                res = _call(hero_h, (5, 2335), session, "HerotrialsBattleResultReq",
+                            trialEntry=entry, star=won[entry], auto=True)
+                if not res.success:
+                    break
+                runs += 1
+                prizes += _triples(res.prizes)
+            if not runs:
+                # The one refusal a won stage of today can meet: the cooldown.
+                name = herotrial.VOCATIONS[vocation]
+                cooling = int(_row(pid)[f"herotrials_{name}_cd"]) > now
+                status = herotrial.STATUS_COOLDOWN if cooling else STATUS_BAD_DATA
+                log.warning("5_2773 hero trials for player %d stage %d refused %d",
+                            pid, entry, status)
+                data[0] = status
+            data[1 + slot] = runs
+            data[1 + len(HERO_SLOTS) + slot] = entry
+        if not ran:
+            return
+        _write_log(pid, TYPE_HERO, data, prizes)
+        log.info("5_2773 hero trials for player %d: %s, prizes %s", pid, data, prizes)
 
     # --- divine ruins ---------------------------------------------------------
     def _god_last_chapter(pid: int) -> int:

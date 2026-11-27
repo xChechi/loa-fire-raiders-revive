@@ -262,3 +262,22 @@ def test_trial_responses_serialise(reg, world):
     ):
         assert res.IsInitialized()
         type(res).FromString(res.SerializeToString())
+
+
+def test_win_records_the_stage_and_its_best_star(reg, world):
+    """A win records the herotrials_stage_info entry (best star, wins) for
+    the assistant (helper.py, 10091). Its own table: entry 1000 is both a
+    hero-trial stage and a stage_info entry, so `levels` would collide."""
+    conn, pid, handlers, session, clock = world
+    _battle(reg, handlers, session, SS_WEDNESDAY)
+    _result(reg, handlers, session, SS_WEDNESDAY, star=0)            # a loss
+    _result(reg, handlers, session, SS_WEDNESDAY, star=3)            # no battle
+    assert herotrial.cleared(conn, pid) == {}
+    for star in (2, 3, 1):
+        _battle(reg, handlers, session, SS_WEDNESDAY)
+        assert _result(reg, handlers, session, SS_WEDNESDAY, star=star).success is True
+        clock["now"] += herotrial.HERO_TRIAL_COOLDOWN_S
+    assert herotrial.cleared(conn, pid) == {SS_WEDNESDAY: 3}
+    row = conn.execute("SELECT * FROM hero_trial_clears WHERE player_id = ?", (pid,)).fetchone()
+    assert (row["entry"], row["star"], row["count"]) == (SS_WEDNESDAY, 3, 3)
+    assert conn.execute("SELECT COUNT(*) FROM levels").fetchone()[0] == 0

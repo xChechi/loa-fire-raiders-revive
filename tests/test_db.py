@@ -820,6 +820,7 @@ WAVE4_TABLES = {
     "pets": {"player_id", "entry", "star"},
     "helper_configs": {"player_id", "type", "data"},
     "helper_logs": {"id", "player_id", "type", "data", "prizes", "date"},
+    "hero_trial_clears": {"player_id", "entry", "star", "count"},
 }
 
 
