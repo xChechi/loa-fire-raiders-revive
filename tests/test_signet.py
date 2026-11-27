@@ -605,6 +605,18 @@ def test_three_parts_no_set(reg, settings, cfg, world) -> None:
     assert signet.active_set(conn, cfg, _hero_row(conn)) is None
 
 
+def test_signet_of_set_99_without_a_set_row_does_not_raise(reg, settings, cfg, world) -> None:
+    # signet_info set_entry 99 (six part-1 signets) has no signet_set_info row;
+    # wearing one with three pieces of set 1 completes nothing and must not raise.
+    from server.db import grant_hero
+    conn, pid, _h, _session = world
+    grant_hero(conn, pid, HERO, 10, star=1, level=10)
+    assert int(cfg.signet(10199011)["set_entry"]) == 99
+    ids = _set_signets(conn, cfg, pid, [10199011] + _set1([1, 1, 1])[1:])
+    _wear(conn, pid, ids)
+    assert signet.active_set(conn, cfg, _hero_row(conn)) is None
+
+
 def test_mixed_quality_takes_lowest(reg, settings, cfg, world) -> None:
     # O-W4-6 default: the lowest quality among the four pieces.
     from server.db import grant_hero

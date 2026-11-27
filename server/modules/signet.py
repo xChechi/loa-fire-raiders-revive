@@ -107,6 +107,7 @@ STATUS_NO_HERO = 327941          # language.db 英雄不存在
 STATUS_LEVEL = 327957            # language.db 未满足此玩法的等级
 
 BAG_FULL_MAIL = 101200           # mail_info 印记超上限通知
+SET_PIECES = 4                   # signet_set_info.set_number, 4 in every row (parts 1..4)
 
 _default_rng = random.SystemRandom()
 
@@ -376,6 +377,10 @@ def active_set(conn: sqlite3.Connection, cfg: Config, hero_row) -> sqlite3.Row |
         subs = len(json.loads(row["sub_attrs"] or "[]"))
         qualities.setdefault(int(info["set_entry"]), []).append(cfg.signet_quality(subs))
     for set_entry, found in qualities.items():
+        # Fewer pieces than SET_PIECES complete no set, so a set_entry with no
+        # signet_set_info row (99: six part-1 signets) is never looked up.
+        if len(found) < SET_PIECES:
+            continue
         row = cfg.signet_set(set_entry, min(found))
         if len(found) >= int(row["set_number"]):
             return row
