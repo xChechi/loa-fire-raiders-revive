@@ -484,3 +484,113 @@ def test_config_artifact_sets_by_set_entry_and_quality(cfg) -> None:
     assert [(int(r["entry"]), int(r["set_number"])) for r in rows] == [(1, 2), (2, 4), (3, 6), (4, 8)]
     assert [int(r["set_number"]) for r in cfg.artifact_sets(3, 3)] == [2, 4, 6, 8]
     assert cfg.artifact_sets(0, 3) == []
+
+
+# --- Wave 4 A8 lookups (plan B2 Wave 4). Every key is a data column: the
+# id/entry of hero_rune_develop_info, hero_godhood_info, pet_info and
+# pet_upgrade_info is NULL on every row (standing rule 8). ---------------------
+def _full_scan(cfg, table) -> int:
+    return sum(1 for _ in cfg.conn(table).execute(f"SELECT * FROM {table}"))
+
+
+def test_config_rune_develop_level1_and_50(cfg) -> None:
+    assert _full_scan(cfg, "hero_rune_develop_info") == 51
+    one, top = cfg.rune_develop(1), cfg.rune_develop(50)
+    assert (float(one["add_rate"]), one["need_rune_essence"], one["need_gold"], one["min"],
+            one["max"], one["rune_develop_max"]) == (0.04, 10, 1000, 16, 24, 200)
+    assert (float(top["add_rate"]), top["need_rune_essence"], top["need_gold"], top["min"],
+            top["max"], top["rune_develop_max"]) == (2.0, 100, 25000, 1600, 2400, 50000)
+    with pytest.raises(KeyError, match="hero_rune_develop_info"):
+        cfg.rune_develop(51)
+
+
+def test_config_hero_godhood_by_idx_level_star(cfg) -> None:
+    assert _full_scan(cfg, "hero_godhood_info") == 2430
+    row = cfg.hero_godhood(0, 0, 0)
+    assert (row["need_gold"], row["need_godhood_stone"]) == (6000, 10)
+    assert [row[f"property_id{i}"] for i in range(4)] == [1, 3, 5, 9]
+    assert (row["special_id0"], row["special_id1"]) == (11, 14)
+    assert cfg.hero_godhood(5, 69, 8) is not None
+    with pytest.raises(KeyError, match="hero_godhood_info"):
+        cfg.hero_godhood(0, 0, 9)
+
+
+def test_config_pet_by_model_and_upgrade_by_pet_star(cfg) -> None:
+    assert _full_scan(cfg, "pet_info") == 9 and _full_scan(cfg, "pet_upgrade_info") == 54
+    pet = cfg.pet(1000)
+    assert (pet["item"], pet["item_amount"], int(pet["max_star"])) == (8010000, 30, 5)
+    up = cfg.pet_upgrade(1000, 0)
+    assert (up["item0"], up["item_amount0"], up["item1"], up["item_amount1"]) == (8010000, 20, 3000, 120)
+    assert [(up[f"attr_id{i}"], up[f"attr_value{i}"]) for i in range(3)] == [(9, 400), (8, 250), (1, 2500)]
+    assert up["buff"] == 120000100
+    assert cfg.pet_upgrade(9000, 5) is not None
+    with pytest.raises(KeyError, match="pet_info"):
+        cfg.pet(1)
+    with pytest.raises(KeyError, match="pet_upgrade_info"):
+        cfg.pet_upgrade(1000, 6)
+
+
+def test_config_awaken_hero100000_idx0_needs_level71(cfg) -> None:
+    # awaken_info stores every column as TEXT; the lookups answer ints.
+    step = cfg.awaken_step(100000, 0)
+    assert (step["entry"], step["unlock_level"], step["unlock_quality"], step["unlock_star"],
+            step["cost"]) == (100000, 71, 40, 3, 30000)
+    assert (step["item0"], step["amout0"], step["item1"], step["amout1"]) == (1700, 30, 3000000, 20)
+    assert cfg.awaken_by_entry(100010) == cfg.awaken_step(100000, 1)
+    later = cfg.awaken_step(100000, 18)
+    assert (later["model"], later["spell"]) == (1000001, 1004002)
+    assert cfg.awaken_step(100000, 35) is not None
+    with pytest.raises(KeyError, match="awaken_info"):
+        cfg.awaken_step(100000, 36)
+    with pytest.raises(KeyError, match="awaken_info"):
+        cfg.awaken_by_entry(1)
+
+
+def test_config_devil_floors_are_100_with_three_stages(cfg) -> None:
+    floors = cfg.devil_floors()
+    assert len(floors) == 100
+    assert [int(f["idx"]) for f in floors] == list(range(1, 101))
+    assert (floors[0]["entry"], floors[-1]["entry"]) == (10001000, 10100000)
+    assert (floors[0]["award0"], floors[0]["award1"], floors[0]["award2"]) == (630010, 640010, 0)
+    assert floors[4]["award2"] == 650050
+    for floor in floors:
+        stages = cfg.devil_stages(int(floor["entry"]))
+        assert [int(s["idx"]) for s in stages] == [1, 2, 3]
+        assert all(int(s["energy"] or 0) == 0 for s in stages)
+    assert [s["entry"] for s in cfg.devil_stages(10001000)] == [10001010, 10001020, 10001030]
+
+
+def test_config_memory_has_12_books_92_chapters(cfg) -> None:
+    books = cfg.memory_books()
+    assert [int(b["id"]) for b in books] == list(range(1, 13))
+    assert [books[0][f"req{k}"] for k in range(8)] == [3, 6, 9, 12, 15, 18, 21, 24]
+    chapters = [c for b in books for c in cfg.memory_chapters(int(b["id"]))]
+    assert len(chapters) == 92
+    first = cfg.memory_chapters(1)
+    assert [int(c["args1"]) for c in first] == list(range(1, 9))
+    assert first[0]["entry"] == 7010100
+    stage = cfg.memory_stage(7010100, 3)
+    assert stage["entry"] == 7010120
+    assert all(int(stage[g] or 0) for g in ("group0", "group1", "group2"))
+    with pytest.raises(KeyError, match="stage_info"):
+        cfg.memory_stage(7010100, 4)
+
+
+def test_config_upgrade_souls_god_souls_and_star_souls(cfg) -> None:
+    ladder = cfg.upgrade_souls()
+    assert [int(r["id"]) for r in ladder] == list(range(1, 102))
+    assert (ladder[0]["idx"], ladder[0]["level"], ladder[0]["soul_stone_cost"]) == (1, 0, 1)
+    assert cfg.upgrade_soul(5, 30)["id"] == 101
+    assert cfg.god_soul(1000)["type_id"] == 1 and cfg.god_soul(1000)["property_id"] == 9
+    assert cfg.god_soul_level(1, 2)["upgrade_need_experience"] == 12
+    assert cfg.god_soul_value(1000, 1)["property_value"] == 14
+    assert cfg.pray_tower(1)["need_gold"] == 10000 and cfg.pray_tower(5)["need_gold"] == 100000
+    assert cfg.star_soul(3, 20)["buff_id"] == 110000019
+    for call, table in ((lambda: cfg.upgrade_soul(1, 10), "upgrade_soul_info"),
+                        (lambda: cfg.god_soul(1), "god_soul_info"),
+                        (lambda: cfg.god_soul_level(1, 21), "god_soul_level_exp_info"),
+                        (lambda: cfg.god_soul_value(1000, 21), "god_soul_property_value_info"),
+                        (lambda: cfg.pray_tower(6), "pray_god_soul"),
+                        (lambda: cfg.star_soul(7, 1), "star_soul_info")):
+        with pytest.raises(KeyError, match=table):
+            call()

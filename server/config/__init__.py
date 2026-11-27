@@ -384,6 +384,121 @@ class Config:
             (int(set_entry), int(quality)),
         )
 
+    # --- Wave 4 (plan B2 Wave 4, A8) ------------------------------------------
+    # Keyed on data columns only: hero_rune_develop_info.id, hero_godhood_info.id,
+    # pet_info.entry and pet_upgrade_info.entry are NULL on every row (a full
+    # scan shows it; their broken autoindex makes count(entry) lie). A miss
+    # raises KeyError naming the table.
+    def _row_or_raise(self, table: str, where: str, params: tuple):
+        rows = self._all(table, table, where, params)
+        if not rows:
+            raise KeyError(f"{table} has no row for {params}")
+        return rows[0]
+
+    def upgrade_souls(self) -> list:
+        """upgrade_soul_info in id order (1..101, the ladder B1 climbs)."""
+        rows = self._all("upgrade_soul_info", "upgrade_soul_info", "ORDER BY id", ())
+        if [int(r["id"]) for r in rows] != list(range(1, len(rows) + 1)):
+            raise KeyError("upgrade_soul_info ids are not 1..n")
+        return rows
+
+    def upgrade_soul(self, idx: int, level: int):
+        return self._row_or_raise(
+            "upgrade_soul_info", "WHERE idx = ? AND level = ?", (int(idx), int(level)))
+
+    def god_soul(self, entry: int):
+        return self._row_or_raise("god_soul_info", "WHERE entry = ?", (int(entry),))
+
+    def god_soul_level(self, type_id: int, level: int):
+        return self._row_or_raise(
+            "god_soul_level_exp_info", "WHERE type_id = ? AND level = ?",
+            (int(type_id), int(level)))
+
+    def god_soul_value(self, entry: int, level: int):
+        return self._row_or_raise(
+            "god_soul_property_value_info", "WHERE god_soul_entry = ? AND level = ?",
+            (int(entry), int(level)))
+
+    def pray_tower(self, tower: int):
+        """pray_god_soul by id 1..5 (need_gold 10000..100000)."""
+        return self._row_or_raise("pray_god_soul", "WHERE id = ?", (int(tower),))
+
+    def memory_books(self) -> list:
+        """memory_chapter_info, the 12 chronicle books (req0..7, award0..7)."""
+        return self._all("memory_chapter_info", "memory_chapter_info", "ORDER BY id", ())
+
+    def memory_chapters(self, book: int) -> list:
+        """The chronicle chapters of one book: chapter_info type 11 with
+        args0 = book, in args1 order."""
+        return self._all(
+            "chapter_info", "chapter_info",
+            "WHERE type = 11 AND args0 = ? ORDER BY CAST(args1 AS INTEGER)", (int(book),))
+
+    def memory_stage(self, chapter: int, difficulty: int):
+        """The stage of one difficulty (stage_info.idx 1..3) of a chronicle chapter."""
+        return self._row_or_raise(
+            "stage_info", "WHERE chapter = ? AND idx = ?", (int(chapter), int(difficulty)))
+
+    @staticmethod
+    def _cast_text_row(row) -> dict:
+        """awaken_info stores every column as TEXT: numbers come back as int
+        (float when they carry a point); name/desc stay text."""
+        out = {}
+        for key in row.keys():
+            value = row[key]
+            try:
+                out[key] = int(value)
+            except (TypeError, ValueError):
+                try:
+                    out[key] = float(value)
+                except (TypeError, ValueError):
+                    out[key] = value
+        return out
+
+    def awaken_step(self, node: int, idx: int) -> dict:
+        """awaken_info of hero `node` at step idx 0..35 (the client's
+        getTableByTwo("awaken_info", "node", hero, "idx", i), RoleData.lua:1973)."""
+        return self._cast_text_row(self._row_or_raise(
+            "awaken_info", "WHERE CAST(node AS INTEGER) = ? AND CAST(idx AS INTEGER) = ?",
+            (int(node), int(idx))))
+
+    def awaken_by_entry(self, entry: int) -> dict:
+        """awaken_info by entry, what ClientHero.awaken names (ClientHero.lua:30)."""
+        return self._cast_text_row(self._row_or_raise(
+            "awaken_info", "WHERE CAST(entry AS INTEGER) = ?", (int(entry),)))
+
+    def hero_godhood(self, idx: int, level: int, star: int):
+        return self._row_or_raise(
+            "hero_godhood_info", "WHERE idx = ? AND level = ? AND star = ?",
+            (int(idx), int(level), int(star)))
+
+    def devil_floors(self) -> list:
+        """The 100 catacomb floors: chapter_info type 14 in idx order."""
+        return self.chapters_of_type(14)
+
+    def devil_stages(self, floor_entry: int) -> list:
+        """The three stages of one catacomb floor, in idx order."""
+        stages = self.stages_in_chapter(int(floor_entry))
+        if not stages:
+            raise KeyError(f"stage_info has no stage for catacomb floor {floor_entry}")
+        return stages
+
+    def rune_develop(self, level: int):
+        return self._row_or_raise(
+            "hero_rune_develop_info", "WHERE rune_develop_level = ?", (int(level),))
+
+    def star_soul(self, idx: int, level: int):
+        return self._row_or_raise(
+            "star_soul_info", "WHERE idx = ? AND level = ?", (int(idx), int(level)))
+
+    def pet(self, model: int):
+        """pet_info by model 1000..9000 (the divine beast's id on the wire)."""
+        return self._row_or_raise("pet_info", "WHERE model = ?", (int(model),))
+
+    def pet_upgrade(self, pet: int, star: int):
+        return self._row_or_raise(
+            "pet_upgrade_info", "WHERE pet = ? AND star = ?", (int(pet), int(star)))
+
     def chest(self, entry: int):
         """chest_info by entry (type, drops, image), for the B8 divine-ruins
         chests. A missing entry is a config error, not a miss."""
