@@ -85,6 +85,13 @@ award1 per floor, 5_2843 award2; a single stage win pays nothing. O-W4-9,
 DEVIL_RESET_TIMES resets a day across all floors; a reset clears the
 current floor's stage states and its resting team. Every daily counter rolls
 at 05:00 (players.devil_day, db.day_key(5)).
+
+The sweep (commit 2) pays every floor at once and leaves a cooldown of
+floors x DEVIL_BUY_CLEAN_TIME: while it runs a new sweep is refused (338140),
+5_2828 answers type 1 with the seconds left and cleanLayer = the floors
+already past, and 5_2833 clears it for 20 diamonds per floor to go. Fights
+are not blocked by it: after the one 5_2832 answer the client is back at
+type 0 and lets the player fight.
 """
 
 from __future__ import annotations
@@ -149,6 +156,17 @@ def format_team(heroes, angels) -> str:
 def parse_state(raw: str, n: int) -> list[int]:
     bits = [int(b) for b in str(raw or "").split(",") if b != ""]
     return (bits + [0] * n)[:n]
+
+
+def buy_price(cost: str, n: int) -> int:
+    """Purchase n's price as DevilTryData:isCanBuySweepTime reads
+    DEVIL_BUY_CLEAN_COST: the first "price|count" with n <= count
+    (DevilTryData.lua:297-306); 0 past the end, as the client."""
+    for part in (p for p in str(cost).split(",") if p):
+        price, count = part.split("|")
+        if n <= int(count):
+            return int(price)
+    return 0
 
 
 def handlers(
@@ -219,6 +237,12 @@ def handlers(
     def _clean_left(row, now: float) -> int:
         return max(0, int(row["devil_clean_until"]) - int(now))
 
+    def _floors_to_go(row, now: float) -> int:
+        """The floors of the sweep whose DEVIL_BUY_CLEAN_TIME has not run out:
+        what the client's curLevel - curCleanLayer counts (DevilTryCtrl.lua:208)."""
+        per_floor = var_int(cfg, "DEVIL_BUY_CLEAN_TIME")
+        return min(int(row["devil_clean_layer"]), -(-_clean_left(row, now) // per_floor))
+
     def _push_balances(session: Session, pid: int, granted: dict) -> None:
         item.announce(registry, session, granted)
         notify.items_changed(registry, session, granted["items"])
@@ -250,10 +274,8 @@ def handlers(
         res.reset_times = int(row["devil_reset_cnt"])
         res.cleanLayer = int(row["devil_clean_layer"])
         if left > 0:
-            per_floor = var_int(cfg, "DEVIL_BUY_CLEAN_TIME")
-            remaining = min(int(row["devil_clean_layer"]), -(-left // per_floor))
             res.type, res.timestamp = TYPE_SWEEPING, left
-            res.cleanLayer = int(row["devil_clean_layer"]) - remaining
+            res.cleanLayer = int(row["devil_clean_layer"]) - _floors_to_go(row, now)
         else:
             res.type = int(row["devil_type"])
         fill_required(res)
@@ -490,13 +512,127 @@ def handlers(
     def first_kill(session: Session, req):
         return _res("DevilPalaceQueryFirstKillRes", first_kill_info="")
 
+    # 5_2831 DevilPalaceCleanReq {} -> DevilPalaceCleanRes {reward, layer}
+    def sweep(session: Session, req):
+        res = registry.message_class("DevilPalaceCleanRes")(layer=0)
+        row = _player(session)
+        if row is None:
+            log.warning("5_2831 before any character exists")
+            fill_required(res)
+            return res
+        pid, now = int(row["id"]), now_of()
+        row = _today(pid, now)
+        layer = int(row["devil_layer"])
+        # A refusal answers the current layer with no reward: that ends the
+        # client's sweep at once and shows nothing (DevilTryCtrl.lua:291-294).
+        res.layer = layer
+        need = cfg.function_unlock(FUNCTION_DEVIL)
+        why = None
+        if int(row["level"]) < need:
+            why = STATUS_LEVEL, f"player level {row['level']} < {need}"
+        elif layer <= 0:
+            why = STATUS_NO_CLEAN, "no floor cleared yet"
+        elif _clean_left(row, now) > 0:
+            why = STATUS_CLEAN_COOLING, f"{_clean_left(row, now)} s of the last sweep left"
+        elif _sweeps_left(row) <= 0:
+            why = STATUS_NO_CLEAN, "no sweep left today"
+        if why is not None:
+            _warn(f"5_2831 player {pid}", *why)
+            fill_required(res)
+            return res
+        floors = [f for f in _floors() if int(f["idx"]) <= layer]
+        rolled = [d for f in floors if int(f["award1"] or 0)
+                  for d in drops.roll(cfg, int(f["award1"]), rng=rng)]
+        granted = item.grant_prizes(conn, cfg, pid, drops.as_triples(rolled))
+        until = int(now) + layer * var_int(cfg, "DEVIL_BUY_CLEAN_TIME")
+        try:
+            conn.execute(
+                "UPDATE players SET devil_clean_used = devil_clean_used + 1,"
+                " devil_clean_until = ?, devil_clean_layer = ? WHERE id = ?",
+                (until, layer, pid),
+            )
+            conn.commit()
+        except Exception:
+            log.error("5_2831 prizes %s granted to player %d but a later write failed",
+                      drops.as_triples(rolled), pid, exc_info=True)
+            raise
+        for prize in drops.to_prize_entries(registry, rolled):
+            res.reward.add().CopyFrom(prize)
+        item.mark_converted(res.reward, granted)
+        _push_balances(session, pid, granted)
+        log.info("5_2831 player %d swept floors 1-%d, cooling until %d: %s",
+                 pid, layer, until, drops.as_triples(rolled))
+        fill_required(res)
+        return res
+
+    # 5_2833 DevilPalaceBuyCleanReq {} -> DevilPalaceBuyCleanRes {reward}:
+    # every floor was paid by 5_2831, so `reward` stays empty.
+    def end_sweep(session: Session, req):
+        row = _player(session)
+        if row is None:
+            log.warning("5_2833 before any character exists")
+            return _res("DevilPalaceBuyCleanRes")
+        pid, now = int(row["id"]), now_of()
+        floors = _floors_to_go(row, now)
+        cost = floors * var_int(cfg, "DEVIL_BUY_CLEAR_NEED_COST")
+        if _clean_left(row, now) <= 0:
+            _warn(f"5_2833 player {pid}", STATUS_NOT_COOLING, "no sweep is cooling")
+        elif int(row["diamond"]) < cost:
+            _warn(f"5_2833 player {pid}", STATUS_NO_DIAMOND,
+                  f"needs {cost} diamonds, has {row['diamond']}")
+        else:
+            db.spend(conn, pid, diamond=cost)
+            conn.execute("UPDATE players SET devil_clean_until = 0 WHERE id = ?", (pid,))
+            conn.commit()
+            notify.player_changed(registry, session, {"diamond": int(_row(pid)["diamond"])})
+            log.info("5_2833 player %d ended the sweep %d floor(s) early for %d diamonds",
+                     pid, floors, cost)
+        return _res("DevilPalaceBuyCleanRes")
+
+    # 5_2847 DevilPalaceBuyCleanTimesReq {} -> empty; the client adds the
+    # sweep itself (DevilTryCtrl.lua:366-371), so only its own pre-checks
+    # refuse (DevilTryData.lua:279-313).
+    def buy_sweep(session: Session, req):
+        row = _player(session)
+        if row is None:
+            log.warning("5_2847 before any character exists")
+            return _res("DevilPalaceBuyCleanTimesRes")
+        pid = int(row["id"])
+        row = _today(pid, now_of())
+        bought, vip = int(row["devil_buy_cnt"]), int(row["vip"])
+        limit = vip_int(cfg, VIP_BUY_CLEANS, vip)
+        cost = cfg.variable("DEVIL_BUY_CLEAN_COST")
+        if cost in (None, ""):
+            raise KeyError("variables.DEVIL_BUY_CLEAN_COST is missing")
+        price = buy_price(cost, bought + 1)
+        if _sweeps_left(row) > 0:
+            _warn(f"5_2847 player {pid}", STATUS_BAD_DATA,
+                  f"{_sweeps_left(row)} sweep(s) still left (the client says h17043)")
+        elif bought >= limit:
+            _warn(f"5_2847 player {pid}", STATUS_BUY_USED,
+                  f"{bought} of {limit} bought at VIP {vip}")
+        elif int(row["diamond"]) < price:
+            _warn(f"5_2847 player {pid}", STATUS_NO_DIAMOND,
+                  f"needs {price} diamonds, has {row['diamond']}")
+        else:
+            db.spend(conn, pid, diamond=price)
+            conn.execute("UPDATE players SET devil_buy_cnt = devil_buy_cnt + 1 WHERE id = ?",
+                         (pid,))
+            conn.commit()
+            notify.player_changed(registry, session, {"diamond": int(_row(pid)["diamond"])})
+            log.info("5_2847 player %d bought sweep %d for %d diamonds", pid, bought + 1, price)
+        return _res("DevilPalaceBuyCleanTimesRes")
+
     return {
         (5, 2827): start,
         (5, 2829): query_layer,
+        (5, 2831): sweep,
+        (5, 2833): end_sweep,
         (5, 2835): ladder,
         (5, 2837): battle_end,
         (5, 2839): battle_start,
         (5, 2843): get_box,
         (5, 2845): first_kill,
+        (5, 2847): buy_sweep,
         (5, 2849): reset,
     }

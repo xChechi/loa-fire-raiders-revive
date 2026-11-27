@@ -295,3 +295,107 @@ def test_day_reset_at_5am(reg, settings, cfg):
     assert _start_state(reg, handlers, session).reset_times == 1
     clock["now"] = datetime(2026, 11, 26, 5, 0).timestamp()
     assert _start_state(reg, handlers, session).reset_times == 0
+
+
+def _sweep(reg, handlers, session):
+    return _call(reg, handlers, session, 2831, "DevilPalaceCleanReq")
+
+
+def test_sweep_pays_award1_per_floor_and_sets_cooldown(reg, settings, cfg, caplog):
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg, layer=3)
+    before = _player(conn, pid)
+    res = _sweep(reg, handlers, session)
+    # One answer with layer >= the client's layer ends the sweep
+    # (DevilTryCtrl.lua:291-295); award1 of floors 1-3: 2000 + 2100 + 2200
+    # gold, 3 x 10 devil money; award0 is never paid again.
+    assert res.layer == 3
+    row = _player(conn, pid)
+    gold = sum(p.amount for p in res.reward if p.category == 1)
+    assert gold == int(row["gold"]) - int(before["gold"]) > 0
+    assert sum(p.amount for p in res.reward if p.category == 81) == 30
+    assert int(row["devil_money"]) == 30 and int(row["diamond"]) == int(before["diamond"])
+    assert int(row["devil_layer"]) == 3
+    # Cooldown: 3 floors x DEVIL_BUY_CLEAN_TIME 20 s.
+    state = _start_state(reg, handlers, session)
+    assert (state.type, state.timestamp, state.remain_times) == (1, 60, 0)
+    assert state.cleanLayer == 0
+    clock["now"] += 25
+    state = _start_state(reg, handlers, session)
+    assert (state.timestamp, state.cleanLayer) == (35, 1)
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        again = _sweep(reg, handlers, session)
+    assert "338140" in caplog.text and len(again.reward) == 0 and again.layer == 3
+    clock["now"] += 60
+    assert _start_state(reg, handlers, session).type == 0
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        again = _sweep(reg, handlers, session)
+    assert "338143" in caplog.text and len(again.reward) == 0
+    assert int(_player(conn, pid)["devil_money"]) == 30
+
+
+def test_sweep_needs_a_cleared_floor(reg, world, caplog):
+    conn, pid, handlers, session, _clock = world
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        res = _sweep(reg, handlers, session)
+    assert "338143" in caplog.text and len(res.reward) == 0 and res.layer == 0
+    assert _start_state(reg, handlers, session).remain_times == 1
+
+
+def test_end_sweep_costs_20_per_floor(reg, settings, cfg, caplog):
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg, layer=3, diamond=100)
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        _call(reg, handlers, session, 2833, "DevilPalaceBuyCleanReq")
+    assert "338142" in caplog.text and int(_player(conn, pid)["diamond"]) == 100
+    _sweep(reg, handlers, session)
+    clock["now"] += 25       # 35 s left = 2 floors still to go
+    res = _call(reg, handlers, session, 2833, "DevilPalaceBuyCleanReq")
+    assert len(res.reward) == 0     # every floor was paid by 5_2831
+    row = _player(conn, pid)
+    assert int(row["diamond"]) == 100 - 2 * 20 and int(row["devil_clean_until"]) == 0
+    assert _start_state(reg, handlers, session).type == 0
+
+
+def test_end_sweep_short_of_diamonds_refused(reg, settings, cfg, caplog):
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, layer=3, diamond=59)
+    _sweep(reg, handlers, session)
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        _call(reg, handlers, session, 2833, "DevilPalaceBuyCleanReq")
+    assert "327938" in caplog.text
+    row = _player(conn, pid)
+    assert int(row["diamond"]) == 59 and int(row["devil_clean_until"]) > 0
+
+
+def test_buy_sweep_needs_vip21(reg, settings, cfg, caplog):
+    conn, pid, handlers, session, clock = _world(
+        settings, cfg, reg, layer=1, diamond=30000, vip=20)
+    buy = lambda: _call(reg, handlers, session, 2847, "DevilPalaceBuyCleanTimesReq")
+    # A sweep is still left: the client says h17043 and never sends it.
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        buy()
+    assert "336013" in caplog.text
+    _sweep(reg, handlers, session)
+    caplog.clear()
+    # vip_info 20310 is 0 up to VIP 20.
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        buy()
+    assert "338144" in caplog.text and int(_player(conn, pid)["diamond"]) == 30000
+    conn.execute("UPDATE players SET vip = 21 WHERE id = ?", (pid,))
+    conn.commit()
+    buy()
+    # DEVIL_BUY_CLEAN_COST 8000|1,12000|2: the first buy costs 8000.
+    row = _player(conn, pid)
+    assert int(row["diamond"]) == 22000 and int(row["devil_buy_cnt"]) == 1
+    state = _start_state(reg, handlers, session)
+    assert (state.remain_times, state.buy_times) == (1, 1)
+    clock["now"] += 3600
+    assert _sweep(reg, handlers, session).layer == 1
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.devilpalace"):
+        buy()
+    assert "338144" in caplog.text and int(_player(conn, pid)["diamond"]) == 22000
+
+
+def test_buy_price_reads_the_tiers_as_the_client():
+    assert devilpalace.buy_price("8000|1,12000|2", 1) == 8000
+    assert devilpalace.buy_price("8000|1,12000|2", 2) == 12000
