@@ -208,6 +208,79 @@ CREATE TABLE IF NOT EXISTS artifacts (
     exp       INTEGER NOT NULL DEFAULT 0,
     hero      INTEGER NOT NULL DEFAULT 0
 );
+-- Wave 4 A8, the Phase B groundwork. B2: one row per divine soul
+-- (god_soul_info.entry); `hero` the hero entry wearing it at `position`
+-- (1..6), 0 = in the bag.
+CREATE TABLE IF NOT EXISTS god_souls (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    entry     INTEGER NOT NULL,
+    level     INTEGER NOT NULL DEFAULT 1,
+    exp       INTEGER NOT NULL DEFAULT 0,
+    hero      INTEGER NOT NULL DEFAULT 0,
+    position  INTEGER NOT NULL DEFAULT 0
+);
+-- B3 chronicles, one row per chapter (chapter_info type 11): `result` the
+-- three difficulties' group bitmasks, `rest` their resting units (JSON),
+-- attempts used and bought on `day` (day_key(5)).
+CREATE TABLE IF NOT EXISTS memory_chapters (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    chapter   INTEGER NOT NULL,
+    result    TEXT    NOT NULL DEFAULT '[0,0,0]',
+    rest      TEXT    NOT NULL DEFAULT '[[],[],[]]',
+    used      INTEGER NOT NULL DEFAULT 0,
+    bought    INTEGER NOT NULL DEFAULT 0,
+    day       TEXT    NOT NULL DEFAULT '',
+    PRIMARY KEY (player_id, chapter)
+);
+-- B3: the book boxes taken (memory_chapter_info.id, box 0..7).
+CREATE TABLE IF NOT EXISTS memory_boxes (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    book      INTEGER NOT NULL,
+    box       INTEGER NOT NULL,
+    PRIMARY KEY (player_id, book, box)
+);
+-- B6 divinity: godhead idx 0..5 of a hero at (level, star) of
+-- hero_godhood_info.
+CREATE TABLE IF NOT EXISTS godhood (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    hero      INTEGER NOT NULL,
+    idx       INTEGER NOT NULL,
+    level     INTEGER NOT NULL DEFAULT 0,
+    star      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, hero, idx)
+);
+-- B9 star soul: slot idx 0..6 of a hero (star_soul_info idx, level).
+CREATE TABLE IF NOT EXISTS star_souls (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    hero      INTEGER NOT NULL,
+    idx       INTEGER NOT NULL,
+    unlocked  INTEGER NOT NULL DEFAULT 0,
+    level     INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (player_id, hero, idx)
+);
+-- B10 divine beasts: entry = pet_info.model (pet_info.entry is NULL).
+CREATE TABLE IF NOT EXISTS pets (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    entry     INTEGER NOT NULL,
+    star      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, entry)
+);
+-- B5 assistant: the saved config of each type (JSON) and the run log.
+CREATE TABLE IF NOT EXISTS helper_configs (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    type      INTEGER NOT NULL,
+    data      TEXT    NOT NULL,
+    PRIMARY KEY (player_id, type)
+);
+CREATE TABLE IF NOT EXISTS helper_logs (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    type      INTEGER NOT NULL,
+    data      TEXT    NOT NULL,
+    prizes    TEXT    NOT NULL,
+    date      INTEGER NOT NULL
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -393,6 +466,40 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # 修改过名字 0没有,1有", ClientPlayer.lua:38).
     ("players", "avatar_type", "INTEGER NOT NULL DEFAULT 0"),
     ("players", "change_nickname", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 4 A8, the Phase B groundwork. B7 catacombs: category 81
+    # (ClientPlayer.COST_DEVIL_TRY 魔王地宫代币, ClientPlayer.lua:170, sent as
+    # ClientPlayer.devil_money), the floor being climbed, the sweep's floor,
+    # type and cooldown end, sweeps used and bought, resets used, the three
+    # stage states ("0,0,0"), the resting team, the highest floor ever
+    # cleared and the day_key(5) the daily counters belong to.
+    ("players", "devil_money", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_layer", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_clean_layer", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_type", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_clean_until", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_clean_used", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_buy_cnt", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_reset_cnt", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_floor_state", "TEXT NOT NULL DEFAULT ''"),
+    ("players", "devil_team", "TEXT NOT NULL DEFAULT ''"),
+    ("players", "devil_first_cleared", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "devil_day", "TEXT NOT NULL DEFAULT ''"),
+    # B2 divine soul: the exp pool and the pray tower (pray_god_soul.id).
+    ("players", "god_soul_pool", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "last_pray_id", "INTEGER NOT NULL DEFAULT 0"),
+    # B3 chronicles: the cooldown seconds piled up and the epoch they count from.
+    ("players", "memory_cd", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "memory_cd_at", "INTEGER NOT NULL DEFAULT 0"),
+    # ClientHero fields 25/26 (B8 rune engraving), 28/29 (B1 upgrade soul;
+    # O-W4-17: no row yet is idx 1 level 0), 17 (B4, the awaken_info.entry,
+    # 0 = none, ClientHero.lua:30) and B9's chosen line and resets.
+    ("heroes", "rune_develop_level", "INTEGER NOT NULL DEFAULT 0"),
+    ("heroes", "rune_develop_score", "INTEGER NOT NULL DEFAULT 0"),
+    ("heroes", "upgrade_soul_idx", "INTEGER NOT NULL DEFAULT 1"),
+    ("heroes", "upgrade_soul_level", "INTEGER NOT NULL DEFAULT 0"),
+    ("heroes", "awaken", "INTEGER NOT NULL DEFAULT 0"),
+    ("heroes", "star_soul_line", "INTEGER NOT NULL DEFAULT 0"),
+    ("heroes", "star_soul_resets", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -595,6 +702,16 @@ def add_signet(conn: sqlite3.Connection, player_id: int, entry: int) -> int:
     """Insert one unrolled, unequipped level-0 signet; returns its row id."""
     cur = conn.execute(
         "INSERT INTO signets (player_id, entry) VALUES (?, ?)",
+        (int(player_id), int(entry)),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def add_god_soul(conn: sqlite3.Connection, player_id: int, entry: int) -> int:
+    """Insert one level-1 divine soul in the bag; returns its row id."""
+    cur = conn.execute(
+        "INSERT INTO god_souls (player_id, entry) VALUES (?, ?)",
         (int(player_id), int(entry)),
     )
     conn.commit()

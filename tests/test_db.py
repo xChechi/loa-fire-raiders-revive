@@ -788,3 +788,103 @@ def test_a7_profile_columns_added_to_an_existing_world(tmp_path) -> None:
     row = conn.execute("SELECT * FROM players").fetchone()
     assert (row["username"], row["avatar_type"], row["change_nickname"]) == ("stefan", 0, 0)
     conn.close()
+
+
+# --- Wave 4 A8, the Phase B groundwork ------------------------------------------
+WAVE4_PLAYER_COLUMNS = {
+    # B7 catacombs; devil_money is category 81 (ClientPlayer.COST_DEVIL_TRY,
+    # ClientPlayer.lua:170, ClientPlayer.devil_money proto field 67).
+    "devil_money": ("INTEGER", "0"), "devil_layer": ("INTEGER", "0"),
+    "devil_clean_layer": ("INTEGER", "0"), "devil_type": ("INTEGER", "0"),
+    "devil_clean_until": ("INTEGER", "0"), "devil_clean_used": ("INTEGER", "0"),
+    "devil_buy_cnt": ("INTEGER", "0"), "devil_reset_cnt": ("INTEGER", "0"),
+    "devil_floor_state": ("TEXT", "''"), "devil_team": ("TEXT", "''"),
+    "devil_first_cleared": ("INTEGER", "0"), "devil_day": ("TEXT", "''"),
+    # B2 divine soul, B3 chronicles.
+    "god_soul_pool": ("INTEGER", "0"), "last_pray_id": ("INTEGER", "0"),
+    "memory_cd": ("INTEGER", "0"), "memory_cd_at": ("INTEGER", "0"),
+}
+WAVE4_HERO_COLUMNS = {
+    "rune_develop_level": ("INTEGER", "0"), "rune_develop_score": ("INTEGER", "0"),
+    # O-W4-17: a hero with no row starts at (idx 1, level 0).
+    "upgrade_soul_idx": ("INTEGER", "1"), "upgrade_soul_level": ("INTEGER", "0"),
+    "awaken": ("INTEGER", "0"), "star_soul_line": ("INTEGER", "0"),
+    "star_soul_resets": ("INTEGER", "0"),
+}
+WAVE4_TABLES = {
+    "god_souls": {"id", "player_id", "entry", "level", "exp", "hero", "position"},
+    "memory_chapters": {"player_id", "chapter", "result", "rest", "used", "bought", "day"},
+    "memory_boxes": {"player_id", "book", "box"},
+    "godhood": {"player_id", "hero", "idx", "level", "star"},
+    "star_souls": {"player_id", "hero", "idx", "unlocked", "level"},
+    "pets": {"player_id", "entry", "star"},
+    "helper_configs": {"player_id", "type", "data"},
+    "helper_logs": {"id", "player_id", "type", "data", "prizes", "date"},
+}
+
+
+def test_wave4_tables_and_columns_exist(tmp_path) -> None:
+    from server.db import add_god_soul, grant_hero
+
+    conn = connect(tmp_path / "player.db")
+    for table, want in (("players", WAVE4_PLAYER_COLUMNS), ("heroes", WAVE4_HERO_COLUMNS)):
+        cols = _columns(conn, table)
+        for name, (kind, default) in want.items():
+            assert name in cols, (table, name)
+            assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+                kind, 1, default), (table, name)
+    for table, names in WAVE4_TABLES.items():
+        assert set(_columns(conn, table)) == names, table
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_hero(conn, pid, 100000, quality=10)
+    hero = conn.execute("SELECT * FROM heroes").fetchone()
+    assert (hero["upgrade_soul_idx"], hero["upgrade_soul_level"], hero["awaken"]) == (1, 0, 0)
+    first = add_god_soul(conn, pid, 1101)
+    assert add_god_soul(conn, pid, 1101) == first + 1
+    soul = conn.execute("SELECT * FROM god_souls WHERE id = ?", (first,)).fetchone()
+    assert (soul["player_id"], soul["entry"], soul["level"], soul["exp"], soul["hero"],
+            soul["position"]) == (pid, 1101, 1, 0, 0, 0)
+    for key in (("memory_chapters", "result", "[0,0,0]"), ("memory_chapters", "rest", "[[],[],[]]")):
+        assert _columns(conn, key[0])[key[1]]["dflt_value"] == f"'{key[2]}'"
+    conn.close()
+
+
+def test_wave3_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before Wave 3 acceptance run 2 opens in a COPY, keeps
+    every row of every table, and reads the Wave 4 defaults."""
+    import shutil
+
+    import pytest
+
+    src = Path("data") / "player.db.pre-w3-acc2"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w3-acc2 is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    player = conn.execute("SELECT * FROM players ORDER BY id").fetchone()
+    assert int(player["devil_money"]) == 0 and player["devil_day"] == ""
+    assert int(player["change_nickname"]) == 0
+    for hero in conn.execute("SELECT * FROM heroes"):
+        assert (int(hero["upgrade_soul_idx"]), int(hero["awaken"])) == (1, 0)
+    for table in WAVE4_TABLES:
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
+    conn.close()
