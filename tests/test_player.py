@@ -717,6 +717,22 @@ def test_change_avatar_unowned_hero_refused_327950(reg, settings, cfg, row) -> N
     assert (stored["avatar"], stored["avatar_type"]) == (500000, 3)
 
 
+def test_hero_head_null_never_matches_avatar_0(reg, settings, cfg, row, monkeypatch) -> None:
+    """A NULL npc_info.head_icon_id is a missing config value (standing rule
+    1): it raises naming the prototype instead of reading as head 0 and
+    letting a request for avatar 0 through. Stock npc_info has no NULL, so
+    the row is patched."""
+    conn, r = row
+    handlers, session = _profile(reg, settings, cfg, conn)
+    grant_hero(conn, int(r["id"]), 100000, 40)
+    real = cfg.npc
+    monkeypatch.setattr(cfg, "npc", lambda entry: {**dict(real(entry)), "head_icon_id": None})
+    with pytest.raises(KeyError, match="head_icon_id"):
+        _avatar(reg, handlers, session, 0, 2)
+    stored = find_player(conn, "stefan")
+    assert (stored["avatar"], stored["avatar_type"]) != (0, 2)
+
+
 def test_first_rename_free_second_costs_1000(reg, settings, cfg, row) -> None:
     conn, _r = row
     handlers, session = _profile(reg, settings, cfg, conn, diamond=1500)

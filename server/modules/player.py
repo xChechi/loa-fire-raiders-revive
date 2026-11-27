@@ -387,7 +387,10 @@ def handlers(
                 npc_row = cfg.npc(int(quality_row["prototype"]))
                 if npc_row is None:
                     raise KeyError(f"npc_info has no row for prototype {quality_row['prototype']}")
-                if int(npc_row["head_icon_id"] or 0) == avatar:
+                if npc_row["head_icon_id"] is None:
+                    raise KeyError(f"npc_info.head_icon_id is NULL for prototype "
+                                   f"{quality_row['prototype']}")
+                if int(npc_row["head_icon_id"]) == avatar:
                     return True
             return False
         if avatar_type == AVATAR_ANGEL:
