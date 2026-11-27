@@ -528,6 +528,59 @@ def test_a_sent_away_merchant_leaves_once_not_at_every_login(reg, settings, cfg)
     assert gone == [7]
 
 
+def test_login_during_a_stay_resends_5_2020_for_both_merchants(reg, settings, cfg) -> None:
+    """Run 14: the client holds a stay only in g_roleData.legends/mystery
+    Stay/AppearTime, set from 5_2020 alone (RPGGame.lua:870-872, 901-903,
+    MysteryUI.lua:272); a relaunch zeroes them and the Divine Shop loops. A
+    login during a stay re-sends 5_2020 with onEnergyCost false."""
+    import random
+    import time
+
+    from server.modules import mystery, player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    conn.execute("UPDATE players SET level = 19 WHERE id = ?", (pid,))
+    conn.commit()
+    always = random.Random(0)
+    always.random = lambda: 0.0
+    at = int(time.time()) - 60
+    assert mystery.on_energy_spent(conn, cfg, reg, session, pid, 600, rng=always, now=at)
+    stone = int(find_player(conn, "stefan")["legends_item"])
+    session.outbox.clear()
+    handlers = player.handlers(reg, settings, conn, cfg)
+    handlers[(5, 2005)](session, reg.message_class("QueryMyselfReq")())
+    shown = {m.store.store: m for s, c, m in session.outbox if (s, c) == (5, 2020)}
+    assert set(shown) == {2, 7}
+    for store in (2, 7):
+        assert (shown[store].store.lastappear, shown[store].store.stay_time) == (at, 3600)
+        assert shown[store].onEnergyCost is False
+        assert len(shown[store].store.merchandise) == int(cfg.store(store)["merchandise_amount"])
+    assert shown[7].store.item == stone and shown[7].store.currency_refresh is True
+    assert not shown[2].store.HasField("item")
+    assert [m for s, c, m in session.outbox if (s, c) == (5, 2022)] == []
+
+
+def test_login_after_the_stay_resends_no_5_2020(reg, settings, cfg) -> None:
+    import random
+    import time
+
+    from server.modules import mystery, player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    conn.execute("UPDATE players SET level = 19 WHERE id = ?", (pid,))
+    conn.commit()
+    always = random.Random(0)
+    always.random = lambda: 0.0
+    assert mystery.on_energy_spent(
+        conn, cfg, reg, session, pid, 600, rng=always, now=int(time.time()) - 3601
+    )
+    session.outbox.clear()
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")()
+    )
+    assert [c for s, c, m in session.outbox if s == 5 and c in (2020, 2022)] == [2022, 2022]
+
+
 def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, settings, cfg) -> None:
     """VIP >= vip_buy_level 14 has store 2 permanently (FunctionType.lua:
     1184-1193), so an old timed stay that ran out is no leave: no 5_2022 {2}

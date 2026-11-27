@@ -120,6 +120,44 @@ def expire(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: S
     return left
 
 
+def restore(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Session,
+            player: sqlite3.Row, now: float) -> None:
+    """At login, re-send 5_2020 {store, onEnergyCost false} for each merchant
+    whose stay is still running (run 14). The client holds a stay only in
+    g_roleData.mystery/legendsStayTime and ...AppearTime, which only 5_2020
+    sets (RPGGame.lua:870-872, 901-903; MysteryUI.lua:272); QueryMyselfRes
+    carries nothing for them. After a relaunch they are 0, LegendsUI sees the
+    stay as over and closes, and the 5_2130 answer opens it again in a loop
+    (LegendsUI.lua:343-373, FunctionType.lua:619-627). onEnergyCost false
+    places the merchant at once, without the walk-in (RPGGame.lua:904-910)."""
+    pid = int(player["id"])
+    for store in (STORE, LEGENDS_STORE):
+        if not present(player, now, store):
+            continue
+        col = COLUMNS[store]
+        row = conn.execute(
+            "SELECT * FROM stores WHERE player_id = ? AND store = ?", (pid, store)
+        ).fetchone()
+        if row is None:
+            continue
+        stone = None
+        if store == LEGENDS_STORE:
+            stone = int(player["legends_item"]) or soul_stone(conn, cfg, pid, _default_rng)
+            if stone is None:
+                continue
+            conn.execute("UPDATE players SET legends_item = ? WHERE id = ?", (stone, pid))
+            conn.commit()
+        msg = registry.message_class("ShowStoreNotify")(onEnergyCost=False)
+        msg.store.CopyFrom(shop.client_store(
+            registry, cfg.store(store), row, int(player[col.appear]), int(player[col.stay]),
+            stone,
+        ))
+        fill_required(msg)
+        session.queue(5, 2020, msg)
+        log.info("merchant of store %d still in town for player %d: 5_2020 re-sent",
+                 store, pid)
+
+
 def send_away(conn: sqlite3.Connection, pid: int, now: float) -> None:
     """5_2589: end store 7's stay now, so that appear + stay <= now. A stay of
     0 would mean "permanent", so a stay sent away in its first second moves

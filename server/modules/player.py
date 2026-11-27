@@ -320,7 +320,11 @@ def handlers(
         # A merchant whose stay ran out while the player was away is told to
         # leave after the Res: the 5_2022 listener reads g_roleData.player
         # (RPGGame.lua:937-945), which this Res fills.
-        mystery.expire(conn, cfg, registry, session, row, time.time())
+        now = time.time()
+        mystery.expire(conn, cfg, registry, session, row, now)
+        # A merchant still in town is announced again: the client keeps her
+        # stay only from 5_2020 (mystery.restore).
+        mystery.restore(conn, cfg, registry, session, row, now)
         return res
 
     def game_ready(session: Session, req):
