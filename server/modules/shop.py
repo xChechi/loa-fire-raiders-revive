@@ -386,7 +386,13 @@ def handlers(
         if player is None:
             log.warning("5_2589 before any character exists")
         else:
-            mystery.send_away(conn, int(player["id"]), clock())
+            now = clock()
+            mystery.send_away(conn, int(player["id"]), now)
+            # The stall leaves only on 5_2022 {7} (RPGGame.lua:955-969); no Lua
+            # listens to 5_2590, so it follows the empty answer. expire also
+            # clears the stay, so it is not announced again (run 14).
+            mystery.expire(conn, cfg, registry, session, _player(session), now,
+                           stores=(mystery.LEGENDS_STORE,))
         res = registry.message_class("ExitSoulStoreRes")()
         fill_required(res)
         return res

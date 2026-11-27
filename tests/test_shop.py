@@ -368,18 +368,29 @@ def test_store7_after_the_stay_refused_329986_and_queues_5_2022(reg, legends) ->
     assert [(s, c, m.store) for (s, c, m) in session.outbox] == [(5, 2022, 7)]
 
 
-def test_send_away_then_query_refused_329986_and_queues_5_2022_store7(reg, legends) -> None:
+def test_send_away_queues_5_2022_store7_once_with_its_answer(reg, cfg, settings, legends) -> None:
+    """Run 14 finding 2: the stall is drawn from shenIsCome and leaves only on
+    5_2022 {7} (RPGGame.lua:955-969 -> legends_update_event ->
+    GameSceneOtherPanel:updateLegends). No Lua listens to 5_2590, so the
+    notice simply follows the empty answer. It fires once: neither the next
+    query nor the next login repeats it."""
+    from server.modules import player
+
     conn, pid, handlers, session, clock = legends
     # LegendsUI.lua:156-162 sends 5_2589 {} and closes the shop.
     res = handlers[(5, 2589)](session, reg.message_class("ExitSoulStoreReq")())
     assert type(res).__name__ == "ExitSoulStoreRes"
     res.SerializeToString()
-    row = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
-    assert int(row["legends_appear"]) + int(row["legends_stay"]) <= T0
-    assert int(row["legends_stay"]) > 0
+    assert [(s, c, m.store) for (s, c, m) in session.outbox] == [(5, 2022, 7)]
+    assert session.reply_after == 0 and session.reply_last is False
+    session.outbox.clear()
     res = _query(reg, handlers, session, store=7)
     assert res.status == 329986
-    assert [(s, c, m.store) for (s, c, m) in session.outbox] == [(5, 2022, 7)]
+    assert session.outbox == []
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")()
+    )
+    assert [c for (s, c, m) in session.outbox if (s, c) in ((5, 2020), (5, 2022))] == []
 
 
 def _legends_owning(merchant, cfg, reg, stones: dict[int, int]):
