@@ -211,6 +211,44 @@ def test_awaken_sets_model_and_spell_at_idx6(reg, settings, cfg, world) -> None:
     assert fields["awaken"] == row18["entry"]
 
 
+def test_rebuilt_hero_keeps_awakened_spell_and_model(reg, settings, cfg, world) -> None:
+    """A relaunch builds the hero again from its heroes row: the login
+    payload and the fight unit must carry the awaken row's spell in spells[4]
+    (ClientHero.lua:348-350) and its model, not the npc_info.skill4."""
+    from server.db import find_player
+    from server.modules import hero as hero_mod
+    from server.modules import player, team
+
+    conn, pid, hero_id, session = world
+    conn.execute("UPDATE players SET level = 85 WHERE id = ?", (pid,))
+    conn.execute("UPDATE heroes SET level = 85, star = 4 WHERE id = ?", (hero_id,))
+
+    def step_to(idx: int):
+        cur, nxt = cfg.awaken_step(HERO, idx - 1), cfg.awaken_step(HERO, idx)
+        conn.execute("UPDATE heroes SET awaken = ? WHERE id = ?", (cur["entry"], hero_id))
+        conn.commit()
+        _stock(conn, pid, {cur[f"item{i}"]: cur[f"amout{i}"] for i in range(4)}, nxt["cost"])
+        _send(reg, settings, conn, cfg, session)
+        assert int(_hero(conn, hero_id)["awaken"]) == nxt["entry"]
+        row = _hero(conn, hero_id)
+        runes = hero_mod.runes_of(conn, row)
+        built = hero_mod.build_client_hero_with_runes(reg, cfg, row, runes, conn=conn)
+        sent = next(h for h in player.build_query_myself_res(
+            reg, cfg, conn, find_player(conn, "stefan")).heroes if h.entry == HERO)
+        fight = team.build_fight_unit(reg, cfg, row, 1, runes, conn=conn)
+        return nxt, built, sent, fight
+
+    row6, built, sent, fight = step_to(6)
+    assert built.spells[4] == sent.spells[4] == fight.spells[4] == 1004000 == row6["spell"]
+    assert built.model == sent.model == 0
+    row18, built, sent, fight = step_to(18)
+    assert built.spells[4] == sent.spells[4] == fight.spells[4] == row18["spell"]
+    assert built.model == sent.model == fight.model == 1000001 == row18["model"]
+    # The first four spells still follow their levels.
+    plain = hero_mod.build_client_hero(reg, cfg, _hero(conn, hero_id))
+    assert built.spells[:4] == plain.spells[:4]
+
+
 def test_awaken_max_refused_338015(reg, settings, cfg, world, caplog) -> None:
     conn, pid, hero_id, session = world
     top = cfg.awaken_step(HERO, 35)

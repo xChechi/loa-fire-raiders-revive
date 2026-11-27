@@ -260,8 +260,16 @@ def build_client_hero_with_runes(
     msg.base_unit.CopyFrom(
         build_client_hero_unit(registry, cfg, npc_row, growth_row, level)
     )
+    # The awaken row's spell is the awaken skill (spell4 -> spells[5] in Lua,
+    # ClientHero.lua:348-350); each row carries the skill reached so far.
+    awaken_spell = (
+        int(cfg.awaken_by_entry(int(row["awaken"]))["spell"] or 0)
+        if int(row["awaken"]) else 0
+    )
     for i, key in enumerate(SPELL_FIELDS):
         spell = int(npc_row[key] or 0)
+        if i == LEVELLED_SPELLS and awaken_spell:
+            spell = awaken_spell
         if spell and i < LEVELLED_SPELLS:
             spell = spell_at_level(cfg, spell, int(row[f"spell{i}_lv"]))
         if spell:
