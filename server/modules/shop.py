@@ -51,12 +51,24 @@ OP_REFRESH = 2
 NO_DISCOUNT = 100
 CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 
-# Only these two currencies are tracked in Wave 1 (players.gold/diamond).
+# The price types this server charges, and the players column of each. Wave 1
+# tracked gold and diamonds; Wave 4 A8 adds the coins of store 25 魔王地宫商店
+# (81 devil_money) and store 28 神兽商店 (86 pet_money). The client checks
+# the balance before it sends 5_2135 (ShopBuyPanel.lua:478-497) and no
+# language.db code names either coin, so a short one answers 327942.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
+CURRENCY_FIELDS = {
+    CURRENCY_GOLD: "gold",
+    CURRENCY_DIAMOND: "diamond",
+    item.CATEGORY_DEVIL_MONEY: "devil_money",
+    item.CATEGORY_PET_MONEY: "pet_money",
+}
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
     CURRENCY_DIAMOND: STATUS_NOT_ENOUGH_DIAMOND,
+    item.CATEGORY_DEVIL_MONEY: STATUS_NOT_ENOUGH_ITEMS,
+    item.CATEGORY_PET_MONEY: STATUS_NOT_ENOUGH_ITEMS,
 }
 
 _default_rng = random.SystemRandom()
@@ -207,19 +219,23 @@ def handlers(
 
     def _charge(session: Session, pid: int, currency: int, amount: int) -> None:
         """The caller checked the balance, so db.spend does not raise."""
+        field = CURRENCY_FIELDS[currency]
         if currency == CURRENCY_GOLD:
             db.spend(conn, pid, gold=amount)
-            field = "gold"
-        else:
+        elif currency == CURRENCY_DIAMOND:
             db.spend(conn, pid, diamond=amount)
-            field = "diamond"
+        else:
+            conn.execute(
+                f"UPDATE players SET {field} = {field} - ? WHERE id = ?", (amount, pid)
+            )
+            conn.commit()
         value = conn.execute(
             f"SELECT {field} FROM players WHERE id = ?", (pid,)
         ).fetchone()[0]
         notify.player_changed(registry, session, {field: int(value)})
 
     def _balance(player: sqlite3.Row, currency: int) -> int:
-        return int(player["gold" if currency == CURRENCY_GOLD else "diamond"])
+        return int(player[CURRENCY_FIELDS[currency]])
 
     def _stone(player: sqlite3.Row) -> int | None:
         """Store 7's soul stone for this stay; a stay that began before

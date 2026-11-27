@@ -454,3 +454,49 @@ def test_every_wave3_stage_drop_category_is_grantable(cfg) -> None:
                             prizes.append((row["drop_type"], row["item_id"], row["amount"]))
     assert seen == {8: {20}, 12: {20, 86}, 13: {21}}
     assert len(item._checked(cfg, prizes)) == len(prizes)
+
+
+def test_grant_category81_raises_devil_money_and_notifies(reg, cfg, conn) -> None:
+    # ClientPlayer.COST_DEVIL_TRY 81 魔王地宫代币 (ClientPlayer.lua:170), the
+    # client's devil_money (ClientPlayer.lua:454, a PLAYER_FIELDS name).
+    from server.modules import item, notify
+
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_prizes(conn, cfg, pid, [(81, 0, 10)])
+    out = grant_prizes(conn, cfg, pid, [(81, 0, 300)])
+    assert int(conn.execute("SELECT devil_money FROM players").fetchone()[0]) == 310
+    assert out["coins"] == {"devil_money": 310}
+    session = _session()
+    item.announce(reg, session, out)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert msg.flags == notify.flags_for(["devil_money"])
+    assert list(msg.data) == [310.0]
+
+
+def test_every_wave4_drop_category_is_grantable(cfg) -> None:
+    """Every drop of the chronicles (chapter type 11) and catacomb (type 14)
+    chapters and stages, and every chronicle book box, passes grant_prizes'
+    vetting. Catacomb floor 1: award0 630010 = 120 diamonds + 10 x 81,
+    award1 640010 = 2000 gold + 10 x 81 + 18 x 2300 + 4 x 2400."""
+    from server.modules import item
+
+    def triples(drop_id):
+        return [(int(r["drop_type"]), int(r["item_id"]), int(r["amount"]))
+                for g in cfg.drop_groups(int(drop_id))
+                for r in cfg.drop_rows(int(g["drop_group_id"]))]
+
+    drop_ids = []
+    for chapter_type in (11, 14):
+        for chapter in cfg.chapters_of_type(chapter_type):
+            drop_ids += [chapter[k] for k in ("award0", "award1", "award2")]
+            for stage in cfg.stages_in_chapter(int(chapter["entry"])):
+                drop_ids += [stage[k] for k in ("visible_drops", "invisible_drops",
+                                                "silver_card", "gold_card")]
+    for book in cfg.memory_books():
+        drop_ids += [book[f"award{k}"] for k in range(8)]
+    prizes = [t for d in drop_ids if int(d or 0) for t in triples(d)]
+    assert {c for c, _r, _a in prizes} == {1, 9, 20, 81}
+    assert len(item._checked(cfg, prizes)) == len(prizes)
+    assert sorted(triples(630010)) == [(9, 0, 120), (81, 0, 10)]
+    assert sorted(triples(640010)) == [(1, 0, 2000), (20, 2300, 18), (20, 2400, 4), (81, 0, 10)]

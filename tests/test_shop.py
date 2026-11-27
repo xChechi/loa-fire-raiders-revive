@@ -542,3 +542,40 @@ def test_store7_stone_without_a_diamond_value_refuses_the_buy_327681(
     monkeypatch.setattr(cfg, "item_diamond", lambda entry: None)
     assert _buy(reg, handlers, session, store=7, index=0).status == 327681
     assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 30}
+
+
+# --- stores 25 (魔王地宫商店) and 28 (神兽商店), plan B2 Wave 4 A8 ---------------
+# Store 25 sells six rows for category 81 (devil_money) and three for
+# diamonds; store 28 five for category 86 (pet_money) and one for diamonds.
+# The client checks the balance itself before 5_2135 (ShopBuyPanel.lua:478-497).
+def _coin_buy(reg, cfg, world, store, currency, column):
+    from server.modules import notify
+
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(store) if int(r["price_type"]) == currency)
+    price = int(merch["price"])
+    _query(reg, handlers, session, store=store)
+    _seed_slots(conn, pid, store, [int(merch["entry"])])
+    conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (price - 1, pid))
+    conn.commit()
+    assert _buy(reg, handlers, session, store=store, index=0).status == 327942
+    conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (price + 5, pid))
+    conn.commit()
+    before = _wallet(conn, pid)
+    session.outbox.clear()
+    assert _buy(reg, handlers, session, store=store, index=0).status == 0
+    assert int(conn.execute(f"SELECT {column} FROM players WHERE id = ?", (pid,)).fetchone()[0]) == 5
+    assert _wallet(conn, pid) == before
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        int(merch["item"]): int(merch["amount"])}
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for([column])]
+    assert [list(m.data) for m in pushed] == [[5.0]]
+
+
+def test_store25_sells_for_devil_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 25, 81, "devil_money")
+
+
+def test_store28_sells_for_pet_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 28, 86, "pet_money")

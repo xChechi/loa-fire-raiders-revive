@@ -48,6 +48,7 @@ CATEGORY_SIGNET_ESSENCE = 75   # COST_SIGNET_TYPE 印记精华
 CATEGORY_PET_MONEY = 86        # PRIZE_PET_MONEY 神兽之魂 (ClientPlayer.lua:149,165,177)
 CATEGORY_GVE_MONEY = 70        # COST_GVE_TYPE (ClientPlayer.lua:157,666-667), blessing decompose
 CATEGORY_ARTIFACT_SMELT = 61   # ARTIFACT_COM_TYPE 神器精华 (ClientPlayer.lua:156,188,664-665)
+CATEGORY_DEVIL_MONEY = 81      # COST_DEVIL_TRY 魔王地宫代币 (ClientPlayer.lua:170, 454)
 
 # The players column (and ClientPlayer / notify field) each coin lands on,
 # ClientPlayer.lua:150-151,652-655.
@@ -55,6 +56,7 @@ COIN_FIELDS = {
     CATEGORY_ARENA_COIN: "arena_point", CATEGORY_ANGEL_TRY_COIN: "angel_money",
     CATEGORY_SIGNET_ESSENCE: "signet_essence", CATEGORY_PET_MONEY: "pet_money",
     CATEGORY_GVE_MONEY: "gve_money", CATEGORY_ARTIFACT_SMELT: "artifact_smelt",
+    CATEGORY_DEVIL_MONEY: "devil_money",
 }
 
 STATUS_SIGNET_BAG_FULL = 338114  # language.db 印记数量达到上限，请先去清理
@@ -74,6 +76,7 @@ KNOWN_CATEGORIES = frozenset({
     CATEGORY_ITEM, CATEGORY_HERO, CATEGORY_ANGEL, CATEGORY_ARENA_COIN,
     CATEGORY_ANGEL_TRY_COIN, CATEGORY_SIGNET, CATEGORY_SIGNET_ESSENCE,
     CATEGORY_PET_MONEY, CATEGORY_GVE_MONEY, CATEGORY_ARTIFACT_SMELT,
+    CATEGORY_DEVIL_MONEY,
 })
 
 
