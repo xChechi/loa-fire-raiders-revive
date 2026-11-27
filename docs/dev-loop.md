@@ -1037,6 +1037,137 @@ Copies (all in `C:/tmp/loa-w3a1/`, never served from `data/`): `world.db` (the s
 `throwaway_server.py`, and `srv/` (the `717b87a` export). Frames:
 `docs/screens/en-2026-11-26-w3-a1/L<L>-NN-...` (80 frames, JPEG q85).
 
+### Run 13 (Plan B2 Wave 3 ACC-W3-2, 27-11-2026): the Wave 3 systems
+
+**Why `data/player.db.pre-w3-acc2` is a copy of a restored world.** On 26-11-2026 at 17:41 a
+`git worktree remove` followed the worktrees' junctions and emptied `.stock/` and `data/` in this
+repo. The coordinator restored them before this run: `.stock` was re-extracted from the APK
+(12,296 files); `data/en` was regenerated with `localise.write` and `localise.images`;
+`data/player.db` was copied back from `C:/tmp/loa-accw21/db-end.db` (run 10's end state) with SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049`, the value runs 11 and 12 record;
+`data/player.db.pre-w2-acc2` and `data/player.db.pre-boss-diag` came back from byte-identical
+copies. The other kept worlds (`plan-a-2026-10-21`, `b1-run*`, `pre-b2-acc*`, `pre-w2-acc1`) are
+lost. Separately, `~/.android/avd/LOA_API30.ini` and `LOA_API30.avd/config.ini` were missing
+when this run started (cause not established; the AVD lives outside the repo). The disk images
+were there but the app was not installed, so this run wrote a minimal `config.ini` by hand (`pixel_4`,
+1080x2280, 440 dpi, `hw.initialOrientation=landscape`, `disk.dataPartition.size=10G`, image
+`android-30/google_apis/x86_64`) plus the pointer `.ini`, then reinstalled
+`LOA-private-release.apk` (24-11-2026 18:24 build, versionName 1.0.0.5, SHA-1 `f73f917f…`). With
+`Portrait` the game drew in the left 1080 px only; `landscape` gives the full 2280x1080 frame of
+the earlier runs.
+
+Server: `master` HEAD **`aa575ee`** (Wave 3 A1-A5, B1-B10, C1 and its fixes; suite 1016 passed),
+served from the repo root by a copy of run 8's `throwaway_server.py` (no export, no junctions).
+`data/player.db` was **copied** to `data/player.db.pre-w3-acc2`. SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `26-11-2026 18:05` (before the AVD repair; the rows
+ran on 27-11-2026 from 11:27 to 13:21) and the same at the end (`27-11-2026 13:21`), because
+**every row ran on a copy** in `C:/tmp/loa-w3acc2/`. `world.db` is a plain copy,
+and `base.db` is `world.db` migrated by `db.connect`. Each row's `throwaway-rNN-*.db` was built
+from the previous row's end state by `mk.py` (raised values below). Items inserted are
+`QA-DELETE-ME` rows with ids ≥ 99900, listed in `QA-DELETE-ME-<copy>.txt`, and were deleted from
+every copy at the end (0 left). Protocol evidence comes from `probe.py`: a login burst like the
+client's, then chosen requests, with every answer and every push decoded and counted. It ran only
+while the app was force-stopped. First banner `27-11-2026 11:27:43 INFO loa.net listening on
+0.0.0.0:8112`.
+
+**Outcome: 9 of 13 rows pass, 2 are partial, 1 fails, 1 is mixed. Row 1 fails on the sale: the
+celestial merchant appears and leaves, but every price reads "inf" because `ClientStore.item` (the
+soul stone it takes in payment) is not sent, and its send-away button is hidden. Rows 5 and 10 won
+their fights only partly in the client. Demon Onslaught lost twice; in Divine Ruins a one-angel
+account cannot field a second team. The wins were completed at protocol level. Server
+`Traceback|ERROR` 0 on every served row, and no unanswered id. Logcat has 1 `LUA ERROR` in a
+served row and 21 in a discarded session.**
+
+| # | Assertion | Result | Evidence |
+|---|---|---|---|
+| 1 | Store 7 at level 19 (`legends_energy` 390): appears, sells, is sent away, the stall leaves | **FAIL (sale); appear and leave PASS; send-away protocol only** | `throwaway-r01-store7.db`. Two 6-energy sweeps of 10012: `11:41:08 loa.mystery merchant of store 7 appeared for player 1 after 402 energy (stay 3600)`. Her line (`r01-06-...`), the stall in the city (`r01-07-...`), and the Divine Shop with 6 slots and "Time Left 00:58:48" (`r01-08-...`). **Every price reads "inf"** and the coin counter "x0". A tap floats "Commander, you don't have enough Soul Stones!" and sends nothing (`r01-09-...`, no `5_2135`). The Refresh and "Send away" (h00015) buttons are not drawn. Protocol (`probe-r01-sendaway.txt`): `5_2129 {7, 1}` answers the store with `stay_time 3600` and **no `item`, no `currency_refresh`**; `5_2589` gets an empty Res (`11:44:39 celestial merchant sent away`); the next `5_2129` is refused 329986 with one `5_2022 {store 7}` push (`merchant of store 7 left player 1 ... stay 211`). Relaunch: the stall is gone (`r01-11-...`). |
+| 2 | Hero trial at 40: a win sets a 60 s cooldown (O-W3-1) | **PASS** (heroes preset) | `throwaway-r02-herotrial.db`, Friday, so mage stage 1110. Level-40 heroes at quality 53 lost (`11:49:45 ... lost ..., no run used`). With star 6 as well (`throwaway-r02b-herotrial.db`): `11:53:52 5_2335 trial 1110 won ... 3 star(s)`. The DB has `herotrials_fs_cd` = win + 60. A second win at `11:56:12` (2 stars): about 22 s later the panel reads **"Challenges 1/3 (Cooldown: 00:38)"** with the Challenge button greyed (`r02b-05-cd-panel`, `r02b-06-cd-tap`). |
+| 3 | Blessing at 45: guide 14210-14215, a slot, a unit, a crystal level | **PASS** | `throwaway-r03-bless.db` (44, xp 6 short); 10012 won and the panel says "Unlocks: Blessing System" (`r03-02-...`). `12:00:16 guide_id 14211 saved`, the Princess "You've unlocked Blessings!", hand on Growth → Blessing → Battle Spirit → Details → the talk, then `12:01:52 guide_id 14215 saved` (`r03-03-...` to `r03-08-...`). Units go in by **drag** from the hero strip: `12:03:17 loa.bless medal 30000 of player 1: 104000 at location 1`, Medal Rating 1200, P.ATK +48 (`r03-12-unit`). Slot: `12:03:51 slot 3 opened for 0 x item 1500 + 5000 diamonds` (`r03-15-slot`). Crystal on `throwaway-r03b-bless.db` (items 1600×20, 2000000/2000010/2000020 ×1 inserted): `12:06:35 crystal 0 -> 1`, Crystal Bonus 6%, P.ATK 50 (`r03b-03-medal`); the inserted rows were consumed. |
+| 4 | Hero develop at 46: one roll, preview, confirm, stats rise | **PASS** | `throwaway-r04-develop.db` (item 2000 ×20 inserted; the heroes were already quality 53 ≥ 41). Growth → **Stars**, Power of Aries (`r04-05-...`). `12:10:16 5_2703 hero 100000 constellation 0 ...: method 1 x1, [0.0, 0.0, 0.0, 0.0] -> preview [2.0, 2.0, 20.0, 1.0]`, Cancel/OK shown (`r04-06-preview`). `12:10:30 5_2705 ... confirmed` (`r04-07-...`). Attributes before/after: HP 10023 **+20**, P.DEF 895 **+2**, M.DEF 844 **+2**, Tenacity 196 **+1** (`r04-09-attrs-compare`). |
+| 5 | Demon Onslaught at 47: today's chapter, one win, the counter shows 1/2 | **PARTIAL** (win at protocol level) | `throwaway-r05-mojun.db`. Trial page 2 → Demon Onslaught → Pandora (Lv.1, "Female Immunity", Attempts Left 2/2, `r05-04-...`). The client lost twice: `12:15:17` and, after raising the skill levels and angel 47, `12:21:16 5_2731 stage 8050100 lost ..., no run used`. Protocol (`probe-r05b-mojun-win*.txt`): `12:22:07 ... won (first clear, no run used)`, which pays category 86 pet money 100 and answers `state 1, battle_times 0`; `12:22:19 ... won (one run used)`, `battle_times 1`. The client then shows **"Attempts Left: 1/2"** and difficulty Lv.2 (`r05b-02-attempts`). A first clear is free, as the panel's "First clear costs no a[ttempt]" says, so 1/2 needs two wins. |
+| 6 | Radiance at 49: one star lit | **PASS** | `throwaway-r06-radiance.db` (item 2800 ×50). Angels → Idol Angel → Holy Gleam: "Tier 0 Lv.0, Next Level ATK +5, Chance 100%, Cost 1 (50)" (`r06-03-...`). `12:26:19 loa.angelglory angel 500000 radiance lit to 0/1 for 1 stones`; the panel reads Tier 0 Lv.1, ATK +5, stones 49 (`r06-04-lit`). |
+| 7 | Master dungeon at 52: 9000000 won, a signet drops, equip, level up once | **PASS** | `throwaway-r07-signet.db` (`signet_essence` 500). Map tab 王者 → Eagle Watchpost (Master), signet fights 20/20 (`r07-12-stage`). `12:35:24 stage 9000000 finished ... 2 star(s), won=True`. Two signets 10103011 (visible and invisible drops) are stored with `main_attrs [{attr_type 1, 220.0}]`. Sigils → Blessing → Socket: DB `hero 100000`, part 1 "HP 220" (`r07-20-equipped`). Advance: `12:37:38 signet 1 1 level-up tries (0 diamonds), +0 -> +1`, HP 308, gold −150, essence 500 → 485 (`r07-23-levelled`). |
+| 8 | Breakthrough at 54: attempts until a level | **PASS** | `throwaway-r08-breakthrough.db` (item 2100 ×300). Hero → Breakthrough tab; the green button is "Break through all at once" (auto) and the middle one is a single try. 29 single tries `12:42:45`-`12:44:28`, `8x 2100` each, score 8 → 160, then `level 1 score 0 (success)`; "Breakthrough! Power 1000 → 1000" (`r08-04-...`). Breakthrough Lv. +1, Growth Bonus 10 % on HP/P.ATK/P.DEF/M.DEF/Agility (`r08-05-lv1`). DB `breakthrough_level 1, score 0`, 68 stones left. |
+| 9 | Rebirth at 55 | **PASS** | `throwaway-r09-rebirth.db`. Train → Rebirth on Mage: "Growth Bonus 0% → 10%, reset to Lv.1, cost 300000" (`r09-02-panel`). `12:47:06 loa.rebirth hero 104000 ... reborn to transmigrate level 1 for 300000 gold: level 7 xp 75`. The cell reads Lv7, 1 Rebirths, Rebirth Req 60 (`r09-03-after`). |
+| 10 | Divine ruins at 57: floor 1 won, cooldown shown, chest. Artifact: start kit, equip one (guide 14000-14031) | **PARTIAL** (artifact PASS; floor finished at protocol level; no chest on floor 1) | `throwaway-r10-ruins-artifact.db` (56, xp 6 short): "Unlocks: Divine Ruins / Artifact". **Artifact:** `12:50:34 guide_id 14010`, Growth → Artifact, `12:51:12 guide_id 14020`, `artifact start kit granted` (eight artifacts, 1500100, 2 × 1500001, 50 × 1400, all as items), "Tap here to equip" → `14030` → `12:51:57 equipped artifact 1 (1502000) at position 7`, artifact power 14 (`r10-08-equipped`). The guide goes on: upgrade (`12:52:49 artifact 1 +100 xp ... level 1 -> 2`, `14070`), advance (`14080`, needs Lv.5), smelt (`12:53:59 ... stocks {1500100: 1} for [(61, 0, 250)]`, `14120`) and the shop. **Ruins:** Chapter 1 Magma Inferno, Floor 1 Guard, two teams (Power 14,642 / 29,286), Resets 0/0. Team 0 won in the client (`12:56:41`), then the panel shows **"Cooldown: 04:06"** (`r10-25-floor`). Every unit that fought then rests, and the line-up needs an angel (`LineFrame.lua:670-673`, z00304), so a five-hero, one-angel account cannot field team 1 (`r10-26-team2`). On `throwaway-r10b-ruins.db` (the floor's fight state cleared, as a reset would): team 0 won with two heroes + angel (`13:02:48`); the client refuses to start during the cooldown (logcat `cooling`); team 1 at protocol level with the three free heroes: `13:12:07 ... team 1 won ...: floor cleared, next 5000100, chest 0`, `is_draw 7`. Relaunch: "恭喜您过关! Tap a card", Free / 400 / 1000; `13:13:49 5_2543 ... turned card 0 ... [(20, 1400, 3)]` (`r10b-14-card`), then floor 2 (`r10b-15-floor2`). `5_2547` → 336008 "no chest": floor 1 has none (x07044: chests on floors 3, 6, 10). |
+| 11 | Angel advance at 60 | **PASS** | `throwaway-r11-advance.db` (item 1900 ×500, gold 3,000,000). Angels → Advance → Advance All → OK: `13:16:58 loa.angeladvance angel 500000 ...: 76 advance tries, 760000 gold + 152x 1900, level 1 score 0 (success)`, "Advanced! Idol Angel+1, Power 0 → 0" (`r11-03-result`). Advance Lv.1, halos +35 %, next cost ×3 (`r11-04-panel`). |
+| 12 | Relaunch and server-restart persistence | **PASS** | Same copy. Relaunch `13:18:12 login ok`. Server killed and restarted (`13:18:39` banner), `13:19:26 login ok, player id 1`, `created character` 0 (`server-restart.err.log`). `dbdiff.py db-before-restart.db db-after-restart.db`: `players`, `angels`, `items`, `hero_develop`, `signets`, `bless`, `artifacts`, `stores`, `events` identical; only the passive train settlement moved (two heroes' xp +120, `trains.cal_time/addxp`). The UI keeps Idol Angel+1 / Advance Lv.1, the worn signet (bag 1/300) and essence 485 (`r12-03-sigils`, `r12-04-advance`). |
+| 13 | Both greps = 0; unanswered ids diffed against run 11 (expected: empty) | **server PASS (0); logcat FAIL (1 served + 21 discarded); ids PASS (empty)** | `grep -cE "Traceback\|ERROR"` = **0** in all 40 logs of served rows. The two `server-r05b-badpreset*.err.log` (2 each) are this run's own preset error: skill levels 40 and 25 overran `spell_info` chains (1001000 ends at 1001029, 1002000 at 1002019), so those copies were discarded and rebuilt with `maxspells.py`. Logcat `FATAL` 0 everywhere. `LUA ERROR`: **1** in `logcat-r02b.txt` (`11:56:04 battleSce...:61: attempt to index field 'role'`, mid-fight, `BattleRoleDieAction`/`BattleRoleAngelLoseAction` line 61); **21** in `logcat-r07-polluted.txt`, a session discarded because queued taps drove it (20 × `newtask/TaskB...:211 ... field 'btn'` via `MMTaskListView.lua:29` on a quest claim; 1 × `train/TrainCe...:557 ... local 'qualityVO'`). "no handler" 0 and "zero stub" 0 across all logs. Against run 11 (`5_2039`, `5_2623`): **both gone, nothing new**. |
+
+The four watch points:
+
+1. **The five double-reward switches arrive closed.** `probe-login.txt`: `god_switch`,
+   `angel_double_switch`, `hero_double_switch`, `gold_trails_switch` and `memory_double_switch`
+   all `s_time 0 e_time 0 times 1.0`; `common/elite/signet_double_switch` absent. Every login of
+   the run, and the Divine Ruins screen (`NpcTowerUI.lua:682` reads `god_switch.times`), opened
+   with no `LUA ERROR`.
+2. **`ClientHero.signets` carries the worn ids by part.** After the equip, hero 100000 logs in
+   with `signets [1, 0, 0, 0]` and the others with `[0, 0, 0, 0]`. `QueryMyselfRes.signets`
+   = `[(1, 10103011, +1, equip True), (2, 10103011, +0, equip False)]` (`probe-r07-signets.txt`).
+3. **`max_level` survives a rebirth.** Hero 104000 after the rebirth: `lv 7 max_level 55
+   transmigrate 1` on the wire (`probe-r09-maxlevel.txt`) and `max_level 55` in the DB.
+4. **The artifact notify burst.** Each `5_2541` equip sends **7 pushes at once**: 6 ×
+   `5_2008` (one item change and the full stats of all five heroes) plus 1 × `5_2558`
+   (`probe-r10b-artifact-burst.txt`, two equips, 7 each). The guided equip, upgrade and smelt
+   in the client produced the same bursts with **0 `LUA ERROR`** and no visible stall
+   (`logcat-r10-part1.txt`, 44,352 lines). The client copes at five heroes. The burst grows
+   by one push per hero.
+
+Findings (no server code was changed in this run):
+
+1. **Store 7 cannot sell.** The client prices a store-7 slot as
+   `ceil(price / item_diamond_info[store.item].diamond)` soul stones of `store.item`
+   (`MysteryItemData.lua:48-54`, `LegendsUI.lua:200-206`). The server's `ClientStore` has no
+   `item`, so the divisor is 0 and every price is `inf`. Diagnosis: `shop.client_store` must send
+   the soul-stone entry for store 7.
+2. **Store 7 has no send-away or refresh button.** `LegendsUI.lua:303-311` shows both only when
+   `store.currency_refresh == true`, and the server does not set it. `5_2589` itself works.
+3. **A sent-away merchant leaves at every login.** Each later login logs `merchant of store 7
+   left player 1 (appeared 1795772468, stay 211)` and queues `5_2022` again, because the stay
+   stays expired. Harmless in the client, but the push repeats.
+4. **Signet essence is not pushed.** After the level-up the DB holds 485 but the Sigils header
+   stays at 500 until the next login.
+5. **Demon Onslaught's first clear is free.** `battle_times` stays 0 after the first win, matching
+   the panel's "First clear costs no attempt". The plan's "1/2 after one win" needs a second win.
+   The client lost both real fights against Pandora (Lv.1, "Female Immunity") with this line-up.
+6. **Divine Ruins needs more units than this account has.** The units that beat a team rest
+   (server 336009, client "Resting"), every line-up needs an angel, and resets are 0/0, so one
+   angel means one team per floor. Not a server bug; this account is too small for the row.
+7. **The rebirth panel says "reset to Lv.1", the hero lands at 7.** The server mirrors
+   `RoleData:getHeroInfoAfterRebirth` (module docstring), so 7 with 75 xp is intended; the text is
+   the panel's own.
+8. **Power is constant.** Every hero shows Power 1000 and a line-up 1000 × heroes; the angel
+   shows 0 (breakthrough and advance popups "1000 → 1000", "0 → 0"). Same as run 9 (`ability`
+   is cosmetic).
+9. **Method: a backgrounded tap loop leaves input queued.** After the first master fight the
+   queued taps entered 11001, 11002 and elite 110000, claimed two dailies, fed a rune, used a
+   train slot and bought 6 × ticket 99 for 12,000 diamonds. That copy became
+   `throwaway-r07-polluted.db` and was discarded; row 7 was redone on a fresh copy. Wait for the
+   `adb` processes to drain before the next tap.
+10. **Untranslated / layout (client):** 法师战力加成 and 护佑突破 (blessing), 魔军难度/技能/情报/首次
+    通关奖励 (demon onslaught; "Monster leaves in 16 Hours48 Pts" overlaps), 王者 (map tab),
+    神器总战力 and 商店/熔炼/神器/闯关 (artifact), 恭喜您过关! and 已击败 (ruins), 加速训练/购买 (train),
+    佣兵, 扫荡完成!, and the overlaps "Breakthrough S300e" and "Break Break ThrouBreakthrough Guid".
+
+Copies and their raised values (all in `C:/tmp/loa-w3acc2/`, never served from `data/`):
+`world.db` (level 8); `base.db` (migrated); `probe-login.db` (8); `throwaway-r01-store7.db` (19,
+`legends_energy` 390); `throwaway-r02-herotrial.db` (40, heroes 40 at quality 53) and
+`-r02b-` (stars 6); `throwaway-r03-bless.db` (44, xp 6 short; heroes 44) and `-r03b-` (crystal
+items); `throwaway-r04-develop.db` (46, item 2000 ×20); `throwaway-r05-mojun.db` (47) and `-r05b-`
+(angel 47, skill levels at each chain's end via `maxspells.py`); `throwaway-r06-radiance.db` (49,
+item 2800 ×50); `throwaway-r07-signet.db` (52, essence 500) and the discarded
+`throwaway-r07-polluted.db`; `throwaway-r08-breakthrough.db` (54, item 2100 ×300);
+`throwaway-r09-rebirth.db` (55); `throwaway-r10-ruins-artifact.db` (56, xp 6 short) and `-r10b-`
+(the floor's fight state cleared); `throwaway-r11-advance.db` (60, item 1900 ×500, gold 3,000,000).
+
+Logs and DB copies (not in the repo): `C:/tmp/loa-w3acc2/server-*.{err,out}.log`, `logcat-*.txt`,
+`probe-*.txt`, `db-after-*.db`, `db-before-relaunch.db`, `db-before-restart.db`,
+`db-after-restart.db`, the `QA-DELETE-ME-*.txt` markers, and the helpers `h.sh`, `start.sh`,
+`stop.sh`, `switch.sh`, `save.sh`, `snap.py`, `tapper.sh`, `throwaway_server.py`, `mk.py`,
+`maxspells.py`, `probe.py`, `cfgq.py`, `dbdiff.py`. Frames:
+`docs/screens/en-2026-11-27-acc-w3-2/r<NN>-...` (121 frames, JPEG q85; not committed with this
+write-up).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** The worlds kept beside it are

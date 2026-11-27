@@ -1,6 +1,6 @@
 # LOA private server — status and roadmap
 
-Updated 25-11-2026.
+Updated 27-11-2026.
 
 ## Done — Plan B1 "tutorial + hero summon + campaign chapter 1" (master, 32 commits `673e300..HEAD`, 257 tests)
 
@@ -147,6 +147,27 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       every login and mask the city until Arena or Guild is tapped once (O-W3-2: no hard wedge;
       A1b is your call). Server greps 0, logcat `LUA ERROR` 0; new unanswered ids `7_3001`,
       `7_3009` (15) and `5_2403` (30, 40).
+      **Status 27-11-2026 (Wave 3 ACC-W3-2 = run 13 in `docs/dev-loop.md` section 7, server
+      `aa575ee`, every row on a copy, `data/player.db` SHA-1 unchanged; the world is the one
+      restored after the 26-11 junction wipe, see the run's first paragraph):** 9 of 13 rows pass:
+      the hero-trial 60 s cooldown, blessing with guide 14211-14215 (unit, slot, crystal), hero
+      develop, radiance, the master dungeon with a signet drop, equip and level-up, breakthrough,
+      rebirth, angel advance, and relaunch plus server restart. The five double-reward switches
+      arrive closed, `ClientHero.signets` carries the worn ids by part, `max_level` survives the
+      rebirth, and the artifact equip burst (7 pushes) is handled by the client. Server greps 0
+      and no unanswered id (`5_2039`/`5_2623` are gone). **Open from that run:**
+      - [ ] **Store 7 cannot sell:** `ClientStore.item` (the soul stone it takes) is not sent, so
+            every price is `inf`. `currency_refresh` is not sent either, so the send-away and
+            refresh buttons are hidden (`5_2589` itself works).
+      - [ ] A sent-away celestial merchant is announced as leaving (`5_2022`) at every later login.
+      - [ ] Signet essence is not pushed after a level-up; the header updates only at the next login.
+      - [ ] Demon Onslaught and the Divine Ruins second team were won only at protocol level (the
+            client lost to Pandora twice; a one-angel account cannot field team 2, a game rule).
+            Floor 1 has no chest, by the rules; its reward is the card draw, which works.
+      - [ ] Logcat: `battleSce...:61` 'role' nil once mid-fight; `newtask/TaskB...:211` 'btn' nil
+            (×20 via `MMTaskListView.lua:29`) and `TrainCe...:557` 'qualityVO' nil, both in a
+            session driven by stray input.
+      Ready for your emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
