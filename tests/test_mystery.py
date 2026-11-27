@@ -289,3 +289,40 @@ def test_store7_with_no_soul_stone_table_does_not_appear(reg, cfg, world, monkey
     row = _row(conn, pid)
     assert (int(row["legends_appear"]), int(row["legends_shown"])) == (0, 0)
     assert int(row["legends_energy"]) == 400
+
+
+def test_store7_second_appearance_picks_its_stone_again(reg, cfg, world) -> None:
+    """legends_item belongs to one stay: the next appearance picks again from
+    what the player owns then."""
+    from server.db import grant_item, take_item
+
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    grant_item(conn, pid, 104000, 5)
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99)) is True
+    assert [m.store.item for m in _pushed(session, 7)] == [104000]
+    assert int(_row(conn, pid)["legends_item"]) == 104000
+    session.outbox.clear()
+    take_item(conn, pid, 104000, 5)
+    grant_item(conn, pid, 105000, 5)
+    next_day = T0 + 86400
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99), now=next_day) is True
+    assert [m.store.item for m in _pushed(session, 7)] == [105000]
+    assert int(_row(conn, pid)["legends_item"]) == 105000
+
+
+def test_store7_appears_again_after_expire_cleared_the_stay(reg, cfg, world) -> None:
+    conn, pid, session = world
+    _level(conn, pid, 19)
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99)) is True
+    session.outbox.clear()
+    assert mystery.expire(conn, cfg, reg, session, _row(conn, pid), now=T0 + 3600) is True
+    assert (int(_row(conn, pid)["legends_appear"]), int(_row(conn, pid)["legends_stay"])) == (0, 0)
+    session.outbox.clear()
+    next_day = T0 + 86400
+    assert _spend(conn, cfg, reg, session, pid, 400, FixedRng(0.99), now=next_day) is True
+    (pushed,) = _pushed(session, 7)
+    assert (pushed.store.lastappear, pushed.store.stay_time) == (int(next_day), 3600)
+    row = _row(conn, pid)
+    assert mystery.present(row, next_day + 3599, mystery.LEGENDS_STORE)
+    assert mystery.expire(conn, cfg, reg, session, row, now=next_day + 3599) is False
