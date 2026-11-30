@@ -45,8 +45,8 @@ What the client reads (Lua under .stock/assets/scripts/app/game/):
   119-146). TopRightRow reads rank, old_rank (:236-250), avatar,
   avatar_type, level, nickname and guild_name (:109, compared with "", so it
   is always sent). A tap on a row returns early when objId is the player's
-  id (top/TopRight.lua:209-212); bots carry objId 0 (LadderInfo.objId is a
-  uint32 and a bot's id is -rank).
+  id (top/TopRight.lua:209-212); bots carry objId BOT_OBJ_BASE + rank
+  (LadderInfo.objId is a uint32 and a bot's id is -rank; see BOT_OBJ_BASE).
 - The fight (7_3011 {player_id, rank, heroes (6 slots), angel, player_type}):
   ArenaFightRes fight_result 2 = "the opponent's rank changed, no fight"
   (ArenaBattleLine.lua:67-70; ArenaCtr.lua:221-227 floats d00090 and takes
@@ -141,6 +141,24 @@ DEFENCE_HEROES = 5
 PLAYER_TYPE_PLAYER = 1
 AVATAR_TYPE_PLAYER = 0               # team.py:257, the player's own avatar
 LADDER_TYPE_ARENA = 3                # TopView.TOP_TYPE_4 (TopView.lua:17)
+
+# A bot's LadderInfo.objId on the city leaderboard (run 17 row 9). The row's
+# Details opens ChallengeRoleDetailInfo with player_id = objId and player_type
+# 1 (top/TopRight.lua:215-216, via AddFriendPanel.lua:134-135), which sends
+# 5_2033 {playerId} (ChallengeRoleDetailInfo.lua:57-61) and 7_3007
+# {player_id} (:64-65). objId and playerId are uint32, 7_3007's player_id is
+# int32, so the id must be positive and below 2**31 to mean the same in all
+# three. The ancient arena's 2**32 - r (toparena.py 7_3047) would have to pass
+# the client's native pbc writer as an int32 from a Lua number >= 2**31, a
+# conversion this repo cannot inspect; this range needs no conversion. Real
+# player ids are sqlite rowids, far below it.
+BOT_OBJ_BASE = 2_000_000_000
+
+
+def bot_rank_of(obj_id: int) -> int | None:
+    """The ladder rank a BOT_OBJ_BASE id names, or None."""
+    rank = int(obj_id) - BOT_OBJ_BASE
+    return rank if 1 <= rank <= bots.LADDER else None
 
 STATUS_OK = 0
 STATUS_LOCKED = 327957               # 未满足此玩法的等级
@@ -511,10 +529,13 @@ def handlers(
             return row
         pid, who = int(row["id"]), int(req.player_id)
         res = M(name)(status=STATUS_OK)
+        # -rank from the arena panel (ClientArenaPlayer.player_id), BOT_OBJ_BASE
+        # + rank from the city leaderboard (LadderInfo.objId)
+        rank = -who if 1 <= -who <= bots.LADDER else bot_rank_of(who)
         if who == pid:
             heroes, angel = _own_arena_heroes(pid, _defence(arena_row))
-        elif -who in range(1, bots.LADDER + 1) and -who != int(arena_row["rank"]):
-            b = _bot(pid, -who)
+        elif rank is not None and rank != int(arena_row["rank"]):
+            b = _bot(pid, rank)
             heroes, angel = _six_slots(list(b.heroes)), b.angel
         else:
             return _refuse(name, "7_3007", pid, STATUS_NO_ENEMY,
@@ -577,7 +598,8 @@ def handlers(
                 )
             else:
                 info = res.ladder_info.add(
-                    rank=r, old_rank=r, objId=0, type=LADDER_TYPE_ARENA, avatar=b.avatar,
+                    rank=r, old_rank=r, objId=BOT_OBJ_BASE + r, type=LADDER_TYPE_ARENA,
+                    avatar=b.avatar,
                     avatar_type=b.avatar_type, nickname=b.nickname, guild_name="",
                     score=b.power, level=b.level,
                 )

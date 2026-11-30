@@ -6,8 +6,10 @@ What the client sends and reads (Lua under .stock/assets/scripts/app/game/,
 protos .stock/assets/res/utils/net/allProtos.proto):
 
 - 5_2033 QuerySimplePlayerReq {playerId} (proto 4826-4830) is sent by
-  ChallengeRoleDetailInfo.lua:57-61 only when player_type == 1; bots are
-  player_type 2 (bots.PLAYER_TYPE_BOT) and never reach it. QuerySimplePlayerRes
+  ChallengeRoleDetailInfo.lua:57-61 only when player_type == 1; the arena's
+  bots are player_type 2 (bots.PLAYER_TYPE_BOT) and never reach it, but the
+  city leaderboard sends player_type 1 for every row (top/TopRight.lua:215),
+  so a bot's arena.BOT_OBJ_BASE + rank id is answered with the bot. QuerySimplePlayerRes
   {status, player ClientSimplePlayer} (4832-4838; ClientSimplePlayer
   2476-2516). The 5_2034 listener (:557-568) closes the panel on a non-zero
   status; on 0 updateSimplePlayerData (:596-607) reads guild, guild_name
@@ -61,7 +63,7 @@ import sqlite3
 
 from server import db
 from server.config import Config
-from server.modules import bots, team
+from server.modules import arena, bots, team
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -107,10 +109,33 @@ def handlers(
         ]
         return bots.power(units)
 
+    def _bot_at(pid: int, obj_id: int):
+        """The bot a city-leaderboard objId (arena.BOT_OBJ_BASE + rank) names,
+        or None when the player has no arena row or holds that rank."""
+        rank = arena.bot_rank_of(obj_id)
+        held = conn.execute("SELECT rank FROM arena WHERE player_id = ?", (pid,)).fetchone()
+        if rank is None or held is None or int(held["rank"]) == rank:
+            return None
+        return bots.bot(registry, cfg, conn, pid, rank)
+
     def simple_player(session: Session, req):
         row = _player(session)
         pid = int(row["id"])
         res = M("QuerySimplePlayerRes")()
+        # The city leaderboard's Details sends player_type 1 for every row
+        # (top/TopRight.lua:215-216), so ChallengeRoleDetailInfo.lua:57-61 asks
+        # for a bot's profile too: answer it, guildless and nobility 0.
+        b = _bot_at(pid, int(req.playerId)) if int(req.playerId) != pid else None
+        if b is not None:
+            res.status = STATUS_OK
+            res.player.CopyFrom(M("ClientSimplePlayer")(
+                id=int(req.playerId), nickname=b.nickname, level=b.level,
+                ability=b.power, total_ability=b.power, vip=0, guild=0, guild_name="",
+                guild_position=0, nobility_level=0, avatar=b.avatar,
+                avatar_type=b.avatar_type,
+            ))
+            fill_required(res)
+            return res
         if int(req.playerId) != pid:
             log.info("5_2033 for player %d refused %d: no player %d",
                      pid, STATUS_NO_TARGET, req.playerId)

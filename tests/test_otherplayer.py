@@ -94,6 +94,34 @@ def test_simple_player_unknown_refused_335093(reg, world) -> None:
     res.SerializeToString()
 
 
+def test_simple_player_for_a_leaderboard_bot(reg, cfg, world) -> None:
+    """Run 17 row 9: the city leaderboard's Details sends 5_2033 with the
+    row's objId (TopRight.lua:215 sets player_type 1, so
+    ChallengeRoleDetailInfo.lua:57-61 always asks)."""
+    from server.modules import arena, bots
+    conn, pid, handlers, session = world
+    obj = arena.BOT_OBJ_BASE + 7
+    # no arena row yet: no ladder, no bot
+    assert handlers[(5, 2033)](session, _req(reg, "QuerySimplePlayerReq", playerId=obj)).status == 335093
+    conn.execute("UPDATE players SET arena_seed = 11 WHERE id = ?", (pid,))
+    conn.execute("INSERT INTO arena (player_id, rank, best_rank, defence, day, rank_mail_day)"
+                 " VALUES (?, 2001, 2001, '{\"heroes\": [100000, 0, 0, 0, 0, 0], \"angel\": 0}', '', '')",
+                 (pid,))
+    conn.commit()
+    res = handlers[(5, 2033)](session, _req(reg, "QuerySimplePlayerReq", playerId=obj))
+    b = bots.bot(reg, cfg, conn, pid, 7)
+    assert res.status == 0
+    p = res.player
+    assert (p.id, p.nickname, p.level, p.ability) == (obj, b.nickname, b.level, b.power)
+    assert (p.guild, p.guild_name, p.nobility_level) == (0, "", 0)
+    assert (p.avatar, p.avatar_type) == (b.avatar, b.avatar_type)
+    res.SerializeToString()
+    # the rank the player holds is no bot
+    conn.execute("UPDATE arena SET rank = 7 WHERE player_id = ?", (pid,))
+    conn.commit()
+    assert handlers[(5, 2033)](session, _req(reg, "QuerySimplePlayerReq", playerId=obj)).status == 335093
+
+
 def test_ladder_board_lists_the_player_alone(reg, world) -> None:
     conn, pid, handlers, session = world
 

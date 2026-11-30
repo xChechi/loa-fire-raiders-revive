@@ -192,6 +192,32 @@ def test_query_player_sends_six_slots_and_the_power(reg, cfg, world) -> None:
     own.SerializeToString()
 
 
+def test_leaderboard_bot_rows_carry_an_id_the_detail_can_ask_for(reg, cfg, world) -> None:
+    """Run 17 row 9: bot rows went out with objId 0 and the city
+    leaderboard's Details asked 7_3007 for id 0 (TopRight.lua:215, player_type
+    1). The id is BOT_OBJ_BASE + rank: positive in both the uint32 objId and
+    the int32 player_id."""
+    conn, pid, handlers, session, _ = world
+    _join(reg, world)
+    conn.execute("UPDATE arena SET rank = 3 WHERE player_id = ?", (pid,))
+    conn.commit()
+    lad = handlers[(7, 3025)](session, _req(reg, "ArenaLadderReq"))
+    for r in lad.ladder_info:
+        assert r.objId == (pid if r.rank == 3 else arena.BOT_OBJ_BASE + r.rank)
+    assert max(r.objId for r in lad.ladder_info) < 2**31
+    row = lad.ladder_info[6]
+    res = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=row.objId, player_type=1))
+    assert res.status == 0
+    b = bots.bot(reg, cfg, conn, pid, 7)
+    assert [h.entry for h in res.heroes] == [h.entry for h in b.heroes] + [0]
+    # the player's own rank, as a bot id, and ids past the ladder are no one
+    for who in (arena.BOT_OBJ_BASE + 3, arena.BOT_OBJ_BASE, arena.BOT_OBJ_BASE + bots.LADDER + 1):
+        bad = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=who, player_type=1))
+        assert bad.status == 331011
+    assert arena.bot_rank_of(arena.BOT_OBJ_BASE + 7) == 7 and arena.bot_rank_of(pid) is None
+    lad.SerializeToString()
+
+
 def test_defence_with_unowned_hero_refused(reg, world) -> None:
     conn, pid, handlers, session, _ = world
     _join(reg, world)
