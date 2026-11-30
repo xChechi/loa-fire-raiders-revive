@@ -595,6 +595,13 @@ PATCHES: tuple[Patch, ...] = (
           'self.itemInfo=g_cocoGUI_creator:createMMLabel("",24)',
           'self.itemInfo=g_cocoGUI_creator:createMMLabel("",24,nil,'
           "CCSize(196, 62),ui.TEXT_ALIGN_CENTER)"),
+    # 29. Guild creation: SociatyList's create button refuses below
+    #     MAX_CREATE_GUILD_VIP_LEVEL (13) and never sends 5_2401; the owner
+    #     decided on 30-11-2026 that everyone can create a guild. The server's
+    #     5_2401 handler has no VIP check. The constant is read nowhere else.
+    Patch("scripts/app/MyApp.lua",
+          "MAX_CREATE_GUILD_VIP_LEVEL = 13\n",
+          "MAX_CREATE_GUILD_VIP_LEVEL = 0\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

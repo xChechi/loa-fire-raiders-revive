@@ -563,3 +563,12 @@ def test_patch_28_wraps_reward_names_to_the_reward_spacing(assets: Path) -> None
     )
     assert ('self.itemInfo=g_cocoGUI_creator:createMMLabel("",24,nil,'
             "CCSize(196, 62),ui.TEXT_ALIGN_CENTER)") in item
+
+
+def test_patch_29_lets_every_vip_level_create_a_guild(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    app = (assets / "scripts/app/MyApp.lua").read_text(encoding="utf-8")
+    assert "MAX_CREATE_GUILD_VIP_LEVEL = 0\n" in app
+    assert "MAX_CREATE_GUILD_VIP_LEVEL = 13" not in app
+    # the chat gate on the line above stays stock
+    assert "MAX_CHAT_VIP_LEVEL  = 13\n" in app
