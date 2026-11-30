@@ -155,14 +155,41 @@ def test_bot_lineup_answer(reg, cfg, world) -> None:
     res = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=-1900, player_type=2))
     assert res.status == 0
     b = bots.bot(reg, cfg, conn, pid, 1900)
-    assert [h.SerializeToString() for h in res.heroes] == [h.SerializeToString() for h in b.heroes]
+    assert [h.SerializeToString() for h in res.heroes[:5]] == [h.SerializeToString() for h in b.heroes]
     assert res.angel.entry == b.angel.entry
     own = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=pid, player_type=1))
-    assert own.status == 0 and sorted(h.entry for h in own.heroes) == sorted(STRONG)
+    assert own.status == 0 and sorted(h.entry for h in own.heroes if h.entry) == sorted(STRONG)
     assert own.angel.entry == ANGEL
     bad = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=-2001, player_type=2))
     assert bad.status == 331011
     res.SerializeToString()
+
+
+def _panel_power(res) -> int:
+    """ChallengeCommonLayout:updatePanelData (ChallengeCommonLayout.lua:38-
+    64): heros[1..6] indexed with no nil check, entry > 0 adds ability, then
+    the angel's ability."""
+    assert len(res.heroes) == 6
+    return sum(h.ability for h in res.heroes if h.entry > 0) + res.angel.ability
+
+
+def test_query_player_sends_six_slots_and_the_power(reg, cfg, world) -> None:
+    """Run 17 row 9: five slots raised at ChallengeCommonLayout.lua:42 and the
+    panel read "Power: 0"."""
+    conn, pid, handlers, session, _ = world
+    _join(reg, world)
+    res = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=-1900, player_type=2))
+    b = bots.bot(reg, cfg, conn, pid, 1900)
+    assert [h.entry for h in res.heroes] == [h.entry for h in b.heroes] + [0]
+    assert (res.heroes[5].quality, res.heroes[5].ability) == (0, 0)
+    assert 0 < _panel_power(res) <= b.power
+    # the player's own defence keeps its slots: [0, WEAK, 0, 0, 0, 0]
+    handlers[(7, 3009)](session, _req(reg, "ArenaAdjustRoleReq", heroes=[0, WEAK, 0, 0, 0, 0], angel=ANGEL))
+    own = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=pid, player_type=1))
+    assert [h.entry for h in own.heroes] == [0, WEAK, 0, 0, 0, 0]
+    assert _panel_power(own) == own.heroes[1].ability > 0
+    res.SerializeToString()
+    own.SerializeToString()
 
 
 def test_defence_with_unowned_hero_refused(reg, world) -> None:

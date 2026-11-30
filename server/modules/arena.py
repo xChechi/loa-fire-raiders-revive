@@ -331,15 +331,37 @@ def handlers(
     def _defence_power(pid: int, arena_row) -> int:
         return bots.power(_hero_units(pid, _defence(arena_row)["heroes"]))
 
+    def _empty_slot():
+        # MMHeroItem2:init draws an empty frame for entry 0 / quality 0
+        # (framework/MMHeroItem2.lua:39-56); ChallengeCommonLayout skips its
+        # ability (entry > 0, ChallengeCommonLayout.lua:42-45).
+        h = M("ClientArenaHero")(entry=0, level=0, star=0, quality=0, ability=0, model=0)
+        fill_required(h)
+        return h
+
+    def _six_slots(heroes: list) -> list:
+        # ChallengeCommonLayout:updatePanelData indexes heros[1..6].entry with
+        # no nil check (ChallengeCommonLayout.lua:38-44), and its return, the
+        # sum of the abilities, is the panel's power (ChallengeRoleDetailInfo.
+        # lua:347-353). A bot's heroes sit at positions 1-5 (bots.py).
+        return heroes + [_empty_slot() for _ in range(DEFENCE_SLOTS - len(heroes))]
+
     def _own_arena_heroes(pid: int, defence: dict):
+        """Six ClientArenaHero in the defence's slot order, entry 0 = empty."""
+        owned = _owned_heroes(pid)
         heroes = []
-        for u in _hero_units(pid, defence["heroes"]):
+        for i, e in enumerate(defence["heroes"]):
+            if not int(e) or int(e) not in owned:
+                heroes.append(_empty_slot())
+                continue
+            u = _fight_unit(owned[int(e)], i + 1)
             h = M("ClientArenaHero")(
                 entry=u.refer, level=u.level, star=u.star, quality=u.quality,
                 ability=bots.power([u]), model=u.model,
             )
             fill_required(h)
             heroes.append(h)
+        heroes = _six_slots(heroes)
         angel = M("ClientArenaAngel")()
         row = _owned_angel(pid, defence["angel"]) if defence["angel"] else None
         if row is not None:
@@ -493,7 +515,7 @@ def handlers(
             heroes, angel = _own_arena_heroes(pid, _defence(arena_row))
         elif -who in range(1, bots.LADDER + 1) and -who != int(arena_row["rank"]):
             b = _bot(pid, -who)
-            heroes, angel = list(b.heroes), b.angel
+            heroes, angel = _six_slots(list(b.heroes)), b.angel
         else:
             return _refuse(name, "7_3007", pid, STATUS_NO_ENEMY,
                            f"no one on the ladder has id {who} (type {int(req.player_type)})")
