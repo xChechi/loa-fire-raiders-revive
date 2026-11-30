@@ -69,8 +69,10 @@ Step 1 (read-only; Lua under .stock/assets/scripts/app/game/, strings in
 - 5_2657 {level, units = [angel, hero slot 1..6]} (GVELevelLine.lua:120-135,
   186-202). The 5_2658 listener takes one fight and fetches
   msg.fights[1].reporter_id with 211_2251 (:107-113), with no status test
-  that matters: a refusal (no fights) breaks that line, and the client
-  pre-checks the count and a dead level (GVELevelDetailUI.lua:320-332).
+  that matters: a refusal with no fights would raise there, so every
+  refusal answers one inert report (result 0, score 0, no prize, no
+  progress). The client pre-checks the count and a dead level
+  (GVELevelDetailUI.lua:320-332), not the line-up, guild or unlock.
   The end screen reads damage, score, prizes (GVELevelResult.lua:67-147);
   the replay is FightType.NPC_GVE_AUTO 20 (type/FightType.lua:35), always a
   win on the client (BattleFactoryGVEAuto.lua:81-84) and never reported
@@ -584,27 +586,65 @@ def handlers(
             base.units.add().CopyFrom(u)
         return base
 
+    def _inert(session: Session, req, status: int | None = None, why: str = ""):
+        """A refused 5_2657 still answers one fight: GVELevelLine.lua:112
+        fetches msg.fights[1].reporter_id on every answer. The report is the
+        fielded team (owned units only) against the level's npcs at full HP,
+        result 0, score 0; no damage, prize or progress. status None: _enter
+        has logged the refusal already."""
+        name = "GuildlevelFightRes"
+        row = _player(session)
+        pid, level = int(row["id"]), int(req.level)
+        if status is not None:
+            log.warning("5_2657 for player %d refused %d: %s", pid, status, why)
+        units = [int(e) for e in req.units][:1 + HERO_SLOTS]
+        owned = {int(r["entry"]) for r in db.heroes_of(conn, pid)}
+        safe = [units[0] if units and units[0] and _angel_row(pid, units[0]) else 0]
+        for e in units[1:]:
+            safe.append(e if e in owned and e not in safe[1:] else 0)
+        attacker, _power = _attacker(row, safe)
+        stage = cfg.stage(level)
+        try:
+            npcs = stage_npcs(cfg, stage) if stage is not None else []
+        except KeyError:
+            npcs = []
+        if npcs:
+            stage_power = bots.power([
+                hero.build_npc_fight_unit(registry, cfg, int(r["entry"]), p) for p, r in npcs])
+            defender = _defender(stage, hp_left(cfg, stage, 0.0), stage_power)
+        else:
+            defender = M("ClientFightTeamBase")(
+                id=level, source=0, level=1, fightAbility=0, name="", avatar=0, origin="",
+                district=0, avatar_type=AVATAR_TYPE_HERO)
+        rid = fightreport.save(registry, conn, pid, FIGHT_TYPE_GVE, attacker, [defender],
+                               0, 0, rng, int(now_of()))
+        conn.commit()
+        res = M(name)(damage=0, rate=0, score=0, prize_status=0, chapter_prize_status=0)
+        res.fights.add(reporter_id=rid, fight_result=0, score=0)
+        fill_required(res)
+        return res
+
     def fight(session: Session, req):
         name = "GuildlevelFightRes"
         row, gve_row, _guild_row, now = _enter(session, name, "5_2657")
         if gve_row is None:
-            return row
+            return _inert(session, req)               # _enter logged the refusal
         pid, level = int(row["id"]), int(req.level)
         units = [int(e) for e in req.units]
         if _counts(row, gve_row)["remain_fight_cnt"] <= 0:
-            return _refuse(name, "5_2657", pid, STATUS_NO_FIGHTS,
-                           f"{gve_row['used']} fights used, {gve_row['bought']} bought")
+            return _inert(session, req, STATUS_NO_FIGHTS,
+                          f"{gve_row['used']} fights used, {gve_row['bought']} bought")
         stage = _levels(gve_row).get(level)
         if stage is None:
-            return _refuse(name, "5_2657", pid, STATUS_INTERNAL,
-                           f"level {level} is not in chapter {gve_row['chapter']}")
+            return _inert(session, req, STATUS_INTERNAL,
+                          f"level {level} is not in chapter {gve_row['chapter']}")
         got = _progress(conn, pid).get(level)
         progress = float(got["progress"]) if got else 0.0
         if progress >= 1.0:
-            return _refuse(name, "5_2657", pid, STATUS_INTERNAL, f"level {level} already cleared")
+            return _inert(session, req, STATUS_INTERNAL, f"level {level} already cleared")
         bad = _check_units(pid, units)
         if bad is not None:
-            return _refuse(name, "5_2657", pid, *bad)
+            return _inert(session, req, *bad)
 
         total = stage_hp(cfg, stage)
         left = hp_left(cfg, stage, progress)

@@ -227,7 +227,7 @@ def h_report(reg, cfg, world, rid):
     return h[(211, 2251)](session, _req(reg, "FightReporterReq", reporter_id=rid))
 
 
-def test_sixth_fight_refused_338024(reg, world, caplog) -> None:
+def test_sixth_fight_refused_338024(reg, cfg, world, caplog) -> None:
     conn, pid, _, _, _ = world
     _query(reg, world)
     conn.execute("UPDATE gve SET used = 5 WHERE player_id = ?", (pid,))
@@ -235,17 +235,96 @@ def test_sixth_fight_refused_338024(reg, world, caplog) -> None:
     with caplog.at_level(logging.WARNING, logger="loa.gve"):
         res = _fight(reg, world)
     assert "338024" in caplog.text
-    assert len(res.fights) == 0 and _gve_row(conn, pid)["used"] == 5
-    assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 0
+    assert _gve_row(conn, pid)["used"] == 5
+    _assert_inert(reg, cfg, world, res)
 
 
-def test_fight_with_unowned_hero_refused_327941(reg, world, caplog) -> None:
+def _assert_inert(reg, cfg, world, res, level=EASY1, attacker_refers=(WEAK, ANGEL)):
+    """A refused 5_2657 answers one inert report (GVELevelLine.lua:112 reads
+    msg.fights[1].reporter_id on every answer): no damage, score, prize or
+    progress, the fielded team against the level's npcs at full HP."""
+    conn, pid, _, _, _ = world
+    assert (res.damage, res.score, res.prize_status, res.chapter_prize_status) == (0, 0, 0, 0)
+    assert len(res.prizes) == 0 and len(res.fights) == 1
+    fight = res.fights[0]
+    assert (fight.fight_result, fight.score) == (0, 0)
+    report = h_report(reg, cfg, world, int(fight.reporter_id))
+    assert report.fight_type == gve.FIGHT_TYPE_GVE
+    assert (report.fight_result, report.fight_score) == (0, 0)
+    attacker, defender = report.teams[0].team, report.teams[1].team
+    assert [u.refer for u in attacker.units] == list(attacker_refers)
+    if level is None:
+        assert len(defender.units) == 0
+    else:
+        full = [top for _p, _r, _hp, top in gve.hp_left(cfg, cfg.stage(level), 0.0)]
+        assert [u.unit.max_hp for u in defender.units] == full
+    assert _player(conn, pid)["gve_money"] == 0
+    assert conn.execute("SELECT count(*) FROM gve_levels").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 1
+    res.SerializeToString()
+
+
+def test_fight_with_unowned_hero_refused_327941(reg, cfg, world, caplog) -> None:
     conn, pid, _, _, _ = world
     _query(reg, world)
     with caplog.at_level(logging.WARNING, logger="loa.gve"):
         res = _fight(reg, world, heroes=(101000,))
     assert "327941" in caplog.text
-    assert len(res.fights) == 0 and _gve_row(conn, pid)["used"] == 0
+    assert _gve_row(conn, pid)["used"] == 0
+    # the unowned hero is left out of the inert report
+    _assert_inert(reg, cfg, world, res, attacker_refers=(ANGEL,))
+
+
+def test_fight_with_bad_lineup_refused_338030(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world, heroes=(WEAK, WEAK))
+    assert "338030" in caplog.text and _gve_row(conn, pid)["used"] == 0
+    _assert_inert(reg, cfg, world, res, attacker_refers=(WEAK, ANGEL))
+
+
+def test_fight_with_unowned_angel_refused_328457(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world, angel=ANGEL + 1)
+    assert "328457" in caplog.text and _gve_row(conn, pid)["used"] == 0
+    _assert_inert(reg, cfg, world, res, attacker_refers=(WEAK,))
+
+
+def test_fight_level_outside_the_chapter_refused_inert(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world, level=6021001)
+    assert "327681" in caplog.text and _gve_row(conn, pid)["used"] == 0
+    _assert_inert(reg, cfg, world, res, level=6021001)
+    # a level that is no stage at all: an empty defender team
+    conn.execute("DELETE FROM fight_reports")
+    conn.commit()
+    res = _fight(reg, world, level=1)
+    _assert_inert(reg, cfg, world, res, level=None)
+
+
+def test_fight_without_guild_refused_333569_inert(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    conn.execute("UPDATE players SET guild_id = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world)
+    assert "333569" in caplog.text and _gve_row(conn, pid) is None
+    _assert_inert(reg, cfg, world, res)
+
+
+def test_fight_below_40_refused_327957_inert(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    conn.execute("UPDATE players SET level = 39 WHERE id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world)
+    assert "327957" in caplog.text and _gve_row(conn, pid) is None
+    _assert_inert(reg, cfg, world, res)
 
 
 def test_level_at_full_progress_pays_once(reg, cfg, world, caplog) -> None:
@@ -261,7 +340,9 @@ def test_level_at_full_progress_pays_once(reg, cfg, world, caplog) -> None:
     # a cleared level cannot be fought again
     with caplog.at_level(logging.WARNING, logger="loa.gve"):
         again = _fight(reg, world)
-    assert len(again.fights) == 0 and "cleared" in caplog.text
+    assert "cleared" in caplog.text and again.damage == 0 and len(again.prizes) == 0
+    assert [(f.fight_result, f.score) for f in again.fights] == [(0, 0)]
+    assert _player(conn, pid)["gve_money"] == 200
     # the level prize: stage visible_drops 1620110 = 40 gve_money, once
     claim = h[(5, 2661)](session, _req(reg, "GuildlevelCheckLevelPrizeReq", level=EASY1))
     claim.SerializeToString()
