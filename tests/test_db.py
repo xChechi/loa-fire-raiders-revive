@@ -889,3 +889,122 @@ def test_wave3_world_migrates_without_loss(tmp_path) -> None:
     for table in WAVE4_TABLES:
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
     conn.close()
+
+
+# --- Wave 5 A5, the Phase B groundwork (plan B2 Wave 5, "Schema changes") --------
+WAVE5_PLAYER_COLUMNS = {
+    # O-W5-2's bot seed; ClientPlayer.guild_id (31), guild_level_time (33,
+    # required), guild_money (36, category 59) and toparena_money (40, category
+    # 55), allProtos.proto:3338-3354.
+    "arena_seed": ("INTEGER", "0"), "guild_id": ("INTEGER", "0"),
+    "guild_money": ("INTEGER", "0"), "guild_level_time": ("INTEGER", "0"),
+    "toparena_money": ("INTEGER", "0"),
+}
+WAVE5_TABLES = {
+    "arena": {"player_id", "rank", "best_rank", "score", "daily_count", "paid_count",
+              "cd_until", "refresh_count", "prize_mask", "defence", "day",
+              "rank_mail_day"},
+    "arena_records": {"id", "player_id", "reporter_id", "enemy_rank", "is_win",
+                      "change_rank", "fight_time"},
+    "fight_reports": {"id", "player_id", "fight_type", "body", "result", "score",
+                      "created"},
+    "top_arena": {"player_id", "rank", "best_rank", "daily_count", "paid_count",
+                  "cd_until", "refresh_count", "lineups", "day", "coins_at",
+                  "rank_mail_day"},
+    "top_arena_records": {"id", "player_id", "reporters", "enemy_rank", "results",
+                          "change_rank", "fight_time"},
+    "guilds": {"id", "owner", "name", "level", "exp", "announcement", "is_review",
+               "review_lv", "created"},
+    "guild_techs": {"guild_id", "building", "effect_type", "level", "exp"},
+    "guild_daily": {"player_id", "day", "gold_donations", "diamond_donations",
+                    "activity", "active_rewards"},
+    "gve": {"player_id", "chapter", "used", "bought", "day", "best_score", "total_score"},
+    "gve_levels": {"player_id", "level", "progress", "prize_status"},
+    "gve_chapter_prizes": {"player_id", "chapter", "position", "entry"},
+}
+
+
+def test_wave5_tables_and_columns_exist(tmp_path) -> None:
+    import pytest
+
+    conn = connect(tmp_path / "player.db")
+    cols = _columns(conn, "players")
+    for name, (kind, default) in WAVE5_PLAYER_COLUMNS.items():
+        assert name in cols, name
+        assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+            kind, 1, default), name
+    for table, names in WAVE5_TABLES.items():
+        assert set(_columns(conn, table)) == names, table
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    row = conn.execute("SELECT * FROM players").fetchone()
+    assert [row[n] for n in WAVE5_PLAYER_COLUMNS] == [0, 0, 0, 0, 0]
+    conn.execute("INSERT INTO arena (player_id, rank, best_rank) VALUES (?, 2001, 2001)", (pid,))
+    arena = conn.execute("SELECT * FROM arena").fetchone()
+    assert (arena["score"], arena["prize_mask"], arena["defence"], arena["day"]) == (
+        0, 0, "", "")
+    conn.execute("INSERT INTO top_arena (player_id) VALUES (?)", (pid,))
+    top = conn.execute("SELECT * FROM top_arena").fetchone()
+    assert (top["rank"], top["coins_at"], top["lineups"], top["rank_mail_day"]) == (0, 0, "", "")
+    first = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'g', 1)", (pid,)).lastrowid
+    guild = conn.execute("SELECT * FROM guilds WHERE id = ?", (first,)).fetchone()
+    assert (guild["level"], guild["exp"], guild["announcement"], guild["is_review"],
+            guild["review_lv"]) == (1, 0, "", 0, 0)
+    # guilds.name is UNIQUE: B3 refuses a taken name with 333603.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO guilds (owner, name, created) VALUES (?, 'g', 2)", (pid,))
+    conn.execute(
+        "INSERT INTO guild_techs (guild_id, building, effect_type) VALUES (?, 10000, 1)", (first,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO guild_techs (guild_id, building, effect_type) VALUES (?, 10000, 1)",
+            (first,))
+    report = conn.execute(
+        "INSERT INTO fight_reports (player_id, fight_type, body, result, score, created)"
+        " VALUES (?, 1, ?, 0, 0, 1)", (pid, b"\x08\x01")).lastrowid
+    stored = conn.execute("SELECT * FROM fight_reports WHERE id = ?", (report,)).fetchone()
+    assert bytes(stored["body"]) == b"\x08\x01"
+    conn.execute("INSERT INTO gve_levels (player_id, level) VALUES (?, 6990100)", (pid,))
+    assert tuple(conn.execute("SELECT progress, prize_status FROM gve_levels").fetchone()) == (
+        0.0, 0)
+    conn.close()
+
+
+def test_wave4_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before Wave 3 acceptance run 2 (the newest kept world)
+    opens in a COPY, keeps every row of every table, and reads the Wave 5
+    defaults."""
+    import shutil
+
+    import pytest
+
+    src = Path("data") / "player.db.pre-w3-acc2"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w3-acc2 is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert not set(WAVE5_TABLES) & set(tables)
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    for player in conn.execute("SELECT * FROM players"):
+        assert [int(player[n]) for n in WAVE5_PLAYER_COLUMNS] == [0, 0, 0, 0, 0]
+    for table in WAVE5_TABLES:
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
+    conn.close()

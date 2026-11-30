@@ -290,6 +290,124 @@ CREATE TABLE IF NOT EXISTS hero_trial_clears (
     count     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (player_id, entry)
 );
+-- Wave 5 A5, the Phase B groundwork (plan B2 Wave 5, "Schema changes"). B1
+-- arena: the player's ladder rank against bots (O-W5-2), today's counters on
+-- `day` (day_key(5)), cd_until an epoch, prize_mask the ARENA_SCORE_PRIZE bits
+-- claimed, defence the JSON line-up and rank_mail_day the day mail 1110 went
+-- out. No sync columns: the server decides the fight (amended O-W5-1, run 17a).
+CREATE TABLE IF NOT EXISTS arena (
+    player_id        INTEGER PRIMARY KEY REFERENCES players(id),
+    rank             INTEGER NOT NULL,
+    best_rank        INTEGER NOT NULL,
+    score            INTEGER NOT NULL DEFAULT 0,
+    daily_count      INTEGER NOT NULL DEFAULT 0,
+    paid_count       INTEGER NOT NULL DEFAULT 0,
+    cd_until         INTEGER NOT NULL DEFAULT 0,
+    refresh_count    INTEGER NOT NULL DEFAULT 0,
+    prize_mask       INTEGER NOT NULL DEFAULT 0,
+    defence          TEXT    NOT NULL DEFAULT '',
+    day              TEXT    NOT NULL DEFAULT '',
+    rank_mail_day    TEXT    NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS arena_records (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id   INTEGER NOT NULL REFERENCES players(id),
+    reporter_id INTEGER NOT NULL,
+    enemy_rank  INTEGER NOT NULL,
+    is_win      INTEGER NOT NULL,
+    change_rank INTEGER NOT NULL,
+    fight_time  INTEGER NOT NULL
+);
+-- A6: one FightReporterRes per server-decided fight; `id` is its reporter_id
+-- (211_2251), `body` the serialized message.
+CREATE TABLE IF NOT EXISTS fight_reports (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id  INTEGER NOT NULL REFERENCES players(id),
+    fight_type INTEGER NOT NULL,
+    body       BLOB    NOT NULL,
+    result     INTEGER NOT NULL,
+    score      INTEGER NOT NULL,
+    created    INTEGER NOT NULL
+);
+-- B2 ancient arena: three line-ups (JSON), coins accrued since coins_at.
+CREATE TABLE IF NOT EXISTS top_arena (
+    player_id     INTEGER PRIMARY KEY REFERENCES players(id),
+    rank          INTEGER NOT NULL DEFAULT 0,
+    best_rank     INTEGER NOT NULL DEFAULT 0,
+    daily_count   INTEGER NOT NULL DEFAULT 0,
+    paid_count    INTEGER NOT NULL DEFAULT 0,
+    cd_until      INTEGER NOT NULL DEFAULT 0,
+    refresh_count INTEGER NOT NULL DEFAULT 0,
+    lineups       TEXT    NOT NULL DEFAULT '',
+    day           TEXT    NOT NULL DEFAULT '',
+    coins_at      INTEGER NOT NULL DEFAULT 0,
+    rank_mail_day TEXT    NOT NULL DEFAULT ''
+);
+-- reporters and results: JSON lists, one per line-up fought.
+CREATE TABLE IF NOT EXISTS top_arena_records (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id   INTEGER NOT NULL REFERENCES players(id),
+    reporters   TEXT    NOT NULL DEFAULT '',
+    enemy_rank  INTEGER NOT NULL,
+    results     TEXT    NOT NULL DEFAULT '',
+    change_rank INTEGER NOT NULL,
+    fight_time  INTEGER NOT NULL
+);
+-- B3 a guild of one (O-W5-6); players.guild_id points here. The name is
+-- UNIQUE: a taken one is refused with 333603.
+CREATE TABLE IF NOT EXISTS guilds (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner        INTEGER NOT NULL REFERENCES players(id),
+    name         TEXT    NOT NULL UNIQUE,
+    level        INTEGER NOT NULL DEFAULT 1,
+    exp          INTEGER NOT NULL DEFAULT 0,
+    announcement TEXT    NOT NULL DEFAULT '',
+    is_review    INTEGER NOT NULL DEFAULT 0,
+    review_lv    INTEGER NOT NULL DEFAULT 0,
+    created      INTEGER NOT NULL
+);
+-- One research line (guild_technology_info building, effect_type) per guild.
+CREATE TABLE IF NOT EXISTS guild_techs (
+    guild_id    INTEGER NOT NULL,
+    building    INTEGER NOT NULL,
+    effect_type INTEGER NOT NULL,
+    level       INTEGER NOT NULL DEFAULT 0,
+    exp         INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, building, effect_type)
+);
+-- Today's donations, activity and active-reward bits (O-W5-7).
+CREATE TABLE IF NOT EXISTS guild_daily (
+    player_id         INTEGER PRIMARY KEY REFERENCES players(id),
+    day               TEXT    NOT NULL DEFAULT '',
+    gold_donations    INTEGER NOT NULL DEFAULT 0,
+    diamond_donations INTEGER NOT NULL DEFAULT 0,
+    activity          INTEGER NOT NULL DEFAULT 0,
+    active_rewards    INTEGER NOT NULL DEFAULT 0
+);
+-- B4 guild vault (GVE): the chapter played, fights used and bought on `day`.
+CREATE TABLE IF NOT EXISTS gve (
+    player_id   INTEGER PRIMARY KEY REFERENCES players(id),
+    chapter     INTEGER NOT NULL DEFAULT 0,
+    used        INTEGER NOT NULL DEFAULT 0,
+    bought      INTEGER NOT NULL DEFAULT 0,
+    day         TEXT    NOT NULL DEFAULT '',
+    best_score  INTEGER NOT NULL DEFAULT 0,
+    total_score INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS gve_levels (
+    player_id    INTEGER NOT NULL REFERENCES players(id),
+    level        INTEGER NOT NULL,
+    progress     REAL    NOT NULL DEFAULT 0,
+    prize_status INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, level)
+);
+CREATE TABLE IF NOT EXISTS gve_chapter_prizes (
+    player_id INTEGER NOT NULL REFERENCES players(id),
+    chapter   INTEGER NOT NULL,
+    position  INTEGER NOT NULL,
+    entry     INTEGER NOT NULL,
+    PRIMARY KEY (player_id, chapter, position)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -509,6 +627,16 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("heroes", "awaken", "INTEGER NOT NULL DEFAULT 0"),
     ("heroes", "star_soul_line", "INTEGER NOT NULL DEFAULT 0"),
     ("heroes", "star_soul_resets", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 5 A5, the Phase B groundwork. The seed the arena bots are built
+    # from (O-W5-2), ClientPlayer.guild_id (field 31, the guilds row),
+    # guild_level_time (33, "可加入公会的时间", ClientPlayer.lua:43), guild_money
+    # (36, category 59 公会代币) and toparena_money (40, category 55 巅峰竞技场
+    # 代币), ClientPlayer.lua:152-153, allProtos.proto:3338-3354.
+    ("players", "arena_seed", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "guild_id", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "guild_money", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "guild_level_time", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "toparena_money", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

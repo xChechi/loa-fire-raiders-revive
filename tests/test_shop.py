@@ -560,7 +560,7 @@ def test_store7_stone_without_a_diamond_value_refuses_the_buy_327681(
 # Store 25 sells six rows for category 81 (devil_money) and three for
 # diamonds; store 28 five for category 86 (pet_money) and one for diamonds.
 # The client checks the balance itself before 5_2135 (ShopBuyPanel.lua:478-497).
-def _coin_buy(reg, cfg, world, store, currency, column):
+def _coin_buy(reg, cfg, world, store, currency, column, short=327942):
     from server.modules import notify
 
     conn, pid, handlers, session = world
@@ -570,7 +570,7 @@ def _coin_buy(reg, cfg, world, store, currency, column):
     _seed_slots(conn, pid, store, [int(merch["entry"])])
     conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (price - 1, pid))
     conn.commit()
-    assert _buy(reg, handlers, session, store=store, index=0).status == 327942
+    assert _buy(reg, handlers, session, store=store, index=0).status == short
     conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (price + 5, pid))
     conn.commit()
     before = _wallet(conn, pid)
@@ -703,3 +703,21 @@ def test_store3_purchase_pushes_arena_point(reg, cfg, world) -> None:
     pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
               and m.flags == notify.flags_for(["arena_point"])]
     assert [list(m.data) for m in pushed] == [[5.0]]
+
+
+# --- stores 9, 10 and 12, plan B2 Wave 5 A5 ----------------------------------------
+# Store 9 公会商店: 123 rows, all price type 59 (guild_money), short 327976
+# 公会代币不足. Store 10 远古斗技场商店: 124 rows, all type 55 (toparena_money),
+# short 327980 巅峰竞技场代币不足. Store 12 公会秘藏商店: 193 rows type 70
+# (gve_money), short 338005 秘藏币不足, and 50 for diamonds. Store 13 is
+# diamonds only and already sold.
+def test_store9_sells_for_guild_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 9, 59, "guild_money", short=327976)
+
+
+def test_store10_sells_for_toparena_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 10, 55, "toparena_money", short=327980)
+
+
+def test_store12_sells_for_gve_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 12, 70, "gve_money", short=338005)

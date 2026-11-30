@@ -827,3 +827,42 @@ def test_avatar_list_is_empty(reg, settings, cfg) -> None:
     assert res.DESCRIPTOR.name == "QueryAvatarListRes"
     assert list(res.avatars) == [] and list(res.deadlines) == []
     assert res.SerializeToString() == b""
+
+
+def test_query_myself_sends_guild_fields(reg, cfg, row) -> None:
+    """Plan B2 Wave 5 A5: ClientPlayer.guild_id (31), guild_level_time (33),
+    guild_money (36), guild_name (37) and toparena_money (40) come from the
+    players columns and the guilds row (ClientPlayer.lua:390-422)."""
+    conn, r = row
+    pid = int(r["id"])
+    fresh = player.build_query_myself_res(reg, cfg, conn, r).player
+    assert (fresh.guild_id, fresh.guild_level_time, fresh.guild_money,
+            fresh.toparena_money) == (0, 0, 0, 0)
+    assert not fresh.HasField("guild_name")
+    guild = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, '狮心', 1)", (pid,)).lastrowid
+    conn.execute(
+        "UPDATE players SET guild_id = ?, guild_level_time = 1764000000, guild_money = 300,"
+        " toparena_money = 42 WHERE id = ?", (guild, pid))
+    conn.commit()
+    res = player.build_query_myself_res(reg, cfg, conn, find_player(conn, "stefan"))
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    p = parsed.player
+    assert (p.guild_id, p.guild_name, p.guild_level_time, p.guild_money, p.toparena_money) == (
+        guild, "狮心", 1764000000, 300, 42)
+
+
+def test_arena_rank_changed_notify_shape(reg) -> None:
+    """5_2008 ident 11 NOTIFICATION_ARENA_CHANGED (RoleData.lua:29, 287-289):
+    ArenaCtr.lua:311-334 tests bit 1 of the first flag byte and reads data[1]
+    as the new rank."""
+    from server.modules import notify
+    from server.net.server import Session
+
+    session = Session(writer=None, peer="t", bound_port=0)
+    notify.arena_rank_changed(reg, session, 1873)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert (msg.ident, msg.flags, list(msg.data)) == (11, 1, [1873.0])
+    msg.SerializeToString()

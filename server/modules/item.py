@@ -4,8 +4,9 @@ Categories are the client's own constants (ClientPlayer.lua:146-186) and are the
 same numbers as drop_base.drop_type: 1 gold, 2 energy, 9 diamond, 11 player xp,
 12 hero xp, 13 angel xp, 20 item, 30 hero, 40 angel, 51 arena coin, 52
 goddess-trial coin; Wave 3 adds 21 signet, 61 artifact smelt essence, 70
-gve_money (blessing decompose), 75 signet essence and 86 pet money. The
-fourteen this server can actually apply are below; any other one raises, because a reward that silently
+gve_money (blessing decompose), 75 signet essence and 86 pet money; Wave 5
+adds 55 toparena_money and 59 guild_money. The ones this server can actually
+apply are below; any other one raises, because a reward that silently
 shrinks is worse than a crash in a log Stefan reads.
 
 There is no ClientItem message in allProtos.pb: an owned item is a ClientStock
@@ -49,6 +50,8 @@ CATEGORY_PET_MONEY = 86        # PRIZE_PET_MONEY 神兽之魂 (ClientPlayer.lua:
 CATEGORY_GVE_MONEY = 70        # COST_GVE_TYPE (ClientPlayer.lua:157,666-667), blessing decompose
 CATEGORY_ARTIFACT_SMELT = 61   # ARTIFACT_COM_TYPE 神器精华 (ClientPlayer.lua:156,188,664-665)
 CATEGORY_DEVIL_MONEY = 81      # COST_DEVIL_TRY 魔王地宫代币 (ClientPlayer.lua:170, 454)
+CATEGORY_TOPARENA_MONEY = 55   # COST_TOP_ARENA_TYPE 巅峰竞技场代币 (ClientPlayer.lua:153, 662-663)
+CATEGORY_GUILD_MONEY = 59      # COST_SOCIATYSHOP_TYPE 公会代币 (ClientPlayer.lua:152, 660-661)
 
 # The players column (and ClientPlayer / notify field) each coin lands on,
 # ClientPlayer.lua:150-151,652-655.
@@ -57,6 +60,7 @@ COIN_FIELDS = {
     CATEGORY_SIGNET_ESSENCE: "signet_essence", CATEGORY_PET_MONEY: "pet_money",
     CATEGORY_GVE_MONEY: "gve_money", CATEGORY_ARTIFACT_SMELT: "artifact_smelt",
     CATEGORY_DEVIL_MONEY: "devil_money",
+    CATEGORY_TOPARENA_MONEY: "toparena_money", CATEGORY_GUILD_MONEY: "guild_money",
 }
 
 STATUS_SIGNET_BAG_FULL = 338114  # language.db 印记数量达到上限，请先去清理
@@ -76,7 +80,7 @@ KNOWN_CATEGORIES = frozenset({
     CATEGORY_ITEM, CATEGORY_HERO, CATEGORY_ANGEL, CATEGORY_ARENA_COIN,
     CATEGORY_ANGEL_TRY_COIN, CATEGORY_SIGNET, CATEGORY_SIGNET_ESSENCE,
     CATEGORY_PET_MONEY, CATEGORY_GVE_MONEY, CATEGORY_ARTIFACT_SMELT,
-    CATEGORY_DEVIL_MONEY,
+    CATEGORY_DEVIL_MONEY, CATEGORY_TOPARENA_MONEY, CATEGORY_GUILD_MONEY,
 })
 
 

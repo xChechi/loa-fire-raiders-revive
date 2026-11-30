@@ -597,3 +597,96 @@ def test_config_upgrade_souls_god_souls_and_star_souls(cfg) -> None:
                         (lambda: cfg.star_soul(7, 1), "star_soul_info")):
         with pytest.raises(KeyError, match=table):
             call()
+
+
+# --- Wave 5 A5 lookups (plan B2 Wave 5). Standing rule 8: every key is a data
+# column. arena_daily_rank_prize_info and toparena_rank_prize_info have no id
+# and are keyed on `rank`, a tier ceiling; guild_level_info.entry is TEXT. -----
+WAVE5_TABLE_ROWS = {
+    "arena_daily_rank_prize_info": 30, "toparena_rank_prize_info": 28,
+    "guild_level_info": 50, "guild_building_info": 14, "guild_technology_info": 125,
+    "guild_active_reward_info": 3, "guildlevel_prize_info": 50,
+    "guildlevel_one_fight_prize_info": 10, "guildlevel_all_fight_prize_info": 10,
+}
+
+
+def test_config_wave5_tables_count_matches_full_scan(cfg) -> None:
+    for table, rows in WAVE5_TABLE_ROWS.items():
+        counted = cfg.conn(table).execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+        assert (counted, _full_scan(cfg, table)) == (rows, rows), table
+
+
+def test_config_arena_rank_prize_tiers(cfg) -> None:
+    # Tier ceilings 1-20, 40, 60, 100, 200, 500, 1000, 2000, 5000, 10000, 999999:
+    # a rank takes the first tier at or above it.
+    assert cfg.arena_rank_prize(1) == 500000
+    assert cfg.arena_rank_prize(15) == 500140
+    assert cfg.arena_rank_prize(21) == 500200
+    assert cfg.arena_rank_prize(2001) == 500270
+    assert cfg.arena_rank_prize(3000) == 500270
+    with pytest.raises(KeyError, match="arena_daily_rank_prize_info"):
+        cfg.arena_rank_prize(1_000_000)
+    assert cfg.toparena_rank_prize(1) == 90
+    assert cfg.toparena_rank_prize(11) == 52
+    assert cfg.toparena_rank_prize(2001) == 26
+    with pytest.raises(KeyError, match="toparena_rank_prize_info"):
+        cfg.toparena_rank_prize(10001)
+
+
+def test_config_guild_level_entry_is_text_cast(cfg) -> None:
+    one = cfg.guild_level(1)
+    assert (int(one["level"]), int(one["exp"]), int(one["max_member"])) == (1, 500, 25)
+    top = cfg.guild_level(50)
+    assert (int(top["exp"]), int(top["max_member"])) == (0, 50)
+    with pytest.raises(KeyError, match="guild_level_info"):
+        cfg.guild_level(51)
+    buildings = cfg.guild_buildings()
+    assert [int(b["entry"]) for b in buildings][:2] == [10000, 11000] and len(buildings) == 14
+    assert int(next(b for b in buildings if int(b["entry"]) == 19000)["unlock_level"]) == 15
+    tech = cfg.guild_tech(10000, 1, 1)
+    assert (int(tech["entry"]), int(tech["unlock_level"]), int(tech["exp"])) == (10000, 17, 120)
+    with pytest.raises(KeyError, match="guild_technology_info"):
+        cfg.guild_tech(10000, 1, 11)
+    assert [(int(r["active_val"]), int(r["reward"])) for r in cfg.guild_active_rewards()] == [
+        (10000, 1330000), (20000, 1330100), (40000, 1330200)]
+
+
+def test_config_gve_has_18_chapters_of_one_stage_each(cfg) -> None:
+    """The plan named this "18 chapters of 7 stages (GUILDLEVEL_LEVEL_CNT
+    4+2+1)". The stock data says otherwise: each chapter_info type-10 chapter
+    (6990100..6991800) has exactly one stage_info row (its own entry, 训练假人,
+    arg0 the score rate 1, 1.2, 1.6, ...), and no Lua reads GUILDLEVEL_LEVEL_CNT.
+    B4 step 1 settles what the 4+2+1 levels are."""
+    chapters = cfg.gve_chapters()
+    assert [int(c["entry"]) for c in chapters] == [6990100 + 100 * k for k in range(18)]
+    assert [int(c["idx"]) for c in chapters] == list(range(1, 19))
+    for chapter in chapters:
+        stages = cfg.gve_stages(int(chapter["entry"]))
+        assert [int(s["entry"]) for s in stages] == [int(chapter["entry"])]
+    assert [float(cfg.gve_stages(e)[0]["arg0"]) for e in (6990100, 6990200, 6990300)] == [
+        1.0, 1.2, 1.6]
+    assert sum(int(n) for n in cfg.variable("GUILDLEVEL_LEVEL_CNT").split(",")) == 7
+    with pytest.raises(KeyError, match="stage_info"):
+        cfg.gve_stages(6991900)
+    assert cfg.guildlevel_prize(1) == (20, 1600, 500)
+    assert cfg.guildlevel_prize(43) == (9, 0, 600)
+    with pytest.raises(KeyError, match="guildlevel_prize_info"):
+        cfg.guildlevel_prize(51)
+    assert cfg.guildlevel_rank_prize("one", 1) == 1630000
+    assert cfg.guildlevel_rank_prize("one", 2) == 1630010
+    assert cfg.guildlevel_rank_prize("all", 1) == 1631000
+    assert cfg.guildlevel_rank_prize("all", 500) == 1631090
+    with pytest.raises(ValueError, match="kind"):
+        cfg.guildlevel_rank_prize("best", 1)
+
+
+def test_config_stock_heroes_and_angels_for_bots(cfg) -> None:
+    heroes = cfg.stock_heroes()
+    # All 77 hero_info rows have a hero_quality prototype with an npc_info row.
+    assert len(heroes) == 77 and int(heroes[0]["entry"]) == 100000
+    for row in heroes:
+        proto = int(cfg.hero_qualities(int(row["entry"]))[0]["prototype"])
+        assert cfg.npc(proto) is not None
+    angels = cfg.stock_angels()
+    assert len(angels) == 30 and int(angels[0]["angel_entry"]) == 500000
+    assert all(int(a["star"]) == 1 for a in angels)

@@ -468,12 +468,61 @@ def test_unmapped_kinds_stay_zero_logged_once(reg, cfg, world, monkeypatch, capl
     caplog.set_level(logging.INFO, logger="loa.events")
     now = _at(25, 10)
     events.refresh(conn, cfg, reg, session, pid, now)
-    events.bump(conn, cfg, reg, session, pid, 3604487, now=now)
+    events.bump(conn, cfg, reg, session, pid, 5832731, now=now)  # 14030, O-W5-7
     events.refresh(conn, cfg, reg, session, pid, now)
     for entry in (10090, 14030, 14060, 53010, 20000):  # 20000 has arg0 0: still not done
         assert _state(conn, pid, entry) == (0, 0, 0)
-    logged = [r for r in caplog.records if "daily task kind 3604487" in r.getMessage()]
+    logged = [r for r in caplog.records if "daily task kind 5832731" in r.getMessage()]
     assert len(logged) == 1
+
+
+# --- Wave 5 A5: the arena and guild task kinds (O-W5-7) ---------------------------
+# 10090 竞技场称王 "竞技场挑战3次" (daily, kind 3604487, arg0 3, unlock 15); 14060
+# (kind 6815773, activity 600) and 14070 (kind 6881311, donate once) are daily,
+# unlock 22; 14050 加入公会 "创建或加入一个公会" is catalog 0, kind 5898268, arg0 1.
+
+
+def test_daily_arena_task_counts_3_fights(reg, cfg, world) -> None:
+    conn, pid, _, session = world
+    _set_level(conn, pid, 15)
+    now = _at(25, 10)
+    events.refresh(conn, cfg, reg, session, pid, now)
+    assert _state(conn, pid, 10090) == (0, 0, 0)
+    for _ in range(2):
+        events.bump(conn, cfg, reg, session, pid, events.KIND_ARENA_FIGHT, now=now)
+    assert _state(conn, pid, 10090) == (2, 0, 0)
+    session.outbox.clear()
+    events.bump(conn, cfg, reg, session, pid, events.KIND_ARENA_FIGHT, now=now)
+    assert _state(conn, pid, 10090) == (3, 1, 0)
+    assert [(m.refer, m.flags) for m in _task_notifies(session)] == [(10090, 0b100)]
+    events.bump(conn, cfg, reg, session, pid, events.KIND_ARENA_FIGHT, now=now)
+    assert _state(conn, pid, 10090) == (3, 1, 0)
+    # the guild dailies count too: activity up to 600, one donation
+    _set_level(conn, pid, 22)
+    events.bump(conn, cfg, reg, session, pid, events.KIND_GUILD_ACTIVITY, n=450, now=now)
+    events.bump(conn, cfg, reg, session, pid, events.KIND_GUILD_DONATE, now=now)
+    assert (_state(conn, pid, 14060), _state(conn, pid, 14070)) == ((450, 0, 0), (1, 1, 0))
+
+
+def test_guild_achievement_14050_done_with_a_guild(reg, cfg, world) -> None:
+    conn, pid, _, session = world
+    _set_level(conn, pid, 22)
+    now = _at(25, 10)
+    events.refresh(conn, cfg, reg, session, pid, now)
+    assert _state(conn, pid, 14050) == (0, 0, 0)
+    guild = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'g', 1)", (pid,)).lastrowid
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (guild, pid))
+    conn.commit()
+    session.outbox.clear()
+    events.refresh(conn, cfg, reg, session, pid, now)
+    assert _state(conn, pid, 14050) == (1, 1, 0)
+    assert 14050 in {m.refer for m in _task_notifies(session)}
+    # leaving the guild later does not undo a finished achievement
+    conn.execute("UPDATE players SET guild_id = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    events.refresh(conn, cfg, reg, session, pid, now)
+    assert _state(conn, pid, 14050)[1] == 1
 
 
 # --- call sites ---------------------------------------------------------------

@@ -11,6 +11,7 @@ Progress by kind, Wave 1:
 - 1 with arg1 = 0: number of owned heroes ("拥有5个英雄").
 - 2: 1 once stage arg1 has a star.
 - 3: the player level.
+- 5898268 (Wave 5, 14050 "创建或加入一个公会"): 1 while players.guild_id > 0.
 Kind 1 with arg1 != 0 is "advance N heroes to quality arg2" (12378
 "进阶1名英雄到绿色品质"), not a hero count, and stays at 0 like every other
 kind; each is logged once.
@@ -41,8 +42,10 @@ valid = 1 and unlock_level <= the player level. Each row belongs to the day
 db.day_key(5) (O-W2-1, "次日5点" in 10580/10590); a row of another day starts
 again at 0, not done, not claimed. The counted kinds (O-W2-13, read from each
 row's desc) are raised by bump() at their call sites. Kind 4 (the lunch and
-dinner energy) is done from arg1:00 until arg2:00 the next morning. Every
-other daily kind (arena, guild, chat, nobility) stays at 0, logged once.
+dinner energy) is done from arg1:00 until arg2:00 the next morning. Wave 5
+counts the arena (10090) and the guild activity and donation (14060, 14070)
+kinds; 14030 and 14040 need other members and stay at 0 (O-W5-7). Every
+other daily kind (chat, nobility) stays at 0, logged once.
 
 The kind-4 prize (80 energy, drops 150430 / 150440) is paid in full even
 above the level's max_energy (owner's decision after run 11; the client
@@ -76,6 +79,7 @@ CATALOG_ACHIEVEMENTS = 0
 KIND_HEROES = 1
 KIND_STAGE = 2
 KIND_LEVEL = 3
+KIND_GUILD = 5898268       # 14050 创建或加入一个公会 (catalog 0, arg0 1)
 
 CATALOG_DAILY = 1
 DAILY_FUNCTION = 10430     # the function row that opens the daily tab
@@ -90,9 +94,13 @@ KIND_FIGHT = 3342342       # stage and trial fights, told apart by arg1 below
 KIND_HERO_LEVEL = 4653080  # 提升英雄等级1次, any hero level-up
 KIND_HERO_SKILL = 3407892  # 升级英雄技能1次, hero 5_2103
 KIND_HERO_RUNE = 5701658   # 升级英雄符文1次, rune 5_2161
+KIND_ARENA_FIGHT = 3604487     # 10090 竞技场挑战3次, arena 7_3011 (Wave 5 B1)
+KIND_GUILD_ACTIVITY = 6815773  # 14060 今日个人公会活跃值达到600, n = activity (B3)
+KIND_GUILD_DONATE = 6881311    # 14070 为公会研究所捐献一次, guild 5_2463 (B3)
 DAILY_COUNTED = {
     KIND_XP_POTION, KIND_BUY_GOLD, KIND_ANGEL_TRIAL, KIND_GACHA, KIND_FIGHT,
     KIND_HERO_LEVEL, KIND_HERO_SKILL, KIND_HERO_RUNE,
+    KIND_ARENA_FIGHT, KIND_GUILD_ACTIVITY, KIND_GUILD_DONATE,
 }
 # KIND_FIGHT arg1: 10070 "完成任意普通或精英关卡" has arg1 1 / arg2 2, 10080
 # "完成精英关卡" arg1 2, 10081 "进行金币试炼" arg1 3, 14020 "进行英雄试炼" arg1 4.
@@ -124,6 +132,11 @@ def _progress(conn: sqlite3.Connection, pid: int, level: int, ev) -> int | None:
         return 1 if row is not None and int(row["star"]) > 0 else 0
     if kind == KIND_LEVEL:
         return level
+    if kind == KIND_GUILD:
+        guild_id = conn.execute(
+            "SELECT guild_id FROM players WHERE id = ?", (pid,)
+        ).fetchone()[0]
+        return 1 if int(guild_id) > 0 else 0
     key = "1 (hero quality)" if kind == KIND_HEROES else str(kind)
     if key not in _logged_kinds:
         _logged_kinds.add(key)

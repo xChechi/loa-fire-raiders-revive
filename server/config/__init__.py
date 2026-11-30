@@ -515,6 +515,103 @@ class Config:
             "level_entry", int(level_entry),
         )
 
+    # --- Wave 5 (plan B2 Wave 5, A5) ------------------------------------------
+    # Keyed on data columns only. arena_daily_rank_prize_info (30 rows) and
+    # toparena_rank_prize_info (28) have no id: `rank` is a tier ceiling, and a
+    # rank takes the first tier at or above it. guild_level_info.entry is TEXT
+    # ('1'..'50'). A miss raises KeyError naming the table.
+    def _tier(self, table: str, column: str, rank: int) -> int:
+        rows = self._all(table, table, "WHERE rank >= ? ORDER BY rank LIMIT 1", (int(rank),))
+        if not rows:
+            raise KeyError(f"{table} has no tier for rank {rank}")
+        return int(rows[0][column])
+
+    def arena_rank_prize(self, rank: int) -> int:
+        """The daily rank drop id (mail 1110). `drops1` is read by no Lua and
+        is empty from rank 11 on, so it is not used (O-W5-5)."""
+        return self._tier("arena_daily_rank_prize_info", "drops", rank)
+
+    def toparena_rank_prize(self, rank: int) -> int:
+        """The ancient-arena coins (category 55) a rank earns per
+        TOP_ARENA_AWARD_DURATION (O-W5-9). The last tier is 10000."""
+        return self._tier("toparena_rank_prize_info", "amount", rank)
+
+    def guild_level(self, level: int):
+        """guild_level_info: exp to the next level and max_member (50 rows)."""
+        return self._row_or_raise(
+            "guild_level_info", "WHERE CAST(entry AS INTEGER) = ?", (int(level),))
+
+    def guild_buildings(self) -> list:
+        """guild_building_info, the 14 buildings with their unlock_level."""
+        rows = self._all("guild_building_info", "guild_building_info", "ORDER BY entry", ())
+        if not rows:
+            raise KeyError("guild_building_info has no rows")
+        return rows
+
+    def guild_tech(self, building: int, effect_type: int, level: int):
+        return self._row_or_raise(
+            "guild_technology_info", "WHERE building = ? AND effect_type = ? AND level = ?",
+            (int(building), int(effect_type), int(level)))
+
+    def guild_active_rewards(self) -> list:
+        """guild_active_reward_info (active_val, reward drop id), lowest first."""
+        rows = self._all(
+            "guild_active_reward_info", "guild_active_reward_info", "ORDER BY active_val", ())
+        if not rows:
+            raise KeyError("guild_active_reward_info has no rows")
+        return rows
+
+    def gve_chapters(self) -> list:
+        """The 18 guild-vault chapters: chapter_info type 10 in idx order."""
+        rows = self.chapters_of_type(10)
+        if not rows:
+            raise KeyError("chapter_info has no type-10 chapter")
+        return rows
+
+    def gve_stages(self, chapter: int) -> list:
+        """The stage_info rows of one guild-vault chapter. In the stock data
+        each has exactly one, whose entry is the chapter's own."""
+        stages = self.stages_in_chapter(int(chapter))
+        if not stages:
+            raise KeyError(f"stage_info has no stage for guild-vault chapter {chapter}")
+        return stages
+
+    def guildlevel_prize(self, entry: int) -> tuple[int, int, int]:
+        """guildlevel_prize_info by entry as a (category, refer, amount) prize
+        triple: the table holds drop_type/item/amount, not a drop id."""
+        row = self._row_or_raise("guildlevel_prize_info", "WHERE entry = ?", (int(entry),))
+        return int(row["drop_type"]), int(row["item"]), int(row["amount"])
+
+    def guildlevel_rank_prize(self, kind: str, rank: int) -> int:
+        """The guild-vault rank drop id: kind "one" is
+        guildlevel_one_fight_prize_info (mail 100350, best single fight),
+        "all" guildlevel_all_fight_prize_info (mail 100360, total)."""
+        tables = {"one": "guildlevel_one_fight_prize_info",
+                  "all": "guildlevel_all_fight_prize_info"}
+        if kind not in tables:
+            raise ValueError(f"guildlevel rank prize kind {kind!r} is not 'one' or 'all'")
+        return self._tier(tables[kind], "drops", rank)
+
+    def stock_heroes(self) -> list:
+        """hero_info rows (by entry) whose lowest hero_quality prototype has an
+        npc_info row, the heroes a bot can field (O-W5-3; all 77 in stock)."""
+        out = []
+        for row in self._all("hero_info", "hero_info", "ORDER BY entry", ()):
+            qualities = self.hero_qualities(int(row["entry"]))
+            if qualities and self.npc(int(qualities[0]["prototype"])) is not None:
+                out.append(row)
+        if not out:
+            raise KeyError("hero_info has no hero with an npc_info prototype")
+        return out
+
+    def stock_angels(self) -> list:
+        """The summonable star-1 angel_info rows (30), the roster a bot's angel
+        is picked from: the same filter as angel_star1_rows."""
+        rows = self.angel_star1_rows()
+        if not rows:
+            raise KeyError("angel_info has no summonable star-1 row")
+        return rows
+
     # --- angels -------------------------------------------------------------
     # AngelManager.lua:79,295 only ever count angel_info rows whose
     # activation_item_num is not 0, so the same filter applies here.

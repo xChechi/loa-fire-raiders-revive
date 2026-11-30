@@ -53,7 +53,10 @@ def _end_of_today() -> int:
     return int(tomorrow.timestamp())
 
 
-def build_client_player(registry: Registry, row: sqlite3.Row):
+def build_client_player(registry: Registry, row: sqlite3.Row,
+                        guild_name: str | None = None):
+    """`guild_name` is the guilds row's name for row["guild_id"] (the caller
+    reads it; None leaves the optional field unset, the client's nil)."""
     msg = registry.message_class("ClientPlayer")(
         id=int(row["id"]),
         username=row["username"],
@@ -74,7 +77,15 @@ def build_client_player(registry: Registry, row: sqlite3.Row):
     # into a print, so an absent value kills the Lua VM right after login.
     msg.nobility_level = 0
     msg.nobility_exp = 0
-    msg.guild_id = 0
+    # Wave 5 A5: ClientPlayer.guild_id (31), guild_level_time (33, required),
+    # guild_money (36, category 59), guild_name (37) and toparena_money (40,
+    # category 55), read at ClientPlayer.lua:390-422.
+    msg.guild_id = int(row["guild_id"])
+    msg.guild_level_time = int(row["guild_level_time"])
+    msg.guild_money = int(row["guild_money"])
+    msg.toparena_money = int(row["toparena_money"])
+    if guild_name is not None:
+        msg.guild_name = guild_name
     # LevelManager:readLastLevelInfo: 0 means a fresh account and the client
     # starts the player at the first stage of chapter 1. Otherwise it is the
     # stage entry of the last stage cleared and the client computes the unlock
@@ -200,7 +211,17 @@ def build_query_myself_res(
     msg = registry.message_class("QueryMyselfRes")(
         status=0, guild=0, mail_new=1 if unread else 0
     )
-    msg.player.CopyFrom(build_client_player(registry, row))
+    guild_name = None
+    if int(row["guild_id"]):
+        guild = conn.execute(
+            "SELECT name FROM guilds WHERE id = ?", (int(row["guild_id"]),)
+        ).fetchone()
+        if guild is None:
+            raise KeyError(
+                f"player {player_id} names guild {row['guild_id']}, which has no guilds row"
+            )
+        guild_name = str(guild["name"])
+    msg.player.CopyFrom(build_client_player(registry, row, guild_name))
     msg.player.signet_fight_cnt = signet_fight_count(cfg, row, now)
     msg.stats.CopyFrom(build_daily_stats(registry, row, today))
     for signet_row in conn.execute(

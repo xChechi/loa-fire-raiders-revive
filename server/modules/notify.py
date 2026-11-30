@@ -1,9 +1,9 @@
 """Server-to-client pushes: 5_2008, 5_2036, 5_2012.
 
 5_2008 ClientNotification idents (RoleData.lua:21-38): 1 player, 2 hero,
-3 angel, 4 item, 6 task, 7 mail, 9 hero base unit, 10 red points. Idents 1, 2,
-3, 9 and 10 share the byte-indexed flag mask of flags_for, each over its own
-field order.
+3 angel, 4 item, 6 task, 7 mail, 9 hero base unit, 10 red points, 11 arena
+rank (RoleData.lua:29). Idents 1, 2, 3, 9, 10 and 11 share the byte-indexed
+flag mask of flags_for, each over its own field order.
 
 These are notify ids with no paired Req, so they are queued on the session and
 written by the dispatcher through Session.send.
@@ -26,6 +26,7 @@ IDENT_TASK = 6
 IDENT_MAIL = 7
 IDENT_BASE = 9
 IDENT_RED_POINT = 10
+IDENT_ARENA = 11
 
 # ClientPlayer.PLAYER_FIELD_DIC, verbatim and in order. The 1-based index into
 # this tuple is the bit RoleData:onPlayerInfoChange tests.
@@ -208,6 +209,18 @@ def red_points(registry: Registry, session: Session, refer: int, points: dict) -
     )
     for slot in slots:
         msg.data.append(float(points[slot]))
+    fill_required(msg)
+    session.queue(5, 2008, msg)
+
+
+def arena_rank_changed(registry: Registry, session: Session, rank: int) -> None:
+    """Ident 11 NOTIFICATION_ARENA_CHANGED (RoleData.lua:29, 287-289): the
+    listener (ArenaCtr.lua:311-334) tests bit 1 of the first flag byte and
+    takes data[1] as the player's new arena rank."""
+    msg = registry.message_class("ClientNotification")(
+        ident=IDENT_ARENA, flags=flags_for(["rank"], ("rank",))
+    )
+    msg.data.append(float(rank))
     fill_required(msg)
     session.queue(5, 2008, msg)
 

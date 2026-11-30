@@ -500,3 +500,67 @@ def test_every_wave4_drop_category_is_grantable(cfg) -> None:
     assert len(item._checked(cfg, prizes)) == len(prizes)
     assert sorted(triples(630010)) == [(9, 0, 120), (81, 0, 10)]
     assert sorted(triples(640010)) == [(1, 0, 2000), (20, 2300, 18), (20, 2400, 4), (81, 0, 10)]
+
+
+def test_grant_category55_and_59_raise_coins_and_notify(reg, cfg, conn) -> None:
+    # ClientPlayer.COST_TOP_ARENA_TYPE 55 巅峰竞技场代币 and COST_SOCIATYSHOP_TYPE
+    # 59 公会竞技代币 (ClientPlayer.lua:152-153); the client reads them as
+    # toparena_money / guild_money (ClientPlayer.lua:660-663, PLAYER_FIELDS).
+    from server.modules import item, notify
+
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_prizes(conn, cfg, pid, [(55, 0, 10), (59, 0, 1)])
+    out = grant_prizes(conn, cfg, pid, [(55, 0, 90), (59, 0, 299)])
+    row = conn.execute("SELECT toparena_money, guild_money FROM players").fetchone()
+    assert (int(row[0]), int(row[1])) == (100, 300)
+    assert out["coins"] == {"toparena_money": 100, "guild_money": 300}
+    session = _session()
+    item.announce(reg, session, out)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert msg.flags == notify.flags_for(["guild_money", "toparena_money"])
+    assert list(msg.data) == [300.0, 100.0]       # PLAYER_FIELDS order: guild_money first
+
+
+def test_every_wave5_drop_category_is_grantable(cfg) -> None:
+    """Every Wave 5 prize source passes grant_prizes' vetting: the arena
+    daily rank drops and ARENA_SCORE_PRIZE drops (1, 9, 20, 51), the guild
+    active rewards (1, 20, 59), the guild-vault level prizes (prize triples
+    1, 9, 20, 51) and rank drops (70), and the ancient-arena coin amounts
+    (toparena_rank_prize_info.amount, paid as category 55)."""
+    from server.modules import item
+
+    def triples(drop_id):
+        return [(int(r["drop_type"]), int(r["item_id"]), int(r["amount"]))
+                for g in cfg.drop_groups(int(drop_id))
+                for r in cfg.drop_rows(int(g["drop_group_id"]))]
+
+    def column(table, name):
+        return [int(r[name]) for r in cfg.conn(table).execute(f"SELECT {name} FROM {table}")]
+
+    sources = {
+        "arena rank": column("arena_daily_rank_prize_info", "drops"),
+        "arena score": [int(t.split("|")[1])
+                        for t in cfg.variable("ARENA_SCORE_PRIZE").split(",")],
+        "guild active": column("guild_active_reward_info", "reward"),
+        "gve one": column("guildlevel_one_fight_prize_info", "drops"),
+        "gve all": column("guildlevel_all_fight_prize_info", "drops"),
+    }
+    seen = {}
+    prizes = []
+    for name, drop_ids in sources.items():
+        got = [t for d in drop_ids for t in triples(d)]
+        assert all(triples(d) for d in drop_ids), name
+        seen[name] = {c for c, _r, _a in got}
+        prizes += got
+    gve_levels = [cfg.guildlevel_prize(e) for e in column("guildlevel_prize_info", "entry")]
+    seen["gve level"] = {c for c, _r, _a in gve_levels}
+    prizes += gve_levels
+    prizes += [(item.CATEGORY_TOPARENA_MONEY, 0, a)
+               for a in column("toparena_rank_prize_info", "amount")]
+    assert seen == {
+        "arena rank": {1, 9, 51}, "arena score": {1, 20, 51},
+        "guild active": {1, 20, 59}, "gve one": {70}, "gve all": {70},
+        "gve level": {1, 9, 20, 51},
+    }
+    assert len(item._checked(cfg, prizes)) == len(prizes)
