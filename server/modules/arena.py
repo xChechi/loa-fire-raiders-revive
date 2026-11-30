@@ -93,6 +93,18 @@ bots.bot(seed, r), so the bot now at the player's old rank is a new one. A
 refresh moves players.arena_seed on by one, so the same ranks field new bots
 (seed s+1 at rank r never repeats seed s, bots.py seeds Random(s x 2001 + r)).
 
+Best rank (O-W5-4): a new best pays floor(ARENA_BESTRANK_DIAMOND_AWARD x
+(old best - new best) / LADDER) diamonds straight away, in ArenaFightRes.
+diamond with max_up_rank = old best - new best; no mail 1130. The panel it
+opens says d00097 "奖励将通过邮件发放" (ArenaNewRankPanel.lua:119), so the
+stock server mailed it (1130 "最高排名为|名，上升了|名"); the owner may
+switch to that.
+
+Dailies (O-W5-5, roll_day): counts, score and prize mask start again at
+05:00; reached and unclaimed score tiers go out by mail 1120 at that roll;
+mail 1110 pays the rank tier once per 21:00 on the first arena request
+after it.
+
 Refusals (language.db, table language): 327957 未满足此玩法的等级, 331014
 挑战次数不够, 331009 战斗冷却中, 331010 没有战斗冷却, 327941 英雄不存在, 328457
 女神不存在, 338030 阵容不合法 (an empty or duplicated line-up), 331011 没有敌人
@@ -113,7 +125,7 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import bots, events, fightreport, hero, item, notify, shop, team
+from server.modules import bots, drops, events, fightreport, hero, item, mail, notify, shop, team
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -143,6 +155,10 @@ STATUS_SCORE_SHORT = 331521          # 竞技场积分不够
 STATUS_CLAIMED = 332034              # 奖励已领取
 
 DAY_HOUR = 5                         # daily counters roll at 05:00 (O-W3-9)
+RANK_MAIL_HOUR = 21                  # mail 1110 "截止至本日21:00"
+MAIL_RANK = 1110                     # 竞技场每日排名奖励, body = rank
+MAIL_SCORE = 1120                    # 竞技场每日积分奖励, body = score
+SCORE_PRIZE_KEY = "ARENA_SCORE_PRIZE"
 
 
 def enemy_ranks(rank: int) -> list[int]:
@@ -155,6 +171,58 @@ def enemy_ranks(rank: int) -> list[int]:
         if r < int(rank) and r not in out:
             out.append(r)
     return out
+
+
+def score_tiers(cfg: Config) -> list[tuple[int, int]]:
+    """ARENA_SCORE_PRIZE as (score, drop id) in stock order; bit k of
+    prize_mask is tier k (ArenaData.lua:64-72)."""
+    raw = cfg.variable(SCORE_PRIZE_KEY)
+    if raw in (None, ""):
+        raise KeyError(f"variables.{SCORE_PRIZE_KEY} is missing")
+    return [(int(s), int(d)) for s, d in (t.split("|") for t in str(raw).split(","))]
+
+
+def roll_day(
+    registry: Registry, cfg: Config, conn: sqlite3.Connection, session: Session | None,
+    pid: int, now: float, rng: random.Random | None = None,
+) -> None:
+    """The arena's daily turns (O-W5-5), for an existing arena row. At the
+    05:00 roll the reached and unclaimed ARENA_SCORE_PRIZE tiers of the day
+    that ends are mailed (1120, body = that day's score), then the counts,
+    score and prize mask start again. After 21:00 the rank tier's drops of
+    arena_daily_rank_prize_info are mailed once for that day (1110, body =
+    the rank at sending time). Called by every arena request; the login
+    call is C1's."""
+    row = conn.execute("SELECT * FROM arena WHERE player_id = ?", (int(pid),)).fetchone()
+    if row is None:
+        return
+    sent = False
+    today = db.day_key(DAY_HOUR, now)
+    if row["day"] != today:
+        score, mask = int(row["score"]), int(row["prize_mask"])
+        unclaimed = [
+            d for k, (s, d) in enumerate(score_tiers(cfg)) if score >= s and not mask & (1 << k)
+        ]
+        if row["day"] and unclaimed:
+            prizes = [t for d in unclaimed for t in drops.as_triples(drops.roll(cfg, d, rng))]
+            mail.deliver(conn, cfg, pid, MAIL_SCORE, prizes, int(now), body=str(score))
+            sent = True
+        conn.execute(
+            "UPDATE arena SET day = ?, daily_count = 0, paid_count = 0, refresh_count = 0,"
+            " score = 0, prize_mask = 0 WHERE player_id = ?", (today, int(pid)),
+        )
+        log.info("arena day %s for player %d: day %s ended at score %d, unclaimed drops %s",
+                 today, pid, row["day"], score, unclaimed)
+    mail_day = db.day_key(RANK_MAIL_HOUR, now)
+    if row["rank_mail_day"] != mail_day:
+        rank = int(row["rank"])
+        prizes = drops.as_triples(drops.roll(cfg, cfg.arena_rank_prize(rank), rng))
+        mail.deliver(conn, cfg, pid, MAIL_RANK, prizes, int(now), body=str(rank))
+        conn.execute("UPDATE arena SET rank_mail_day = ? WHERE player_id = ?", (mail_day, int(pid)))
+        sent = True
+    conn.commit()
+    if sent and session is not None:
+        notify.mail_arrived(registry, session)
 
 
 def handlers(
@@ -271,12 +339,14 @@ def handlers(
         return heroes, angel
 
     # --- the row -------------------------------------------------------------
-    def _ensure(player_row, now: float):
-        """The player's arena row, created at LADDER + 1 on the first call."""
+    def _ensure(session: Session | None, player_row, now: float):
+        """The player's arena row, created at LADDER + 1 on the first call and
+        rolled through roll_day on every later one."""
         pid = int(player_row["id"])
         row = _arena(pid)
         if row is not None:
-            return row
+            roll_day(registry, cfg, conn, session, pid, now, rng)
+            return _arena(pid)
         if int(player_row["arena_seed"]) == 0:
             conn.execute(
                 "UPDATE players SET arena_seed = ? WHERE id = ?",
@@ -287,7 +357,7 @@ def handlers(
             "INSERT INTO arena (player_id, rank, best_rank, defence, day, rank_mail_day)"
             " VALUES (?, ?, ?, ?, ?, ?)",
             (pid, rank, rank, json.dumps(_default_defence(pid)),
-             db.day_key(DAY_HOUR, now), db.day_key(21, now)),
+             db.day_key(DAY_HOUR, now), db.day_key(RANK_MAIL_HOUR, now)),
         )
         conn.commit()
         log.info("player %d joins the arena at rank %d", pid, rank)
@@ -300,7 +370,7 @@ def handlers(
         if _locked(row):
             return _refuse(name, cmd, pid, STATUS_LOCKED, f"level {row['level']}"), None, None
         now = now_of()
-        arena_row = _ensure(row, now)
+        arena_row = _ensure(session, row, now)
         return conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone(), arena_row, now
 
     # --- bots on the wire ----------------------------------------------------
@@ -464,7 +534,7 @@ def handlers(
                         pid, STATUS_LOCKED)
             fill_required(res)
             return res
-        arena_row = _ensure(row, now_of())
+        arena_row = _ensure(session, row, now_of())
         power = _defence_power(pid, arena_row)
         for r, b in _top(pid, arena_row):
             if b is None:
@@ -639,6 +709,83 @@ def handlers(
         fill_required(res)
         return res
 
+    # --- dailies -------------------------------------------------------------
+    def _pay_diamonds(session: Session, row, cost: int) -> None:
+        db.spend(conn, int(row["id"]), diamond=cost)   # commits the caller's UPDATE too
+        notify.player_changed(registry, session, {"diamond": int(row["diamond"]) - cost})
+
+    def buy(session: Session, req):
+        name = "ArenaBuyFightRes"
+        row, arena_row, now = _enter(session, name, "7_3015")
+        if arena_row is None:
+            return row
+        pid, paid = int(row["id"]), int(arena_row["paid_count"])
+        if paid >= _int("ARENA_MAX_ATTACK_COUNT"):
+            return _refuse(name, "7_3015", pid, STATUS_BUY_CAP, f"{paid} buys today")
+        cost = shop.refresh_cost(_variable("ARENA_ATTACK_COST"), paid)
+        if int(row["diamond"]) < cost:
+            return _refuse(name, "7_3015", pid, STATUS_NO_DIAMOND,
+                           f"buy {paid + 1} costs {cost}, has {row['diamond']}")
+        conn.execute("UPDATE arena SET paid_count = paid_count + 1 WHERE player_id = ?", (pid,))
+        _pay_diamonds(session, row, cost)
+        log.info("7_3015 player %d buys fight %d for %d diamonds", pid, paid + 1, cost)
+        res = M(name)(status=STATUS_OK)
+        fill_required(res)
+        return res
+
+    def reset_cd(session: Session, req):
+        name = "ArenaResetCdRes"
+        row, arena_row, now = _enter(session, name, "7_3017")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        if int(arena_row["cd_until"]) <= now:
+            return _refuse(name, "7_3017", pid, STATUS_NO_COOLDOWN, "no cooldown running")
+        cost = _int("ARENA_ATTACK_CD_COST")
+        if int(row["diamond"]) < cost:
+            return _refuse(name, "7_3017", pid, STATUS_NO_DIAMOND,
+                           f"reset costs {cost}, has {row['diamond']}")
+        conn.execute("UPDATE arena SET cd_until = 0 WHERE player_id = ?", (pid,))
+        _pay_diamonds(session, row, cost)
+        log.info("7_3017 player %d resets the cooldown for %d diamonds", pid, cost)
+        res = M(name)(status=STATUS_OK)
+        fill_required(res)
+        return res
+
+    def score_prize(session: Session, req):
+        name = "ArenaScorePrizeRes"
+        row, arena_row, now = _enter(session, name, "7_3019")
+        if arena_row is None:
+            return row
+        pid, want = int(row["id"]), int(req.score)
+        score, mask = int(arena_row["score"]), int(arena_row["prize_mask"])
+        tiers = score_tiers(cfg)
+        k = next((i for i, (s, _d) in enumerate(tiers) if s == want), None)
+        if k is None or score < want:
+            return _refuse(name, "7_3019", pid, STATUS_SCORE_SHORT,
+                           f"tier {want} ({'no such tier' if k is None else 'not reached'}),"
+                           f" score {score}")
+        if mask & (1 << k):
+            return _refuse(name, "7_3019", pid, STATUS_CLAIMED, f"tier {want} claimed")
+        prizes = drops.as_triples(drops.roll(cfg, tiers[k][1], rng))
+        conn.execute("UPDATE arena SET prize_mask = ? WHERE player_id = ?", (mask | 1 << k, pid))
+        # grant_prizes vets the whole list before it writes, and commits the mask with it
+        changed = item.grant_prizes(conn, cfg, pid, prizes)
+        for hero_row_id in changed["heroes"]:
+            hero_row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hero_row_id,)).fetchone()
+            notify.hero_added(registry, session,
+                              hero.build_client_hero(registry, cfg, hero_row, conn=conn))
+        item.announce(registry, session, changed)
+        notify.items_changed(registry, session, changed["items"])
+        notify.player_changed(registry, session, {
+            "gold": changed["gold"], "diamond": changed["diamond"], "energy": changed["energy"],
+        })
+        log.info("7_3019 player %d claims score tier %d (drop %d): %s",
+                 pid, want, tiers[k][1], prizes)
+        res = M(name)(status=STATUS_OK)
+        fill_required(res)
+        return res
+
     return {
         (7, 3001): join,
         (7, 3003): refresh,
@@ -647,6 +794,9 @@ def handlers(
         (7, 3009): adjust,
         (7, 3011): fight,
         (7, 3013): records,
+        (7, 3015): buy,
+        (7, 3017): reset_cd,
+        (7, 3019): score_prize,
         (7, 3023): self_rank,
         (7, 3025): ladder,
     }

@@ -394,3 +394,128 @@ def test_records_list_the_last_5(reg, world) -> None:
     assert r.enemy_nickname.endswith(" 1900") and r.enemy_level == 30
     assert r.fight_time == int(T0) + 5 * 181
     res.SerializeToString()
+
+
+# --- commit 3: the dailies --------------------------------------------------
+
+def _mails(conn, pid):
+    return [(r["entry"], r["body"], json.loads(r["attachments"])) for r in conn.execute(
+        "SELECT * FROM mails WHERE player_id = ? ORDER BY id", (pid,))]
+
+
+def test_cooldown_refused_331009_and_reset_costs_100(reg, world) -> None:
+    conn, pid, handlers, session, _ = world
+    _join(reg, world)
+    reset = lambda: handlers[(7, 3017)](session, _req(reg, "ArenaResetCdReq"))  # noqa: E731
+    assert reset().status == 331010
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 331009
+    res = reset()
+    assert res.status == 0
+    assert _diamond(conn, pid) == 10000 - 100
+    assert _arena_row(conn, pid)["cd_until"] == 0
+    assert reset().status == 331010
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+    conn.execute("UPDATE players SET diamond = 99 WHERE id = ?", (pid,))
+    conn.commit()
+    assert reset().status == 327938
+    assert _diamond(conn, pid) == 99
+    res.SerializeToString()
+
+
+def test_buy_fight_tiers(reg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    _join(reg, world)
+    buy = lambda: handlers[(7, 3015)](session, _req(reg, "ArenaBuyFightReq"))  # noqa: E731
+    # ARENA_ATTACK_COST 200|2,400|2,...: two buys at 200, then 400
+    for _ in range(3):
+        assert buy().status == 0
+    assert _diamond(conn, pid) == 10000 - 200 - 200 - 400
+    assert _arena_row(conn, pid)["paid_count"] == 3
+    # 5 + 3 fights now
+    for _ in range(8):
+        assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+        clock.now += 181
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 331014
+    conn.execute("UPDATE players SET diamond = 10 WHERE id = ?", (pid,))
+    conn.commit()
+    assert buy().status == 327938
+    conn.execute("UPDATE arena SET paid_count = 99 WHERE player_id = ?", (pid,))
+    conn.execute("UPDATE players SET diamond = 100000 WHERE id = ?", (pid,))
+    conn.commit()
+    res = buy()
+    assert res.status == 331015 and _diamond(conn, pid) == 100000
+    res.SerializeToString()
+
+
+def test_score_prize_once(reg, world) -> None:
+    conn, pid, handlers, session, _ = world
+    _join(reg, world)
+    claim = lambda s: handlers[(7, 3019)](session, _req(reg, "ArenaScorePrizeReq", score=s))  # noqa: E731
+    assert claim(2).status == 331521
+    _fight(reg, world, 1900, WEAK_LINE)          # ARENA_FAIL_SCORE 2
+    items_before = conn.execute("SELECT COUNT(*) FROM items WHERE player_id = ?", (pid,)).fetchone()[0]
+    res = claim(2)
+    assert res.status == 0
+    assert _arena_row(conn, pid)["prize_mask"] == 0b1
+    gold_or_items = conn.execute(
+        "SELECT gold FROM players WHERE id = ?", (pid,)).fetchone()[0] > 0 or conn.execute(
+        "SELECT COUNT(*) FROM items WHERE player_id = ?", (pid,)).fetchone()[0] > items_before
+    assert gold_or_items
+    assert claim(2).status == 332034
+    assert claim(4).status == 331521
+    assert claim(3).status == 331521             # not a tier
+    assert _arena_row(conn, pid)["prize_mask"] == 0b1
+    assert _join(reg, world).prize_score == 0b1
+    res.SerializeToString()
+
+
+def test_rank_mail_once_after_21h(reg, cfg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    _join(reg, world)
+    assert _mails(conn, pid) == []
+    clock.now = datetime(2026, 11, 30, 20, 59).timestamp()
+    _join(reg, world)
+    assert _mails(conn, pid) == []
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    session.outbox.clear()
+    _join(reg, world)
+    _join(reg, world)
+    mails = _mails(conn, pid)
+    assert [(e, b) for e, b, _ in mails] == [(1110, "2001")]
+    assert mails[0][2], "mail 1110 carries the rank tier's drops"
+    assert _pushes(session, 7)
+    clock.now = datetime(2026, 12, 1, 3, 0).timestamp()
+    _join(reg, world)
+    assert len(_mails(conn, pid)) == 1
+    clock.now = datetime(2026, 12, 1, 21, 0).timestamp()
+    _join(reg, world)
+    assert [e for e, _, _ in _mails(conn, pid)] == [1110, 1110]
+
+
+def test_day_reset_at_5am(reg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    _join(reg, world)
+    handlers[(7, 3015)](session, _req(reg, "ArenaBuyFightReq"))
+    handlers[(7, 3003)](session, _req(reg, "ArenaGetEnemyReq"))
+    _fight(reg, world, 1900, WEAK_LINE)
+    clock.now += 181
+    _fight(reg, world, 1900, WEAK_LINE)          # score 4: tiers 2 and 4 reached
+    handlers[(7, 3019)](session, _req(reg, "ArenaScorePrizeReq", score=2))
+    clock.now = datetime(2026, 12, 1, 4, 59).timestamp()
+    _join(reg, world)
+    row = _arena_row(conn, pid)
+    assert (row["daily_count"], row["score"], row["prize_mask"]) == (2, 4, 0b1)
+    clock.now = datetime(2026, 12, 1, 5, 0).timestamp()
+    res = _join(reg, world)
+    assert (res.daily_count, res.paid_count, res.refresh_count, res.score, res.prize_score) == (
+        0, 0, 0, 0, 0)
+    assert res.rank == 2001
+    # mail 1120 pays the reached tier 4 that was not claimed; 1110 for 30-11 21:00
+    mails = _mails(conn, pid)
+    assert sorted(e for e, _, _ in mails) == [1110, 1120]
+    (score_mail,) = [m for m in mails if m[0] == 1120]
+    assert score_mail[1] == "4" and score_mail[2]
+    clock.now = datetime(2026, 12, 1, 6, 0).timestamp()
+    _join(reg, world)
+    assert len(_mails(conn, pid)) == 2
