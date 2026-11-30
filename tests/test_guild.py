@@ -253,7 +253,8 @@ def test_donate_gold_5_a_day(reg, settings, cfg, world, caplog) -> None:
     assert (res.tech.level, res.tech.exp) == (1, 15)
     techs = h[(5, 2461)](session, reg.message_class("QueryGuildTechReq")())
     assert (techs.gold_donate_times, techs.diamond_donate_times) == (5, 0)
-    assert [(t.building, t.effect_type, t.level, t.exp) for t in techs.techs] == [(11000, 3, 1, 15)]
+    assert [(t.building, t.effect_type, t.level, t.exp) for t in techs.techs] == [
+        (11000, 3, 1, 15), (11000, 4, 1, 0)]
     # the 05:00 roll gives 5 more
     tomorrow = guild.handlers(reg, settings, conn, cfg, clock=lambda: NOW + 86400)
     assert tomorrow[(5, 2461)](session, reg.message_class("QueryGuildTechReq")()).gold_donate_times == 0
@@ -288,6 +289,54 @@ def test_donate_locked_tech_refused_333614(reg, settings, cfg, world, caplog) ->
     assert "333614" in caplog.text
     assert int(_player(conn, pid)["gold"]) == 1_000_000
     assert int(_player(conn, pid)["guild_money"]) == 0
+
+
+def _techs(reg, h, session):
+    res = h[(5, 2461)](session, reg.message_class("QueryGuildTechReq")())
+    res.SerializeToString()
+    return [(t.building, t.effect_type, t.level, t.exp) for t in res.techs]
+
+
+def test_research_lists_every_unlocked_line(reg, settings, cfg, world) -> None:
+    """SociatyResearchBox.lua:71-83 draws a building locked when the answer
+    has no tech for it, so a fresh guild gets every line its level has
+    unlocked at level 1, exp 0 (DonateBox.lua:103-106 looks the row up at
+    that level), and nothing above its level."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    assert _techs(reg, h, session) == []                   # guild level 1 < 15
+    _guild_at(conn, pid, 18)
+    assert _techs(reg, h, session) == [                    # unlock 17, 15, 18
+        (10000, 1, 1, 0), (10000, 2, 1, 0), (11000, 3, 1, 0), (11000, 4, 1, 0),
+        (21000, 7, 1, 0), (21000, 8, 1, 0)]
+    _guild_at(conn, pid, 22)
+    assert len(_techs(reg, h, session)) == 11
+
+
+def test_research_shows_a_donated_line(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    gid = int(_player(conn, pid)["guild_id"])
+    conn.execute(
+        "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+        " VALUES (?, 11000, 4, 3, 7)", (gid,))
+    conn.commit()
+    assert _techs(reg, h, session) == [(11000, 3, 1, 0), (11000, 4, 3, 7)]
+
+
+def test_donate_line_above_guild_level_refused_333614(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)                               # 10000 unlocks at 17
+    assert (10000, 1) not in [t[:2] for t in _techs(reg, h, session)]
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        _donate(reg, h, session, 1, line=(10000, 1))
+    assert "333614" in caplog.text
+    assert int(_player(conn, pid)["gold"]) == 1_000_000
 
 
 def test_donation_levels_the_tech(reg, settings, cfg, world) -> None:

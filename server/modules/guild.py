@@ -92,11 +92,10 @@ Research (5_2461 QueryGuildTechReq, 5_2463 DonateGuildTechReq):
   no tech exp. That is the client's rule, so 333617 is never answered.
 - A level step needs the next row's unlock_level <= the guild level; until
   then exp stops at the row's exp (the server's choice; no client path).
-- 5_2461 lists only the lines with a guild_techs row. Listing every line the
-  guild level has unlocked needs all (building, effect_type) pairs of
-  guild_technology_info, a lookup Config does not have (stopped, reported for
-  an A5b): until then the client draws every building locked, so 5_2463 is
-  not reachable from the stock client.
+- 5_2461 lists every line of Config.guild_tech_lines whose level-1
+  unlock_level <= the guild level, at its guild_techs state or level 1, exp
+  0. Lines above the guild level are omitted, so their building is drawn
+  locked (SociatyResearchBox.lua:71-83) and 5_2463 is not sent for them.
 
 Activity (O-W5-7) and active rewards (5_2475 ActiveRewardReq):
 
@@ -502,10 +501,12 @@ def handlers(
         return (int(row["level"]), int(row["exp"])) if row is not None else (1, 0)
 
     def techs(session: Session, req):
-        """The stored research lines and today's donation counts. A line
-        never donated to has no guild_techs row and is not listed: listing it
-        needs every (building, effect_type) of guild_technology_info, a
-        lookup Config does not have (reported for A5b)."""
+        """Every research line the guild level has unlocked (its level-1
+        unlock_level <= the guild level), at its guild_techs state or level 1,
+        exp 0, and today's donation counts. A locked line is omitted: the
+        client draws a building locked exactly when the answer has no tech for
+        it (SociatyResearchBox.lua:71-83), and DonateBox.lua:103-106 needs a
+        guild_technology_info row at the sent level, which starts at 1."""
         name = "QueryGuildTechRes"
         res = registry.message_class(name)(donate_cooldown=0)
         player = _player(session)
@@ -514,12 +515,13 @@ def handlers(
             _warn(name, STATUS_NO_GUILD, "no guild")
             fill_required(res)
             return res
-        for row in conn.execute(
-            "SELECT * FROM guild_techs WHERE guild_id = ? ORDER BY building, effect_type",
-            (int(guild["id"]),),
-        ):
-            res.techs.add(building=int(row["building"]), effect_type=int(row["effect_type"]),
-                          level=int(row["level"]), exp=int(row["exp"]))
+        guild_id, guild_level = int(guild["id"]), int(guild["level"])
+        for line in cfg.guild_tech_lines():
+            if int(line["unlock_level"]) > guild_level:
+                continue
+            building, effect_type = int(line["building"]), int(line["effect_type"])
+            level, exp = _tech_state(guild_id, building, effect_type)
+            res.techs.add(building=building, effect_type=effect_type, level=level, exp=exp)
         counters = daily(conn, int(player["id"]), now_of())
         res.gold_donate_times = counters["gold_donations"]
         res.diamond_donate_times = counters["diamond_donations"]

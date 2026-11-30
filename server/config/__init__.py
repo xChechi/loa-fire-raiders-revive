@@ -553,6 +553,25 @@ class Config:
             "guild_technology_info", "WHERE building = ? AND effect_type = ? AND level = ?",
             (int(building), int(effect_type), int(level)))
 
+    def guild_tech_lines(self) -> list:
+        """Every (building, effect_type) research line of guild_technology_info
+        (11 in stock), as its level-1 row (unlock_level, exp), by building and
+        effect_type. Full scan keyed on the data columns; a line without a
+        level-1 row is a config error."""
+        rows = self._all(
+            "guild_technology_info", "guild_technology_info",
+            "ORDER BY building, effect_type, level", ())
+        if not rows:
+            raise KeyError("guild_technology_info has no rows")
+        lines: dict[tuple[int, int], object] = {}
+        for row in rows:
+            lines.setdefault((int(row["building"]), int(row["effect_type"])), row)
+        for (building, effect_type), row in lines.items():
+            if int(row["level"]) != 1:
+                raise KeyError(
+                    f"guild_technology_info ({building}, {effect_type}) has no level 1")
+        return list(lines.values())
+
     def guild_active_rewards(self) -> list:
         """guild_active_reward_info (active_val, reward drop id), lowest first."""
         rows = self._all(

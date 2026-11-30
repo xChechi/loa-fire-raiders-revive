@@ -651,6 +651,20 @@ def test_config_guild_level_entry_is_text_cast(cfg) -> None:
         (10000, 1330000), (20000, 1330100), (40000, 1330200)]
 
 
+def test_config_guild_tech_lines_are_every_pair_at_level_1(cfg) -> None:
+    """Every (building, effect_type) of guild_technology_info, as its level-1
+    row (unlock_level, exp), checked against a full scan (standing rule 8)."""
+    lines = cfg.guild_tech_lines()
+    pairs = {(int(r["building"]), int(r["effect_type"]))
+             for r in cfg.conn("guild_technology_info").execute(
+                 "SELECT building, effect_type FROM guild_technology_info")}
+    assert [(int(r["building"]), int(r["effect_type"])) for r in lines] == sorted(pairs)
+    assert len(lines) == 11
+    assert all(int(r["level"]) == 1 for r in lines)
+    assert [(int(r["building"]), int(r["effect_type"]), int(r["unlock_level"]), int(r["exp"]))
+            for r in lines[:3]] == [(10000, 1, 17, 120), (10000, 2, 17, 200), (11000, 3, 15, 60)]
+
+
 def test_config_gve_has_18_chapters_of_one_stage_each(cfg) -> None:
     """The plan named this "18 chapters of 7 stages (GUILDLEVEL_LEVEL_CNT
     4+2+1)". The stock data says otherwise: each chapter_info type-10 chapter
