@@ -1782,6 +1782,68 @@ sources). `QA-DELETE-ME-prep-c72.txt`, `QA-DELETE-ME-prep-L40.txt`. Logs: `serve
 `sha1-after.txt`. Helpers as run 17 with paths changed. Frames:
 `docs/screens/en-2026-11-30-run18/` (34 frames, JPEG q85).
 
+### Run 19 (30-11-2026): positive bot ids and add-friend in the client
+
+Same AVD `LOA_API30` (cold boot `-no-snapshot-load`, qemu pid 40888), same APK: `git log
+913ef9b..HEAD -- client/` printed nothing, so the patch-29 build stayed installed
+(`lastUpdateTime` 30-11-2026 10:45:14, no rebuild). Server: `master` HEAD **`2196ba1`**, exported
+with `git archive HEAD` into `C:/tmp/loa-run19/srv/` (`settings.toml` copied from run 18, no
+junctions), served by run 8's `throwaway_server.py` (launcher pid 4392, listener pid 21016, stopped
+at the end). Under test since run 18's `913ef9b`/`c0ed052`, both server-only: `a2b10a8` (every bot's
+`player_id` is `BOT_OBJ_BASE + rank` = 2,000,000,000 + rank in the arena, the ancient arena and the
+leaderboards; `bots.bot_rank_of` still reads -rank and 2**32 - rank) and `2196ba1` (`5_2613
+FriendApplyReq` answered with an empty `FriendApplyRes` and a WARNING). No repo code changed.
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `14:55:01` and the same at
+`15:14:47`. The rows ran from `14:57` to `15:14` on `throwaway-c72.db`, a copy of run 18's
+`prep-c72.db` (level 72, arena rank 1805, ancient rank 1900, guild 1 exp 0; no row inserted). Single
+deliberate taps, each followed by a screenshot; no tap loop.
+
+**Outcome: the run-18 encode error is gone. Every bot row now carries `player_id` 2000000000 + rank
+in the client (arena ladder, arena cards, ancient arena enemies and its ladder), the arena ladder
+row popup sends `5_2619` for rows 4 and 1 with `LUA ERROR` 0, Details still opens, and Add Friend
+sends `5_2613`, gets the empty `5_2614` and floats "Player found, waiting for their response...".
+Arena and ancient arena fights resolve by power and move the rank. The friends window's search
+sends the same `5_2613` and the client floats the same message for a name nobody has. Server
+`Traceback|ERROR` 0; one unanswered id, new to the record: `5_2611 FriendQueryReq` (the friends
+window's list). One `LUA ERROR`, the known 15:00 city background swap (run 14 finding 3).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Arena ladder → bot row → popup → Details → Add Friend | **PASS** | Arena (`14:58:39 7_3001 player 1: rank 1805, enemies [1714, 1624, 1444, 1263]`) → 排行 → head of row 4: the row's dump reads `"player_id" = 2000000004`, then `id_5_2619` / `FriendVerifyReq` sent and `5_2620` back; popup Details / Add Friend, `LUA ERROR` 0 (run 18: `protobuf.lua:248: negative number : -4`). Details → `7_3007`/`7_3008`: Cerberus 4, Rank 4, **Power 44348**, five heroes + angel + empty sixth slot. Row 1: `"player_id" = 2000000001`, `5_2619` → `5_2620`, Details: Rose Knight 1, Rank 1, Power 42081. Add Friend on row 1 → `15:00:55 WARNING loa.activity 5_2613 FriendApplyReq for 'Rose Knight 1': no friend system (Wave 6); FriendApplyRes has no status, answering it empty`; the client gets `key=5_2614, len=0`, the popup closes and "Player found, waiting for their response..." floats (the panel's own h05010 on send). `LUA ERROR` 0 in the row and add-friend captures. | `r1-03-ladder`, `r1-04-row4-popup`, `r1-05-details-rank4`, `r1-07-row1-popup`, `r1-08-details-rank1`, `r1-10-addfriend-tapped`, `logcat-r1-row4.txt`, `logcat-r1-row1.txt`, `logcat-r1-addfriend.txt` |
+| 2 | Ancient arena: list, ladder row, fight, refresh | **PASS** | Rank 1900, Challenges 4/5: `7_3029` → `7_3030` with enemies `player_id` 2000001805, 2000001710, 2000001520, 2000001330 (ranks 1805/1710/1520/1330). 排行 → row 4 (Cerberus 4) → `7_3047` → `7_3048`: team 1 drawn with Power 44351, teams 2 and 3 as "?" (the client's own `TOP_ARENA_TEAM_HIDE_RULE`, `LineUpTip.lua:90-99`), no encode error (run 18 would have sent -4 into the uint32 `ref_id`). Challenge 1805 (28120) → three line-ups (28072/28093/28196) → `15:08:49 7_3035 player 1 vs rank 1805: [1, 1, 1], rank 1900 -> 1805, coins 380`; sent `"player_id" = 2000001805`; Best Rank panel 1900 → 1805 (+95), Rewards 380; `toparena_money` 460 → **840**. Panel: Rank 1805, 3/5, cooldown 02:08; after it ran out, Refresh "Free" → `7_3039`/`7_3040`, enemies 2000001794/1634/1501/1296, price 10, `refresh_count` 0 → 1. | `r2-01-ancient`, `r2-02-rank`, `r2-03-rank4-lineups`, `r2-05-challenge`, `r2-07-result`, `r2-08-after-fight`, `r2-10-refreshed`, `logcat-r2-*.txt`, `db-after-r2-end.db` |
+| 3 | Friends window: search and add | **PARTIAL** | City → Friends: `15:12:56 no handler for 5_2611 FriendQueryReq, answering a zero stub`; "No friends yet. Go add some!", Friends 0/50. Add Friend → "Enter the nickname of the friend to add" (up to 6 characters); typed `Medusa` (adb `input text`) → OK → `15:13:53 WARNING ... 5_2613 FriendApplyReq for 'Medusa': ... answering it empty`; client `key=5_2614, len=0`, floats "Player found, waiting for their response....", then re-asks `5_2611` → `5_2612` `len=0`, list still empty. No real second player exists, and no bot is named `Medusa` (the bot is "Medusa 2"), yet the client says the player was found: `FriendFindPanel.lua:186-194` floats h05010 for any 5_2614. `LUA ERROR` 0. | `r3-01-friends`, `r3-02-find-panel`, `r3-05-entered`, `r3-06-ok-tapped`, `r3-07-after`, `logcat-r3-search.txt` |
+| 4 | Arena fight against a bot by power | **PASS** | Challenge 1714 (28091), Auto Formation, Start Battle; the client sends `7_3011` with `"playerId" = 2000001714` → `15:01:39 7_3011 player 1 (power 39084) vs bot 1714 (power 28091): win, rank 1805 -> 1714, report 12, 1592 diamonds`; the fight replays to **Victory**, Best Rank 1805 → 1714 (+91), Rewards 1592; diamonds 50,389 → **51,981**; ladder "My Rank:1714"; new enemies 1628/1542/1371/1199. After the 1 min cooldown, Challenge 1628 (51514) → `15:05:08 ... vs bot 1628 (power 51514): loss, rank 1714 -> 1714, report 13, 0 diamonds` → **Defeat**. Each fight `+100 guild activity` (100, 200), guild exp 0 → 200. No `7_3011` result-2 line (the id passed `bot_rank_of`). | `r4-01-lineup`, `r4-03-fight-start`, `r4-04-fight-mid`, `r4-05-fight-end`, `r4-06-after-win`, `r4-08-arena-after`, `r4-10-fight2-end`, `logcat-r4-fight1.txt`, `db-after-r4-fights.db` |
+| 5 | Greps and the unanswered ids | **PASS** (server) / logcat 1, known | `grep -cE "Traceback\|ERROR"` = **0** in `server-c72.err.log` (48 lines) and `server-c72.out.log` (empty). Logcat `FATAL` 0 in all 14 captures; `LUA ERROR` 0 in 13, **1** in `logcat-r1-details1.txt`: `15:00:16 MainScene...:1040: error in function 'setDisplayFrame'. argument #2 is 'string'; 'CCSpriteFrame' expected` in `changeBgHdr` ← `MainSceneData checkTimeHdr`, the city's 15:00 background swap (run 14 finding 3), not the arena. Unanswered: run 18 `5_2613` → run 19 only **`5_2611 FriendQueryReq`** ×1 (the friends window; its second ask after the search is not logged again). WARNINGs: the two `5_2613` lines and `5_2041 guide_id 10159/10330/10500/10540/10580 has no new_player_guide_info row` ×2 each (the battle-end burst, as in run 18). | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **The run-18 encode error is fixed.** `a2b10a8`'s `BOT_OBJ_BASE + rank` reaches the client on
+   every bot list, and the uint32 fields `FriendVerifyReq.id` (5_2619) and
+   `QueryTopArenaLineupReq.ref_id` (7_3047) take it; the int32 fields of `7_3007`, `7_3011` and
+   `7_3035` take it too (all answered, ranks moved).
+2. **Add Friend now gets an answer, and the client claims success.** Both the popup
+   (`AddFriendPanel.lua:176-178`, floats on send) and the friends window's search
+   (`FriendFindPanel.lua:186-194`, floats on any `5_2614`) show "Player found, waiting for their
+   response...", for a bot and for a nickname nobody has. `FriendApplyRes` has no `status`, so the
+   server cannot refuse. Proposed: leave it (Wave 6 builds friends), or answer the search's case
+   with a `5_2614` the client cannot float, which the Lua does not offer; a client patch that
+   floats a "friends are not available" line instead would be the honest fix.
+3. **`5_2611 FriendQueryReq` is unanswered** (zero stub): the friends window opens empty ("No
+   friends yet"), which is the right state. Proposed: an explicit handler in `activity.py`
+   answering the empty `FriendQueryRes` (like `5_2613`), so the id leaves the "no handler" list.
+4. The ancient arena's ladder tooltip hides teams 2 and 3 of rank 4 as "?": the client's
+   `TOP_ARENA_TEAM_HIDE_RULE` by rank, not a server gap.
+5. The 15:00 city background error (run 14 finding 3) fired again while the arena was open; it is
+   time-of-day driven and unrelated to the rows.
+6. The ancient-arena win at +95 ranks paid 380 coins (run 18: +15 ranks, 60), both 4 coins a rank.
+
+Copies (all in `C:/tmp/loa-run19/`, never served from `data/`): `prep-c72.db` (run 18's, SHA-1
+`ddcb915a...`, unchanged) / `throwaway-c72.db`, `db-after-r4-fight1b.db`, `db-after-r4-fights.db`,
+`db-after-r2-end.db`, `db-after-r3-end.db`; `QA-DELETE-ME-prep-c72.txt`. Logs: `server-c72`
+(`.err.log`/`.out.log`), `logcat-*.txt` (14), `sha1-before.txt`, `sha1-after.txt`, `emu-*.txt`.
+Helpers as run 18 with paths changed. Frames: `C:/tmp/loa-run19/frames/` (43 frames, JPEG q85; not
+copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
