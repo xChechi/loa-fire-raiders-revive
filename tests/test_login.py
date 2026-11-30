@@ -694,13 +694,14 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     (commit 9b409b4); run 15 opened the avatar panel twice on an empty
     QueryAvatarListRes with 0 Lua errors, so it is answered empty now.
     Wave 5 C1 moved the total to 282; run 17's three unanswered ids
-    (5_2435 in guild, 150_2059 and 5_2619 in activity) to 285."""
+    (5_2435 in guild, 150_2059 and 5_2619 in activity) to 285; run 18's
+    5_2613 (activity) to 286."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 285
+    assert len(handlers) == 286
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -733,8 +734,8 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
         module = importlib.import_module(f"server.modules.{name}")
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
     # No Wave 5 key overwrites an earlier one: 222 + 61 distinct keys, plus
-    # activity's 150_2059 and 5_2619 (run 17).
-    assert len(handlers) == 222 + 61 + 2 == 285
+    # activity's 150_2059 and 5_2619 (run 17) and 5_2613 (run 18).
+    assert len(handlers) == 222 + 61 + 3 == 286
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:

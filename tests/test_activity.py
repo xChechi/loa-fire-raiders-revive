@@ -56,7 +56,7 @@ def _answer(reg, handlers, session, key):
 
 def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> None:
     _, _, handlers, session = world
-    assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059), (5, 2619)}
+    assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059), (5, 2619), (5, 2613)}
     # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
     assert {(5, 2319), (5, 2581), (5, 2583), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
     with_status = set()
@@ -133,4 +133,19 @@ def test_friend_verify_answers_stranger(reg, world) -> None:
     assert type(res) is reg.message_class("FriendVerifyRes")
     assert res.HasField("friend_status") and res.friend_status == 3
     assert type(res).FromString(res.SerializeToString()) == res
+    assert session.outbox == []
+
+
+def test_friend_apply_answers_empty_with_a_warning(reg, world, caplog) -> None:
+    """Run 18 row 6: Add Friend sends 5_2613 {nickname} (AddFriendPanel.lua:
+    175) and had no handler. FriendApplyRes has no status, so no refusal can
+    be floated: the answer is the empty Res and a WARNING, no friend system."""
+    _, _, handlers, session = world
+    req = reg.message_class("FriendApplyReq")(nickname="Cerberus 4")
+    with caplog.at_level(logging.WARNING, logger="loa.activity"):
+        res = handlers[(5, 2613)](session, req)
+    assert type(res) is reg.message_class("FriendApplyRes")
+    assert res.SerializeToString() == b""
+    assert [r.levelno for r in caplog.records if "5_2613" in r.getMessage()] == [logging.WARNING]
+    assert "Cerberus 4" in caplog.text
     assert session.outbox == []

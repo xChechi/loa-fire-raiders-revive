@@ -11,8 +11,8 @@ ExchangePanel.lua:100). A Res with a `status` answers 327974
 to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` cannot
 refuse, so it goes out empty, exactly like the zero stub it replaces.
 
-Two Wave 6 systems the client asks about get their empty state here, not a
-closed answer (neither Res has a `status`); neither system is built:
+Three Wave 6 requests the client sends get their empty state here, not a
+closed answer (none has a Res with a `status`); none of the systems is built:
 
 - 150_2059 SpardaRedPointReq (the new guild war's red point) has no Res. The
   city sends it on entering whenever player.guild_id > 0
@@ -28,6 +28,14 @@ closed answer (neither Res has a `status`); neither system is built:
   0 好友, 1/2 申请中, 3 陌生关系). A zero stub leaves the optional field out,
   which the Lua reads as nil (the tap then floats c00160, a network error).
   This server has no friends, so every player is a stranger: 3.
+- 5_2613 FriendApplyReq {nickname} is the panel's Add button
+  (AddFriendPanel.lua:175), which floats h05010 "已找到玩家，正在等待对方回复"
+  itself as it sends (:176-178); its 5_2614 listener is commented out
+  (:201-208). The friends window's search (friendsChatUI/FriendFindPanel.lua:
+  152) listens: any 5_2614 floats the same h05010 and re-asks 5_2611
+  (:186-194, "失败的话后端推错误"). FriendApplyRes has no `status`
+  (allProtos.proto 5738-5740), so no language.db refusal can be floated:
+  the answer is the empty Res, the bytes the zero stub sent, with a WARNING.
 
 blacklist_entries is plan open question O6: the payment-only and
 server-scheduled functions LoginRes.blacklist hides
@@ -114,7 +122,15 @@ def handlers(
         fill_required(res)
         return res
 
+    def friend_apply(session: Session, req):
+        log.warning("5_2613 FriendApplyReq for %r: no friend system (Wave 6); FriendApplyRes"
+                    " has no status, answering it empty", req.nickname)
+        res = registry.message_class("FriendApplyRes")()
+        fill_required(res)
+        return res
+
     out: dict[tuple[int, int], Handler] = {key: make(key) for key in CLOSED_IDS}
     out[(150, 2059)] = sparda_red_point
     out[(5, 2619)] = friend_verify
+    out[(5, 2613)] = friend_apply
     return out
