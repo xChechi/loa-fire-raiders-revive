@@ -519,3 +519,82 @@ def test_day_reset_at_5am(reg, world) -> None:
     clock.now = datetime(2026, 12, 1, 6, 0).timestamp()
     _join(reg, world)
     assert len(_mails(conn, pid)) == 2
+
+
+# --- grants and mails commit together with their state ------------------------
+
+def _raises(*a, **k):
+    raise RuntimeError("grant failed")
+
+
+def _deliver_then_crash(monkeypatch):
+    """mail.deliver that stores (and commits) its mail, then raises once."""
+    from server.modules import mail
+    real, calls = mail.deliver, []
+
+    def wrapped(*a, **k):
+        out = real(*a, **k)
+        if not calls:
+            calls.append(out)
+            raise RuntimeError("crash after the mail")
+        return out
+    monkeypatch.setattr(mail, "deliver", wrapped)
+
+
+def test_rank_mail_not_sent_twice_after_a_crash(reg, world, monkeypatch) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    _deliver_then_crash(monkeypatch)
+    with pytest.raises(RuntimeError):
+        _join(reg, world)
+    conn.commit()
+    _join(reg, world)
+    assert [e for e, _, _ in _mails(conn, pid)] == [1110]
+
+
+def test_score_mail_not_sent_twice_after_a_crash(reg, world, monkeypatch) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    _fight(reg, world, 1900, WEAK_LINE)          # score 2, tier 2 unclaimed
+    clock.now = datetime(2026, 12, 1, 5, 0).timestamp()
+    _deliver_then_crash(monkeypatch)
+    with pytest.raises(RuntimeError):
+        _join(reg, world)
+    conn.commit()
+    _join(reg, world)
+    assert sorted(e for e, _, _ in _mails(conn, pid)) == [1110, 1120]
+
+
+@pytest.mark.parametrize("target", ["grant_prizes", "add_hero_xp"])
+def test_won_fight_whose_grant_fails_changes_nothing(reg, world, monkeypatch, target) -> None:
+    from server import db
+    from server.modules import item
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    best = 2001
+    if target == "add_hero_xp":
+        # no best-rank diamonds, so the hero xp is the first grant that commits
+        best = 1800
+        conn.execute("UPDATE arena SET best_rank = ? WHERE player_id = ?", (best, pid))
+        conn.commit()
+    monkeypatch.setattr(item if target == "grant_prizes" else db, target, _raises)
+    with pytest.raises(RuntimeError):
+        _fight(reg, world, 1900, STRONG_LINE)
+    conn.commit()                               # any later commit on the connection
+    row = _arena_row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, best, 0)
+    assert conn.execute("SELECT COUNT(*) FROM arena_records").fetchone()[0] == 0
+    assert _diamond(conn, pid) == 10000
+
+
+def test_score_prize_whose_grant_fails_keeps_the_tier(reg, world, monkeypatch) -> None:
+    from server.modules import item
+    conn, pid, handlers, session, _ = world
+    _join(reg, world)
+    _fight(reg, world, 1900, WEAK_LINE)          # ARENA_FAIL_SCORE 2
+    monkeypatch.setattr(item, "grant_prizes", _raises)
+    with pytest.raises(RuntimeError):
+        handlers[(7, 3019)](session, _req(reg, "ArenaScorePrizeReq", score=2))
+    conn.commit()
+    assert _arena_row(conn, pid)["prize_mask"] == 0

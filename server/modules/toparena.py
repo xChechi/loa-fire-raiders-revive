@@ -511,10 +511,15 @@ def handlers(
             " change_rank, fight_time) VALUES (?, ?, ?, ?, ?, ?)",
             (pid, json.dumps(reporters), target, json.dumps(results), rank - new_rank, now),
         )
-        conn.commit()
         if coins:
-            out = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_TOPARENA_MONEY, 0, coins)])
+            # grant_prizes commits the rank and the record with the coins
+            try:
+                out = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_TOPARENA_MONEY, 0, coins)])
+            except Exception:
+                conn.rollback()
+                raise
             item.announce(registry, session, out)
+        conn.commit()
         log.info("7_3035 player %d vs rank %d: %s, rank %d -> %d, coins %d",
                  pid, target, results, rank, new_rank, coins)
 
@@ -681,13 +686,18 @@ def handlers(
         row = _state(pid, now)
         amount = _accrued(row, now)
         conn.execute("UPDATE top_arena SET coins_at = ? WHERE player_id = ?", (now, pid))
-        conn.commit()
         if amount:
             prize = (item.CATEGORY_TOPARENA_MONEY, 0, amount)
-            out = item.grant_prizes(conn, cfg, pid, [prize])
+            # grant_prizes commits coins_at with the coins
+            try:
+                out = item.grant_prizes(conn, cfg, pid, [prize])
+            except Exception:
+                conn.rollback()
+                raise
             item.announce(registry, session, out)
             p = res.prizes.add(category=prize[0], refer=0, amount=amount)
             fill_required(p)
+        conn.commit()
         fill_required(res)
         return res
 

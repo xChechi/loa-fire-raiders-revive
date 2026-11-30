@@ -534,3 +534,33 @@ def test_paid_refresh_that_fails_keeps_the_diamonds(reg, cfg, world, monkeypatch
     diamond = conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0]
     assert diamond == 15
     assert _row(conn, pid)["refresh_count"] == 1
+
+
+def _raises(*a, **k):
+    raise RuntimeError("grant failed")
+
+
+def test_won_fight_whose_coins_fail_changes_nothing(reg, cfg, world, monkeypatch) -> None:
+    from server.modules import item
+    conn, pid, handlers, session, _ = world(hero_level=100)
+    enemy = _join(reg, handlers, session).enemy[0]
+    monkeypatch.setattr(item, "grant_prizes", _raises)
+    with pytest.raises(RuntimeError):
+        _fight(reg, handlers, session, enemy, _lineups(cfg))
+    conn.commit()                               # any later commit on the connection
+    row = _row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, 2001, 0)
+    assert conn.execute("SELECT COUNT(*) FROM top_arena_records").fetchone()[0] == 0
+
+
+def test_collect_whose_grant_fails_keeps_the_coins(reg, cfg, world, monkeypatch) -> None:
+    from server.modules import item
+    conn, pid, handlers, session, clock = world()
+    _join(reg, handlers, session)
+    clock.t += 360
+    monkeypatch.setattr(item, "grant_prizes", _raises)
+    with pytest.raises(RuntimeError):
+        handlers[(7, 3033)](session, _req(reg, "GetTopArenaAwardReq"))
+    conn.commit()
+    award = handlers[(7, 3045)](session, _req(reg, "QueryTopArenaAwardReq"))
+    assert award.toparena_money == cfg.toparena_rank_prize(2001)

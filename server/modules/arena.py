@@ -198,29 +198,37 @@ def roll_day(
         return
     sent = False
     today = db.day_key(DAY_HOUR, now)
-    if row["day"] != today:
-        score, mask = int(row["score"]), int(row["prize_mask"])
-        unclaimed = [
-            d for k, (s, d) in enumerate(score_tiers(cfg)) if score >= s and not mask & (1 << k)
-        ]
-        if row["day"] and unclaimed:
-            prizes = [t for d in unclaimed for t in drops.as_triples(drops.roll(cfg, d, rng))]
-            mail.deliver(conn, cfg, pid, MAIL_SCORE, prizes, int(now), body=str(score))
+    # mail.deliver commits: each day marker is written first so that it is
+    # committed with its mail, and a raise before that commit rolls it back.
+    try:
+        if row["day"] != today:
+            score, mask = int(row["score"]), int(row["prize_mask"])
+            unclaimed = [
+                d for k, (s, d) in enumerate(score_tiers(cfg))
+                if score >= s and not mask & (1 << k)
+            ]
+            conn.execute(
+                "UPDATE arena SET day = ?, daily_count = 0, paid_count = 0, refresh_count = 0,"
+                " score = 0, prize_mask = 0 WHERE player_id = ?", (today, int(pid)),
+            )
+            if row["day"] and unclaimed:
+                prizes = [t for d in unclaimed for t in drops.as_triples(drops.roll(cfg, d, rng))]
+                mail.deliver(conn, cfg, pid, MAIL_SCORE, prizes, int(now), body=str(score))
+                sent = True
+            log.info("arena day %s for player %d: day %s ended at score %d, unclaimed drops %s",
+                     today, pid, row["day"], score, unclaimed)
+        mail_day = db.day_key(RANK_MAIL_HOUR, now)
+        if row["rank_mail_day"] != mail_day:
+            rank = int(row["rank"])
+            prizes = drops.as_triples(drops.roll(cfg, cfg.arena_rank_prize(rank), rng))
+            conn.execute("UPDATE arena SET rank_mail_day = ? WHERE player_id = ?",
+                         (mail_day, int(pid)))
+            mail.deliver(conn, cfg, pid, MAIL_RANK, prizes, int(now), body=str(rank))
             sent = True
-        conn.execute(
-            "UPDATE arena SET day = ?, daily_count = 0, paid_count = 0, refresh_count = 0,"
-            " score = 0, prize_mask = 0 WHERE player_id = ?", (today, int(pid)),
-        )
-        log.info("arena day %s for player %d: day %s ended at score %d, unclaimed drops %s",
-                 today, pid, row["day"], score, unclaimed)
-    mail_day = db.day_key(RANK_MAIL_HOUR, now)
-    if row["rank_mail_day"] != mail_day:
-        rank = int(row["rank"])
-        prizes = drops.as_triples(drops.roll(cfg, cfg.arena_rank_prize(rank), rng))
-        mail.deliver(conn, cfg, pid, MAIL_RANK, prizes, int(now), body=str(rank))
-        conn.execute("UPDATE arena SET rank_mail_day = ? WHERE player_id = ?", (mail_day, int(pid)))
-        sent = True
-    conn.commit()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     if sent and session is not None:
         notify.mail_arrived(registry, session)
 
@@ -659,14 +667,20 @@ def handlers(
             " change_rank, fight_time) VALUES (?, ?, ?, ?, ?, ?)",
             (pid, rid, target, int(win), rank - new_rank, int(now)),
         )
-        conn.commit()
         res = M(name)(
             status=STATUS_OK, fight_result=int(win), diamond=diamonds, fight_script=rid,
             rank=new_rank, score=score, max_up_rank=up,
         )
         res.owner.refer, res.owner.level, res.owner.xp = pid, int(row["level"]), int(row["xp"])
         if win:
-            _pay_win(session, res, row, slots, angel, diamonds, new_rank)
+            # The grants in _pay_win commit: the rank, score and record above
+            # ride on the first of those commits; a raise before it undoes them.
+            try:
+                _pay_win(session, res, row, slots, angel, diamonds, new_rank)
+            except Exception:
+                conn.rollback()
+                raise
+        conn.commit()
         events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now)
         for e in _enemies(pid, new_rank):
             res.enemy.add().CopyFrom(e)
@@ -770,7 +784,11 @@ def handlers(
         prizes = drops.as_triples(drops.roll(cfg, tiers[k][1], rng))
         conn.execute("UPDATE arena SET prize_mask = ? WHERE player_id = ?", (mask | 1 << k, pid))
         # grant_prizes vets the whole list before it writes, and commits the mask with it
-        changed = item.grant_prizes(conn, cfg, pid, prizes)
+        try:
+            changed = item.grant_prizes(conn, cfg, pid, prizes)
+        except Exception:
+            conn.rollback()
+            raise
         for hero_row_id in changed["heroes"]:
             hero_row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hero_row_id,)).fetchone()
             notify.hero_added(registry, session,
