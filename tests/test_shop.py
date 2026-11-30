@@ -205,14 +205,15 @@ def test_buy_short_of_gold_refused_327937(reg, world) -> None:
 
 def test_unsupported_currency_refused_and_logged(reg, cfg, world, caplog) -> None:
     conn, pid, handlers, session = world
-    arena = next(r for r in cfg.merchandise(3) if int(r["price_type"]) == 51)
-    _query(reg, handlers, session, store=3)
-    _seed_slots(conn, pid, 3, [int(arena["entry"])])
+    # Store 5 sells for price type 53, which stays untracked (O-W5-13).
+    merch = next(r for r in cfg.merchandise(5) if int(r["price_type"]) == 53)
+    _query(reg, handlers, session, store=5)
+    _seed_slots(conn, pid, 5, [int(merch["entry"])])
     before = _wallet(conn, pid)
     with caplog.at_level("WARNING", logger="loa.shop"):
-        res = _buy(reg, handlers, session, store=3, index=0)
+        res = _buy(reg, handlers, session, store=5, index=0)
     assert res.status == 327681
-    assert "price_type 51" in caplog.text
+    assert "price_type 53" in caplog.text
     assert _wallet(conn, pid) == before
     assert items_of(conn, pid) == []
 
@@ -642,3 +643,63 @@ def test_store11_short_smelt_currency_refuses_337006(reg, cfg, world) -> None:
         "SELECT slots FROM stores WHERE player_id = ? AND store = 11", (pid,)).fetchone()[0])
     assert slots[0]["buy"] == 0
     assert session.outbox == []
+
+
+# --- store 3 (竞技场商店), plan B2 Wave 5 A4 --------------------------------------
+# All 128 rows cost price type 51, the arena coins (players.arena_point);
+# short answers 327947 竞技场代币不足.
+def _arena_store(reg, cfg, world):
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(3) if int(r["price_type"]) == 51)
+    _query(reg, handlers, session, store=3)
+    _seed_slots(conn, pid, 3, [int(merch["entry"])])
+    return conn, pid, handlers, session, merch
+
+
+def _arena_point(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT arena_point FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def test_store3_sells_for_arena_coins(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch = _arena_store(reg, cfg, world)
+    price = int(merch["price"])
+    conn.execute("UPDATE players SET arena_point = ? WHERE id = ?", (price + 5, pid))
+    conn.commit()
+    before = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=3, index=0).status == 0
+    assert _arena_point(conn, pid) == 5
+    assert _wallet(conn, pid) == before
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        int(merch["item"]): int(merch["amount"])}
+    slots = json.loads(conn.execute(
+        "SELECT slots FROM stores WHERE player_id = ? AND store = 3", (pid,)).fetchone()[0])
+    assert slots[0]["buy"] == 1
+
+
+def test_store3_short_refused_327947(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch = _arena_store(reg, cfg, world)
+    conn.execute("UPDATE players SET arena_point = ? WHERE id = ?",
+                 (int(merch["price"]) - 1, pid))
+    conn.commit()
+    before = _wallet(conn, pid)
+    session.outbox.clear()
+    assert _buy(reg, handlers, session, store=3, index=0).status == 327947
+    assert _arena_point(conn, pid) == int(merch["price"]) - 1
+    assert _wallet(conn, pid) == before
+    assert list(items_of(conn, pid)) == []
+    assert session.outbox == []
+
+
+def test_store3_purchase_pushes_arena_point(reg, cfg, world) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session, merch = _arena_store(reg, cfg, world)
+    conn.execute("UPDATE players SET arena_point = ? WHERE id = ?",
+                 (int(merch["price"]) + 5, pid))
+    conn.commit()
+    session.outbox.clear()
+    assert _buy(reg, handlers, session, store=3, index=0).status == 0
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["arena_point"])]
+    assert [list(m.data) for m in pushed] == [[5.0]]

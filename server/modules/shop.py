@@ -47,6 +47,7 @@ STATUS_LEVEL_LOCKED = 327957         # language.db 未满足此玩法的等级
 STATUS_MERCHANT_GONE = 329986        # language.db 商人已经消失
 STATUS_NOT_ENOUGH_ITEMS = 327942     # language.db 没有足够道具 (store 7's soul stones)
 STATUS_NOT_ENOUGH_SMELT = 337006     # language.db 神器精华不足，可前往熔炼来获取
+STATUS_NOT_ENOUGH_ARENA_COIN = 327947  # language.db 竞技场代币不足
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -59,7 +60,9 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # language.db code names either coin, so a short one answers 327942. Run 15
 # adds store 11 神器商店: 618 of its 716 rows cost 61 (ClientPlayer.
 # COST_ATRIFACT_TYPE, ClientPlayer.lua:156), the artifact smelt currency that
-# artifact.py credits to players.artifact_smelt; short answers 337006.
+# artifact.py credits to players.artifact_smelt; short answers 337006. Wave 5
+# A4 adds store 3 竞技场商店: all 128 rows cost 51, the arena coins in
+# players.arena_point; short answers 327947.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -68,6 +71,7 @@ CURRENCY_FIELDS = {
     item.CATEGORY_DEVIL_MONEY: "devil_money",
     item.CATEGORY_PET_MONEY: "pet_money",
     item.CATEGORY_ARTIFACT_SMELT: "artifact_smelt",
+    item.CATEGORY_ARENA_COIN: "arena_point",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
@@ -75,6 +79,7 @@ SHORT_STATUS = {
     item.CATEGORY_DEVIL_MONEY: STATUS_NOT_ENOUGH_ITEMS,
     item.CATEGORY_PET_MONEY: STATUS_NOT_ENOUGH_ITEMS,
     item.CATEGORY_ARTIFACT_SMELT: STATUS_NOT_ENOUGH_SMELT,
+    item.CATEGORY_ARENA_COIN: STATUS_NOT_ENOUGH_ARENA_COIN,
 }
 
 _default_rng = random.SystemRandom()
