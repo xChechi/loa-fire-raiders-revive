@@ -125,7 +125,7 @@ from datetime import datetime, timedelta
 
 from server import db
 from server.config import Config
-from server.modules import angel, bots, fightreport, item, notify, team
+from server.modules import angel, bots, fightreport, hero, item, notify, team
 from server.modules.shop import refresh_cost
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -292,7 +292,9 @@ def handlers(
         out = []
         for slot, e in enumerate(lu["heros"]):
             if int(e) and int(e) in heroes:
-                out.append(team.build_fight_unit(registry, cfg, heroes[int(e)], slot + 1, conn=conn))
+                row = heroes[int(e)]
+                out.append(team.build_fight_unit(
+                    registry, cfg, row, slot + 1, hero.runes_of(conn, row), conn=conn))
         if int(lu["angel"]) in angels:
             out.append(fightreport.angel_unit(registry, cfg, angels[int(lu["angel"])]))
         return out
@@ -304,7 +306,9 @@ def handlers(
         for slot, e in enumerate(lu["heros"]):
             h = msg.heros.add(entry=0, level=0, star=0, quality=0, ability=0, model=0)
             if int(e) and int(e) in heroes:
-                u = team.build_fight_unit(registry, cfg, heroes[int(e)], slot + 1, conn=conn)
+                row = heroes[int(e)]
+                u = team.build_fight_unit(
+                    registry, cfg, row, slot + 1, hero.runes_of(conn, row), conn=conn)
                 h.entry, h.level, h.star, h.quality = u.refer, u.level, u.star, u.quality
                 h.ability, h.model = u.ability, u.model
         msg.angel.entry = msg.angel.level = msg.angel.star = msg.angel.ability = 0

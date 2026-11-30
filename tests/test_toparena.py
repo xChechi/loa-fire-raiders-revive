@@ -232,6 +232,30 @@ def test_fight_makes_three_reports(reg, cfg, world) -> None:
     res.SerializeToString()
 
 
+def test_fight_counts_the_heroes_runes(reg, cfg, world) -> None:
+    """A level-1 rune idx 0 adds max hp (test_angeltrial.py); the ancient
+    arena builds its units with the runes like the arena (arena.py:281-284)."""
+    from server.db import heroes_of
+    from server.modules import hero, team
+    conn, pid, handlers, session, _ = world()
+    first = _heroes(cfg, 1)[0]
+    conn.execute(
+        "INSERT INTO runes (player_id, hero, idx, level, rune_val) VALUES (?, ?, 0, 1, 0)",
+        (pid, first),
+    )
+    conn.commit()
+    row = next(r for r in heroes_of(conn, pid) if int(r["entry"]) == first)
+    bare = team.build_fight_unit(reg, cfg, row, 1, conn=conn)
+    own = team.build_fight_unit(reg, cfg, row, 1, runes=hero.runes_of(conn, row), conn=conn)
+    assert own.unit.max_hp > bare.unit.max_hp
+    enemy = _join(reg, handlers, session).enemy[0]
+    res = _fight(reg, handlers, session, enemy, _lineups(cfg))
+    fr = fightreport.handlers(reg, None, conn, cfg)
+    rep = fr[(211, 2251)](session, _req(reg, "FightReporterReq", reporter_id=res.reported_id[0]))
+    (unit,) = [u for u in rep.teams[0].team.units if u.refer == first]
+    assert unit.unit.max_hp == own.unit.max_hp
+
+
 def _decided(reg, cfg, conn, pid, enemy_rank, lineups):
     """The rule the module must follow: attacker power >= the bot line-up's."""
     from server.db import angels_of, heroes_of
