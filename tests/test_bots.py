@@ -119,12 +119,26 @@ def test_bot_player_type_is_not_1(reg, cfg, world) -> None:
     conn, pid = world
     b = bots.bot(reg, cfg, conn, pid, 42)
     assert b.player_type == 2
-    assert b.player_id == -42 and b.rank == 42
+    assert b.player_id == bots.BOT_OBJ_BASE + 42 and b.rank == 42
     assert b.avatar_type == 2
     lead = b.heroes[0]
     npc_row = cfg.npc(hero.prototype_for(cfg, lead.entry, lead.quality))
     assert b.avatar == int(npc_row["head_icon_id"])
     assert b.nickname == f"{npc_row['name']} 42"
+
+
+def test_bot_rank_of_reads_every_bot_id_form() -> None:
+    """Run 18 row 6: the client passes a bot's player_id into the uint32
+    FriendVerifyReq.id (AddFriendPanel.lua:223), so the id is BOT_OBJ_BASE +
+    rank; the old -rank and its uint32 reading 2**32 - rank still name it."""
+    for r in (1, 42, bots.LADDER):
+        assert bots.bot_rank_of(bots.BOT_OBJ_BASE + r) == r
+        assert bots.bot_rank_of(-r) == r
+        assert bots.bot_rank_of(2**32 - r) == r
+    for other in (0, 1, 12345, bots.BOT_OBJ_BASE, bots.BOT_OBJ_BASE + bots.LADDER + 1,
+                  -(bots.LADDER + 1), 2**32 - bots.LADDER - 1, 2**32):
+        assert bots.bot_rank_of(other) is None
+    assert bots.BOT_OBJ_BASE + bots.LADDER < 2**31
 
 
 def test_bot_level_is_player_level(reg, cfg, world) -> None:

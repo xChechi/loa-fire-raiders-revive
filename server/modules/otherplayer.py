@@ -50,8 +50,8 @@ protos .stock/assets/res/utils/net/allProtos.proto):
   (:426-430), so the answer is inert.
   Both are reached only from another player's panel: TopRight.lua:210-212
   skips the player's own row and the arena offers only bots. Every id is
-  answered empty. A bot's player_id is the int32 -rank (bots.Bot); these
-  fields are uint32, so it arrives as whatever the client encodes.
+  answered empty. A bot's player_id is bots.BOT_OBJ_BASE + rank (bots.Bot),
+  which fits these uint32 fields.
 
 No Res here has a status except QuerySimplePlayerRes.
 """

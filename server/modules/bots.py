@@ -63,6 +63,17 @@ BOTTOM_BAND = LADDER - LADDER // 3   # ranks 1334..2000 (the bottom third) take 
 HEROES_PER_BOT = 5
 SCALE_KEY = "TOUNAMENT_ARENA_ABILITY"
 
+# A bot's player_id on the wire. The client passes it on into uint32 fields:
+# the arena ladder row's popup sends 5_2619 {id = player_id}
+# (view/ui/arena/rank/ArenaRank.lua:203 -> framework/tips/AddFriendPanel.lua:
+# 223, FriendVerifyReq.id uint32) and the ancient arena's row sends 7_3047
+# {ref_id = player_id} (view/ui/highArena/TopArenaRank.lua:53, uint32); the
+# old -rank raised in the encoder there (run 18 row 6, protobuf.lua:248). The
+# arena's own fields (ClientArenaPlayer, ArenaQueryPlayerReq, ArenaFightReq,
+# TopArenaFightReq player_id) are int32, so the id must be positive and below
+# 2**31. Real player ids are sqlite rowids, far below it.
+BOT_OBJ_BASE = 2_000_000_000
+
 PLAYER_TYPE_BOT = 2          # anything but 1 (ChallengeRoleDetailInfo.lua:57-61)
 AVATAR_TYPE_HERO = 2         # img/hero/head/ (ClientPlayer.lua:265-277)
 UNIT_TYPE_HERO = 1           # BattleUnit:initByServerFightHero, refer = hero entry
@@ -81,7 +92,7 @@ _POWER_FIELDS = {
 
 @dataclass(frozen=True)
 class Bot:
-    player_id: int           # -rank
+    player_id: int           # BOT_OBJ_BASE + rank
     rank: int
     nickname: str
     level: int
@@ -92,6 +103,17 @@ class Bot:
     angel: object            # ClientArenaAngel
     units: tuple             # ClientFightUnit: heroes at 1-5, the angel at 0
     power: int
+
+
+def bot_rank_of(obj_id: int) -> int | None:
+    """The ladder rank a bot id names, or None. Reads BOT_OBJ_BASE + rank and,
+    for answers still in flight from before it, -rank and the uint32 reading of
+    -rank, 2**32 - rank."""
+    obj_id = int(obj_id)
+    for rank in (obj_id - BOT_OBJ_BASE, -obj_id, 2**32 - obj_id):
+        if 1 <= rank <= LADDER:
+            return rank
+    return None
 
 
 def scale(cfg: Config, rank: int) -> float:
@@ -234,7 +256,7 @@ def bot(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, ran
     if lead_npc["head_icon_id"] is None:
         raise KeyError(f"npc_info.head_icon_id is NULL for prototype {lead_npc['entry']}")
     return Bot(
-        player_id=-rank, rank=rank, nickname=f"{lead_npc['name']} {rank}", level=level,
+        player_id=BOT_OBJ_BASE + rank, rank=rank, nickname=f"{lead_npc['name']} {rank}", level=level,
         avatar=int(lead_npc["head_icon_id"]), avatar_type=AVATAR_TYPE_HERO,
         player_type=PLAYER_TYPE_BOT, heroes=tuple(heroes), angel=arena_angel,
         units=tuple(units), power=power(units),

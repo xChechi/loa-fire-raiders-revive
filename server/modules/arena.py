@@ -46,7 +46,8 @@ What the client reads (Lua under .stock/assets/scripts/app/game/):
   avatar_type, level, nickname and guild_name (:109, compared with "", so it
   is always sent). A tap on a row returns early when objId is the player's
   id (top/TopRight.lua:209-212); bots carry objId BOT_OBJ_BASE + rank
-  (LadderInfo.objId is a uint32 and a bot's id is -rank; see BOT_OBJ_BASE).
+  (LadderInfo.objId is a uint32), the same id as their player_id everywhere
+  else (bots.BOT_OBJ_BASE).
 - The fight (7_3011 {player_id, rank, heroes (6 slots), angel, player_type}):
   ArenaFightRes fight_result 2 = "the opponent's rank changed, no fight"
   (ArenaBattleLine.lua:67-70; ArenaCtr.lua:221-227 floats d00090 and takes
@@ -148,17 +149,9 @@ LADDER_TYPE_ARENA = 3                # TopView.TOP_TYPE_4 (TopView.lua:17)
 # 5_2033 {playerId} (ChallengeRoleDetailInfo.lua:57-61) and 7_3007
 # {player_id} (:64-65). objId and playerId are uint32, 7_3007's player_id is
 # int32, so the id must be positive and below 2**31 to mean the same in all
-# three. The ancient arena's 2**32 - r (toparena.py 7_3047) would have to pass
-# the client's native pbc writer as an int32 from a Lua number >= 2**31, a
-# conversion this repo cannot inspect; this range needs no conversion. Real
-# player ids are sqlite rowids, far below it.
-BOT_OBJ_BASE = 2_000_000_000
-
-
-def bot_rank_of(obj_id: int) -> int | None:
-    """The ladder rank a BOT_OBJ_BASE id names, or None."""
-    rank = int(obj_id) - BOT_OBJ_BASE
-    return rank if 1 <= rank <= bots.LADDER else None
+# three. Since run 18 it is every bot's player_id (bots.BOT_OBJ_BASE).
+BOT_OBJ_BASE = bots.BOT_OBJ_BASE
+bot_rank_of = bots.bot_rank_of
 
 STATUS_OK = 0
 STATUS_LOCKED = 327957               # 未满足此玩法的等级
@@ -529,9 +522,9 @@ def handlers(
             return row
         pid, who = int(row["id"]), int(req.player_id)
         res = M(name)(status=STATUS_OK)
-        # -rank from the arena panel (ClientArenaPlayer.player_id), BOT_OBJ_BASE
-        # + rank from the city leaderboard (LadderInfo.objId)
-        rank = -who if 1 <= -who <= bots.LADDER else bot_rank_of(who)
+        # BOT_OBJ_BASE + rank from the arena panel (ClientArenaPlayer.player_id)
+        # and the city leaderboard (LadderInfo.objId); -rank from before run 18
+        rank = bot_rank_of(who)
         if who == pid:
             heroes, angel = _own_arena_heroes(pid, _defence(arena_row))
         elif rank is not None and rank != int(arena_row["rank"]):
@@ -676,7 +669,7 @@ def handlers(
         if bad is not None:
             return _refuse(name, "7_3011", pid, *bad)
         rank, target = int(arena_row["rank"]), int(req.rank)
-        if target not in enemy_ranks(rank) or int(req.player_id) != -target:
+        if target not in enemy_ranks(rank) or bot_rank_of(int(req.player_id)) != target:
             log.info("7_3011 player %d at %d names %d at rank %d, not an offered enemy: result 2",
                      pid, rank, int(req.player_id), target)
             res = M(name)(status=STATUS_OK, fight_result=2, diamond=0, fight_script=0,

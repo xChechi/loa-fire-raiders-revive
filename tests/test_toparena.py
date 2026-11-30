@@ -135,7 +135,7 @@ def test_first_join_starts_at_2001_with_three_empty_lineups(reg, cfg, world) -> 
     # O-W5-2 factors 0.95, 0.9, 0.8, 0.7 of 2001.
     assert [e.rank for e in res.enemy] == [1900, 1800, 1600, 1400]
     for e in res.enemy:
-        assert e.player_id == -e.rank and e.player_type == bots.PLAYER_TYPE_BOT
+        assert e.player_id == bots.BOT_OBJ_BASE + e.rank and e.player_type == bots.PLAYER_TYPE_BOT
         assert len(e.lineup) == 3
         assert all(len(lu.heros) == 5 for lu in e.lineup)
         assert e.ability == sum(lu.ability for lu in e.lineup) // 3
@@ -358,7 +358,7 @@ def test_target_below_the_offer_floor_refused(reg, cfg, world) -> None:
     row = _row(conn, pid)
     assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, 2001, 0)
     # The floor itself is a rank a refresh can offer.
-    req.player_id, req.rank = -1400, 1400
+    req.player_id, req.rank = bots.BOT_OBJ_BASE + 1400, 1400
     assert handlers[(7, 3035)](session, req).status == 0
 
 
@@ -443,7 +443,7 @@ def test_rank_lists_top_50_with_the_player(reg, cfg, world) -> None:
     assert [p.rank for p in res.players] == list(range(1, 51))
     me = res.players[6]
     assert me.player_id == pid and me.player_type == 1 and me.nickname == "stefan"
-    assert all(p.player_id == -p.rank for p in res.players if p.rank != 7)
+    assert all(p.player_id == bots.BOT_OBJ_BASE + p.rank for p in res.players if p.rank != 7)
     res.SerializeToString()
 
 
@@ -459,6 +459,11 @@ def test_lineup_query_for_a_bot_and_for_the_player(reg, cfg, world) -> None:
     own = handlers[(7, 3047)](session, _req(reg, "QueryTopArenaLineupReq",
                                             ref_id=pid, ref_type=1))
     assert len(own.lineups) == 3
+    # Run 18 row 6: the rank row now carries BOT_OBJ_BASE + rank, which fits
+    # the uint32 ref_id as is (TopArenaRank.lua:53)
+    new = handlers[(7, 3047)](session, _req(reg, "QueryTopArenaLineupReq",
+                                            ref_id=bots.BOT_OBJ_BASE + 12, ref_type=2))
+    assert [lu.ability for lu in new.lineups] == [lu.ability for lu in res.lineups]
 
 
 def test_hide_rule_left_to_the_client_full_teams_sent(reg, cfg, world) -> None:

@@ -62,8 +62,9 @@ Step 1, what the client reads (Lua under .stock/assets/scripts/app/game/):
 - 7_3031 rank: TopArenaRank.lua:21-26 lists players[]; TopArenaRankRender.lua:
   44-91 reads rank, nickname, level, ability, avatar, avatar_type. A tapped
   row sends 7_3047 {ref_id = player_id, ref_type = player_type}
-  (TopArenaRank.lua:53); a bot's int32 player_id -r arrives in the uint32
-  ref_id as 2**32 - r. 7_3048 lineups go to LineUpTip (:153-160).
+  (TopArenaRank.lua:53); a bot's player_id is bots.BOT_OBJ_BASE + r, which
+  fits the uint32 ref_id (the old -r raised in the client's encoder, run 18
+  row 6; bots.bot_rank_of still reads it and its 2**32 - r). 7_3048 lineups go to LineUpTip (:153-160).
 - 7_3045 -> QueryTopArenaAwardRes {toparena_money = the accrued, uncollected
   coins, toparena_rank, arena_rank} (HighArenaReward.lua:19-21, 116-121, 196-
   217). 7_3033 is sent only when that is > 0; the 7_3034 listener shows
@@ -343,7 +344,7 @@ def handlers(
         team_bots = _bots(pid, rank, cache)
         lead = team_bots[0]
         msg = M("ClientTopArenaPlayer")(
-            player_id=-rank, nickname=lead.nickname,
+            player_id=lead.player_id, nickname=lead.nickname,
             ability=sum(b.power for b in team_bots) // TEAMS, win_count=0,
             level=lead.level, rank=rank, avatar=lead.avatar,
             avatar_type=lead.avatar_type, player_type=lead.player_type,
@@ -456,7 +457,7 @@ def handlers(
         if not max(1, int(rank * REFRESH_FLOOR)) <= target < min(rank, bots.LADDER + 1):
             return refused(STATUS_NO_ENEMY, f"rank {target}, the player sits at {rank}")
         cache: dict = {}
-        if int(req.player_id) != -target:
+        if bots.bot_rank_of(int(req.player_id)) != target:
             log.info("7_3035 for player %d: no bot %d at rank %d", pid, req.player_id, target)
             res = cls(status=STATUS_OK, is_refresh=1, rank=rank, coins=0, max_up_rank=0)
             for e in _enemies(pid, default_enemy_ranks(rank), cache):
@@ -642,14 +643,13 @@ def handlers(
         pid, now = int(player["id"]), int(now_of())
         res = M("QueryTopArenaLineupRes")()
         ref = int(req.ref_id)
-        ref = ref - 2**32 if ref >= 2**31 else ref
         if _locked(player):
             _warn("7_3047", pid, STATUS_LEVEL_LOW, f"level {player['level']}")
         elif ref == pid:
             for lu in _saved(_state(pid, now)):
                 res.lineups.add().CopyFrom(_own_lineup(pid, lu))
-        elif 1 <= -ref <= bots.LADDER:
-            for b in _bots(pid, -ref, {}):
+        elif bots.bot_rank_of(ref) is not None:
+            for b in _bots(pid, bots.bot_rank_of(ref), {}):
                 res.lineups.add().CopyFrom(_bot_lineup(b))
         else:
             _warn("7_3047", pid, STATUS_NO_TARGET, f"no player or bot {ref}")

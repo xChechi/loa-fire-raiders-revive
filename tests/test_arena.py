@@ -121,7 +121,7 @@ def test_four_enemies_above_the_player(reg, world) -> None:
     res = _join(reg, world)
     assert [e.rank for e in res.enemy] == [1900, 1800, 1600, 1400]
     for e in res.enemy:
-        assert e.player_type == 2 and e.player_id == -e.rank
+        assert e.player_type == 2 and e.player_id == arena.BOT_OBJ_BASE + e.rank
         assert len(e.heroes) == 5 and e.angel.entry > 0 and e.ability > 0
         assert e.avatar_type == 2 and e.nickname.endswith(f" {e.rank}")
     assert arena.enemy_ranks(10) == [9, 8, 7, 6]
@@ -162,6 +162,31 @@ def test_bot_lineup_answer(reg, cfg, world) -> None:
     assert own.angel.entry == ANGEL
     bad = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=-2001, player_type=2))
     assert bad.status == 331011
+    res.SerializeToString()
+
+
+def test_arena_panel_bot_ids_fit_unsigned_fields(reg, cfg, world) -> None:
+    """Run 18 row 6: the ladder row popup sent 5_2619 {id = player_id}
+    (ArenaRank.lua:203 -> AddFriendPanel.lua:223) and the client's encoder
+    raised on -4 for the uint32 FriendVerifyReq.id. Every bot id the arena
+    sends is BOT_OBJ_BASE + rank, and 7_3007 / 7_3011 take it back."""
+    conn, pid, handlers, session, _ = world
+    join = _join(reg, world)
+    refresh = handlers[(7, 3003)](session, _req(reg, "ArenaGetEnemyReq"))
+    board = handlers[(7, 3005)](session, _req(reg, "ArenaRankReq"))
+    sent = list(join.enemy) + list(refresh.enemy) + [p for p in board.players if p.player_id != pid]
+    assert sent
+    for p in sent:
+        assert p.player_id == arena.BOT_OBJ_BASE + p.rank and 0 < p.player_id < 2**31
+    # Details from the ladder row (player_type 2) and from an enemy card
+    for who in (board.players[3].player_id, join.enemy[0].player_id):
+        res = handlers[(7, 3007)](session, _req(reg, "ArenaQueryPlayerReq", player_id=who, player_type=2))
+        assert res.status == 0
+    # the fight takes the new id; its answer's enemies carry it too
+    e = join.enemy[0]
+    res = _fight(reg, world, e.rank, STRONG_LINE, player_id=e.player_id)
+    assert res.status == 0 and res.fight_result == 1
+    assert all(x.player_id == arena.BOT_OBJ_BASE + x.rank for x in res.enemy)
     res.SerializeToString()
 
 
