@@ -470,8 +470,14 @@ def handlers(
 
     # --- prizes -----------------------------------------------------------------
     def _grant(session: Session, pid: int, triples) -> list:
-        """grant_prizes plus the pushes; the ClientPrizeEntry list."""
-        changed = item.grant_prizes(conn, cfg, pid, triples)
+        """grant_prizes plus the pushes; the ClientPrizeEntry list. grant_prizes
+        commits the caller's staged state with the prizes; when it raises, the
+        staged state is rolled back (the dispatcher never rolls back)."""
+        try:
+            changed = item.grant_prizes(conn, cfg, pid, triples)
+        except Exception:
+            conn.rollback()
+            raise
         for hero_row_id in changed["heroes"]:
             hero_row = conn.execute("SELECT * FROM heroes WHERE id = ?", (hero_row_id,)).fetchone()
             notify.hero_added(registry, session,

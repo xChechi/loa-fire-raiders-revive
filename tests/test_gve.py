@@ -497,3 +497,50 @@ def test_day_roll_mails_scores_and_advances_a_cleared_chapter(reg, cfg, world) -
     # a second query the same day mails nothing more
     _query(reg, world)
     assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 2
+
+
+# --- a failing grant rolls the staged state back (the dispatcher never does) -------
+
+class GrantFailure(Exception):
+    pass
+
+
+def _raise(*_a, **_k):
+    raise GrantFailure("test failure")
+
+
+def test_level_prize_failing_grant_stays_claimable(reg, world, monkeypatch) -> None:
+    conn, pid, h, session, _ = world
+    _query(reg, world)
+    _set_progress(conn, pid, EASY1, 1.0, 1)
+    monkeypatch.setattr(gve.item, "grant_prizes", _raise)
+    with pytest.raises(GrantFailure):
+        h[(5, 2661)](session, _req(reg, "GuildlevelCheckLevelPrizeReq", level=EASY1))
+    with pytest.raises(GrantFailure):
+        h[(5, 2639)](session, _req(reg, "GuildlevelCheckLevelsPrizeReq"))
+    conn.commit()                                  # the next handler's commit
+    assert conn.execute("SELECT prize_status FROM gve_levels WHERE player_id = ? AND level = ?",
+                        (pid, EASY1)).fetchone()[0] == 1
+
+
+def test_fight_failing_grant_writes_nothing(reg, world, monkeypatch) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    monkeypatch.setattr(gve.item, "grant_prizes", _raise)
+    with pytest.raises(GrantFailure):
+        _fight(reg, world)
+    conn.commit()
+    assert _gve_row(conn, pid)["used"] == 0 and _gve_row(conn, pid)["total_score"] == 0
+    assert conn.execute("SELECT count(*) FROM gve_levels").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 0
+
+
+def test_box_pick_failing_grant_stays_pickable(reg, cfg, world, monkeypatch) -> None:
+    conn, pid, h, session, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    monkeypatch.setattr(gve.item, "grant_prizes", _raise)
+    with pytest.raises(GrantFailure):
+        h[(5, 2665)](session, _req(reg, "GuildlevelCheckChapterPrizeReq", position=3))
+    conn.commit()
+    assert conn.execute("SELECT count(*) FROM gve_chapter_prizes").fetchone()[0] == 0
