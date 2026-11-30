@@ -220,3 +220,199 @@ def test_review_settings_stored(reg, settings, cfg, world) -> None:
     h[(5, 2471)](session, reg.message_class("GuildReviewReq")(is_review=1, review_lv=40))
     view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
     assert (view.guild.is_review, view.guild.review_lv) == (1, 40)
+
+
+# --- commit 2: research, activity, active rewards, the answered ids ---------
+
+TRAIN_LINE = (11000, 3)          # 经验加成: level-1 row unlock_level 15, exp 60
+
+
+def _guild_at(conn, pid, level, exp=0):
+    conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE owner = ?", (level, exp, pid))
+    conn.commit()
+
+
+def _donate(reg, h, session, donate_type, line=TRAIN_LINE):
+    return h[(5, 2463)](session, reg.message_class("DonateGuildTechReq")(
+        building=line[0], effect_type=line[1], donate_type=donate_type))
+
+
+def test_donate_gold_5_a_day(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    for _ in range(5):
+        _donate(reg, h, session, 1)
+    assert int(_player(conn, pid)["gold"]) == 1_000_000 - 5 * 40000
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        res = _donate(reg, h, session, 1)
+    assert "333615" in caplog.text
+    assert int(_player(conn, pid)["gold"]) == 1_000_000 - 5 * 40000
+    # 5 x 3 exp on a 60-exp level: level 1, exp 15 (the current state)
+    assert (res.tech.level, res.tech.exp) == (1, 15)
+    techs = h[(5, 2461)](session, reg.message_class("QueryGuildTechReq")())
+    assert (techs.gold_donate_times, techs.diamond_donate_times) == (5, 0)
+    assert [(t.building, t.effect_type, t.level, t.exp) for t in techs.techs] == [(11000, 3, 1, 15)]
+    # the 05:00 roll gives 5 more
+    tomorrow = guild.handlers(reg, settings, conn, cfg, clock=lambda: NOW + 86400)
+    assert tomorrow[(5, 2461)](session, reg.message_class("QueryGuildTechReq")()).gold_donate_times == 0
+    techs.SerializeToString()
+
+
+def test_donation_pays_300_guild_money(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    session.outbox.clear()
+    res = _donate(reg, h, session, 2)
+    row = _player(conn, pid)
+    assert int(row["guild_money"]) == 300
+    assert int(row["diamond"]) == 2000 - 500
+    assert {"diamond": 1500.0, "guild_money": 300.0} in _player_notes(reg, session)
+    assert (res.tech.building, res.tech.effect_type, res.tech.exp) == (11000, 3, 3)
+    task = conn.execute(
+        "SELECT progress, done FROM events WHERE player_id = ? AND entry = 14070", (pid,)
+    ).fetchone()
+    assert (int(task["progress"]), int(task["done"])) == (1, 1)
+    res.SerializeToString()
+
+
+def test_donate_locked_tech_refused_333614(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)                       # guild level 1 < 15
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        _donate(reg, h, session, 1)
+    assert "333614" in caplog.text
+    assert int(_player(conn, pid)["gold"]) == 1_000_000
+    assert int(_player(conn, pid)["guild_money"]) == 0
+
+
+def test_donation_levels_the_tech(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    gid = int(_player(conn, pid)["guild_id"])
+    conn.execute(
+        "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+        " VALUES (?, 11000, 3, 1, 58)", (gid,))
+    conn.commit()
+    res = _donate(reg, h, session, 1)
+    assert (res.tech.level, res.tech.exp) == (2, 1)       # 58 + 3 - 60
+
+
+def test_donation_at_top_level_still_pays(reg, settings, cfg, world) -> None:
+    """Client text ad0_alert_topLv: a maxed tech still takes donations, which
+    pay 功勋 and count for tasks (Language_cn.lua:3823)."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 45)
+    gid = int(_player(conn, pid)["guild_id"])
+    conn.execute(
+        "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+        " VALUES (?, 11000, 3, 20, 0)", (gid,))
+    conn.commit()
+    res = _donate(reg, h, session, 1)
+    assert (res.tech.level, res.tech.exp) == (20, 0)
+    assert int(_player(conn, pid)["guild_money"]) == 300
+
+
+def test_guild_levels_from_activity(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    # ARENA_SCORE_CALC_ACTIVITY 0.02 arena points make 1 activity: 2 points = 100
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 100
+    _guild_at(conn, pid, 1, 450)
+    guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
+    g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
+    assert (int(g["level"]), int(g["exp"])) == (2, 50)     # level 1 needs 500
+    # MAX_ARENA_SCORE_CALC_ACTIVITY 500 a day
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 20, now=NOW) == 300
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 0
+    view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert view.guild.tdy_total_actives == 500
+    assert (view.member.activity_val, view.member.arena_activity_val) == (500, 500)
+    task = conn.execute(
+        "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
+    ).fetchone()
+    assert int(task["progress"]) == 500
+
+
+def test_activity_without_a_guild_counts_nothing(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 0
+
+
+def test_active_reward_once(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    claim = reg.message_class("ActiveRewardReq")
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        below = h[(5, 2475)](session, claim(index=0))
+    assert "330245" in caplog.text and list(below.reward) == []
+    conn.execute(
+        "INSERT OR REPLACE INTO guild_daily (player_id, day, activity) VALUES (?, ?, 10000)",
+        (pid, guild.today(NOW)))
+    conn.commit()
+    res = h[(5, 2475)](session, claim(index=0))
+    assert res.index == 0 and len(res.reward) > 0
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        again = h[(5, 2475)](session, claim(index=0))
+    assert "332034" in caplog.text and list(again.reward) == []
+    view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert view.member.active_reward == 1
+    res.SerializeToString()
+
+
+def test_mall_view_answers_own_guild(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    made = _create(reg, h, session)
+    res = h[(5, 2417)](session, reg.message_class("QueryGuildMallReq")())
+    assert res.guild.guild_id == made.guild.guild_id
+    assert [m.player_id for m in res.guild.member] == [pid]
+    res.SerializeToString()
+
+
+def test_kick_self_refused_333598(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        res = h[(5, 2421)](session, reg.message_class("GuildCleanReq")(player_id=pid))
+    assert "333598" in caplog.text
+    assert int(_player(conn, pid)["guild_id"]) > 0
+    res.SerializeToString()
+
+
+def test_answered_ids_change_nothing(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    made = _create(reg, h, session)
+    before = tuple(_player(conn, pid))
+    m = reg.message_class
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        answers = [
+            h[(5, 2405)](session, m("GuildApplicationReq")(guild_id=99, op=1)),
+            h[(5, 2407)](session, m("GuildCheckApplicationReq")(op_type=4, application_id=0)),
+            h[(5, 2411)](session, m("QueryGuildTrainInfoReq")()),
+            h[(5, 2413)](session, m("QueryGuildTraineeInfoReq")(trainee=77)),
+            h[(5, 2415)](session, m("GuildTrainReq")(trainee=pid, train=1, refer_type=1, refer_id=1)),
+            h[(5, 2423)](session, m("GuildTransferReq")(player_id=77)),
+            h[(5, 2425)](session, m("GuildPromoteReq")(player_id=77, op=1)),
+            h[(5, 2429)](session, m("GuildForceApplicationReq")()),
+        ]
+    for code in ("333574", "333576", "333571", "333579"):
+        assert code in caplog.text
+    for res in answers:
+        res.SerializeToString()
+    assert list(answers[1].member) == [] and list(answers[2].trainees) == []
+    assert tuple(_player(conn, pid)) == before
+    assert conn.execute("SELECT id FROM guilds").fetchall()[0][0] == made.guild.guild_id

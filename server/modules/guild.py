@@ -1,6 +1,9 @@
 """A guild of one (公会): 5_2401 CreateGuildReq, 5_2403 QueryGuildReq, 5_2409
 QueryGuildInfoReq, 5_2419 GuildLeaveReq, 5_2427 GuildAnnouncementReq, 5_2471
-GuildReviewReq (plan B2 Wave 5, task B3; O-W5-6).
+GuildReviewReq; 5_2417 QueryGuildMallReq, 5_2461 QueryGuildTechReq, 5_2463
+DonateGuildTechReq, 5_2475 ActiveRewardReq; and the answered ids 5_2405,
+5_2407, 5_2411, 5_2413, 5_2415, 5_2421, 5_2423, 5_2425, 5_2429 (plan B2 Wave
+5, task B3; O-W5-6, O-W5-7).
 
 What the client reads (Step 1, read-only; paths under
 .stock/assets/scripts/app/game/ unless noted):
@@ -66,23 +69,92 @@ The player's ClientPlayer.guild_name (field 37) is not a 5_2008 ident-1 field
 (notify.PLAYER_FIELDS), so a new name reaches the client only through the
 next QueryMyselfRes; guild_id and diamond are pushed.
 
+Research (5_2461 QueryGuildTechReq, 5_2463 DonateGuildTechReq):
+
+- SociatyResearchPanel sends 5_2461 {} on open (sociatyResearch/
+  SociatyResearchPanel.lua:16-17) and groups msg.techs by building; a
+  building with no tech in the answer is drawn locked with "$科技需要\n公会$级
+  后解锁" and the level-1 row's unlock_level (SociatyResearchBox.lua:68-83,
+  Language_cn.lua:3794), so guild_technology_info.unlock_level is a guild
+  level. It reads gold_donate_times, diamond_donate_times, donate_cooldown
+  (SociatyResearchPanel.lua:62-73).
+- Each tech row is looked up at (building, effect_type, level) and shows
+  exp / that row's exp; a row with exp 0 is the top level (SociatyResearch
+  DonateBox.lua:101-112), so a line starts at level 1, exp 0.
+- The donate popup splits GUILD_TECH_DONATE_GOLD / _DIAMOND into res | exp |
+  功勋 | per day (SociatyResearchDonatePopup.lua:21-36), pre-checks gold or
+  diamonds and the day's count (:308-339), sends 5_2463 {building,
+  effect_type, donate_type 1 gold / 2 diamond} (:341-356); the 5_2464
+  listener adds 1 to its own count and shows rs.tech (:358-368). At the top
+  level it still donates after ad0_alert_topLv "该项科技已满级，但是捐献仍然
+  可以获得功勋、完成任务和精彩活动" (:316-318, Language_cn.lua:3823): a donation to
+  a maxed tech pays 功勋 (category 59 guild_money) and counts task 14070, with
+  no tech exp. That is the client's rule, so 333617 is never answered.
+- A level step needs the next row's unlock_level <= the guild level; until
+  then exp stops at the row's exp (the server's choice; no client path).
+- 5_2461 lists only the lines with a guild_techs row. Listing every line the
+  guild level has unlocked needs all (building, effect_type) pairs of
+  guild_technology_info, a lookup Config does not have (stopped, reported for
+  an A5b): until then the client draws every building locked, so 5_2463 is
+  not reachable from the stock client.
+
+Activity (O-W5-7) and active rewards (5_2475 ActiveRewardReq):
+
+- ARENA_SCORE_CALC_ACTIVITY 0.02 is "竞技场多少积分换算1点公会活跃": 0.02 arena
+  points make 1 activity, so activity = score / 0.02 (a 2-point fight is
+  100), capped by MAX_ARENA_SCORE_CALC_ACTIVITY 500 a day, which is exactly
+  ARENA_ATTACK_COUNT 5 x ARENA_WIN_SCORE 2 / 0.02. add_arena_score is the
+  entry point for the arena (B1). The stock data also has
+  USE_ENERGY_CALC_ACTIVITY 1 (cap 800) and ANGEL_SCORE_CALC_ACTIVITY 10 (cap
+  1000), the member's level_ and angel_activity_val (SociatyMainSelectedBox.
+  lua:38-41); those sources are not wired here (O-W5-7 keeps them at 0).
+- The guild's exp is its members' activity; guild_level_info.exp is the exp
+  to the next level (0 at the top), up to GUILD_MAX_LEVEL.
+- SociatyMainAwardPanel reads guild.tdy_total_actives and the player's
+  member.active_reward bits (bit index = row - 1) against
+  guild_active_reward_info.active_val (SociatyMainAwardPanel.lua:24-39,
+  138-180); the box sends 5_2475 {index = row - 1} and the 5_2476 listener
+  shows resData.reward and sets bit `index` (SociatyMainAwardBox.lua:
+  118-137).
+- 5_2417 QueryGuildMallReq is the hall's own view (SociatyMain.lua:186,
+  209-219): QueryGuildMallRes {guild}.
+
+Answered ids, the guild of one (O-W5-6): each logs its code and changes
+nothing. 5_2405 apply (SociatySelectedBox.lua:139, 184) 333574; 5_2407
+applications (SociatyMain.lua:381) 333576 with an empty member list; 5_2411
+train info (FunctionType.lua:1481, no trainees); 5_2413 a trainee
+(sociatyTrainUI/SociatyTrainCtr.lua:21) 333571; 5_2415 train
+(sociatyTrainView/TrainCtr.lua:89) 333579 for the player, 333571 for anyone
+else; 5_2421 kick (sociatyMain/SociatyMainSelectedBox.lua:253) 333598 for the
+player, 333571 for anyone else; 5_2423 / 5_2425 transfer / promote
+(:262 / :275) 333571; 5_2429 force apply (sociatyList/SociatySelectedBox.lua:
+146) 333574. The 5_2424 listener demotes the player to role 3 on any answer
+(SociatyMain.lua:308-347); no stock path reaches it, because the member list
+holds only the player.
+
 Status codes (language.db, table language, verified 30-11-2026):
-  327938 钻石不足, 327957 未满足此玩法的等级,
+  327681 系统内部错误, 327937 金币不足, 327938 钻石不足,
+  327957 未满足此玩法的等级, 330245 未满足领取该奖励的条件, 332034 奖励已领取,
   333569 你还没有加入一个公会, 333570 你已经在公会中了,
+  333571 此玩家不在此公会中, 333574 没有此公会, 333576 没有公会申请记录,
+  333579 不能训练自己, 333598 不能踢出自己,
   333603 公会名称已经被注册, 333604 公会名称为空, 333606 公会名称过长,
-  333607 公告过长.
+  333607 公告过长, 333614 公会技能未开放,
+  333615 公会技能金币捐赠次数用完, 333616 公会技能钻石捐赠次数用完.
 """
 
 from __future__ import annotations
 
 import logging
+import random
 import sqlite3
 import time
+from fractions import Fraction
 from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import events, notify
+from server.modules import drops, events, item, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -93,15 +165,30 @@ FUNCTION = 10250                     # 公会, unlock_level 30 (functions.db)
 ROLE_PRESIDENT = 1                   # SociatyList.lua:184
 NAME_MAX = 12                        # SociatyCreateAlertPanel.lua:121
 ANNOUNCEMENT_MAX = 50                # SociatyMainAnnouncementPanel.lua:123
+DAY_HOUR = 5                         # the 05:00 day boundary (O-W3-9)
+DONATE_GOLD = 1                      # SociatyResearchDonatePopup.lua:342
+DONATE_DIAMOND = 2                   # SociatyResearchDonatePopup.lua:350
 
+STATUS_INTERNAL = 327681             # 系统内部错误
+STATUS_NOT_ENOUGH_GOLD = 327937      # 金币不足
 STATUS_NOT_ENOUGH_DIAMOND = 327938   # 钻石不足
 STATUS_FUNCTION_LOCKED = 327957      # 未满足此玩法的等级
+STATUS_REWARD_NOT_REACHED = 330245   # 未满足领取该奖励的条件
+STATUS_REWARD_CLAIMED = 332034       # 奖励已领取
 STATUS_NO_GUILD = 333569             # 你还没有加入一个公会
 STATUS_IN_GUILD = 333570             # 你已经在公会中了
+STATUS_NOT_MEMBER = 333571           # 此玩家不在此公会中
+STATUS_NO_SUCH_GUILD = 333574        # 没有此公会
+STATUS_NO_APPLICATION = 333576       # 没有公会申请记录
+STATUS_TRAIN_SELF = 333579           # 不能训练自己
+STATUS_KICK_SELF = 333598            # 不能踢出自己
 STATUS_NAME_TAKEN = 333603           # 公会名称已经被注册
 STATUS_NAME_EMPTY = 333604           # 公会名称为空
 STATUS_NAME_TOO_LONG = 333606        # 公会名称过长
 STATUS_ANNOUNCEMENT_TOO_LONG = 333607  # 公告过长
+STATUS_TECH_LOCKED = 333614          # 公会技能未开放
+STATUS_GOLD_DONATIONS_USED = 333615  # 公会技能金币捐赠次数用完
+STATUS_DIAMOND_DONATIONS_USED = 333616  # 公会技能钻石捐赠次数用完
 
 
 def _var(cfg: Config, key: str) -> str:
@@ -111,12 +198,88 @@ def _var(cfg: Config, key: str) -> str:
     return raw
 
 
+def today(now: float | None = None) -> str:
+    return db.day_key(DAY_HOUR, now)
+
+
+def daily(conn: sqlite3.Connection, pid: int, now: float | None = None) -> dict:
+    """Today's guild_daily counters; a row of another day reads as all 0."""
+    day = today(now)
+    row = conn.execute("SELECT * FROM guild_daily WHERE player_id = ?", (int(pid),)).fetchone()
+    out = {"gold_donations": 0, "diamond_donations": 0, "activity": 0, "active_rewards": 0}
+    if row is not None and row["day"] == day:
+        out = {key: int(row[key]) for key in out}
+    return out
+
+
+def _save_daily(conn: sqlite3.Connection, pid: int, counters: dict, now: float | None) -> None:
+    conn.execute(
+        "INSERT INTO guild_daily (player_id, day, gold_donations, diamond_donations,"
+        " activity, active_rewards) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(player_id)"
+        " DO UPDATE SET day = excluded.day, gold_donations = excluded.gold_donations,"
+        " diamond_donations = excluded.diamond_donations, activity = excluded.activity,"
+        " active_rewards = excluded.active_rewards",
+        (int(pid), today(now), counters["gold_donations"], counters["diamond_donations"],
+         counters["activity"], counters["active_rewards"]),
+    )
+
+
+def _donate_terms(cfg: Config, key: str) -> tuple[int, int, int, int]:
+    """GUILD_TECH_DONATE_*: res | exp | 功勋 | per day."""
+    parts = _var(cfg, key).split("|")
+    if len(parts) != 4:
+        raise ValueError(f"{key} is not res|exp|功勋|per day: {parts}")
+    res, exp, money, per_day = (int(p) for p in parts)
+    return res, exp, money, per_day
+
+
+def add_arena_score(
+    conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Session | None,
+    pid: int, score: int, now: float | None = None,
+) -> int:
+    """O-W5-7: turn arena points into guild activity (score /
+    ARENA_SCORE_CALC_ACTIVITY, today's total capped by
+    MAX_ARENA_SCORE_CALC_ACTIVITY), add it to the guild's exp with its level
+    steps and to task 14060. Returns the activity added (0 without a guild)."""
+    pid = int(pid)
+    player = conn.execute("SELECT guild_id FROM players WHERE id = ?", (pid,)).fetchone()
+    if player is None or not int(player["guild_id"]):
+        return 0
+    guild_id = int(player["guild_id"])
+    rate = Fraction(_var(cfg, "ARENA_SCORE_CALC_ACTIVITY"))
+    cap = int(_var(cfg, "MAX_ARENA_SCORE_CALC_ACTIVITY"))
+    counters = daily(conn, pid, now)
+    added = max(0, min(int(Fraction(int(score)) / rate), cap - counters["activity"]))
+    if not added:
+        return 0
+    counters["activity"] += added
+    _save_daily(conn, pid, counters, now)
+    guild = conn.execute("SELECT level, exp FROM guilds WHERE id = ?", (guild_id,)).fetchone()
+    if guild is None:
+        raise KeyError(f"player {pid} names guild {guild_id}, which has no guilds row")
+    level, exp = int(guild["level"]), int(guild["exp"]) + added
+    top = int(_var(cfg, "GUILD_MAX_LEVEL"))
+    while level < top:
+        need = int(cfg.guild_level(level)["exp"])
+        if need <= 0 or exp < need:
+            break
+        exp -= need
+        level += 1
+    conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE id = ?", (level, exp, guild_id))
+    conn.commit()
+    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now)
+    log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d level %d exp %d",
+             pid, score, added, counters["activity"], guild_id, level, exp)
+    return added
+
+
 def handlers(
     registry: Registry,
     settings: Settings,
     conn: sqlite3.Connection,
     cfg: Config,
     clock: Callable[[], float] | None = None,
+    rng: random.Random | None = None,
 ) -> dict[tuple[int, int], Handler]:
     now_of = clock or time.time
 
@@ -159,6 +322,10 @@ def handlers(
         msg.last_login_time = 0                     # w10037 在线: the player is online
         msg.level = int(player["level"])
         msg.rank = int(arena["rank"]) if arena is not None else 0
+        counters = daily(conn, int(player["id"]), now_of())
+        msg.activity_val = counters["activity"]
+        msg.arena_activity_val = counters["activity"]   # the only source (O-W5-7)
+        msg.active_reward = counters["active_rewards"]
         fill_required(msg)
 
     def _base(msg, guild, player) -> None:
@@ -175,6 +342,7 @@ def handlers(
         msg.rank = 1
         msg.is_review = int(guild["is_review"])
         msg.review_lv = int(guild["review_lv"])
+        msg.tdy_total_actives = daily(conn, int(player["id"]), now_of())["activity"]
         for building in cfg.guild_buildings():
             if int(building["unlock_level"]) <= level:
                 msg.buildings.add(
@@ -311,11 +479,259 @@ def handlers(
         conn.commit()
         return _empty(name)
 
+    def mall(session: Session, req):
+        name = "QueryGuildMallRes"
+        res = registry.message_class(name)()
+        player = _player(session)
+        guild = _guild_of(player)
+        if guild is None:
+            _warn(name, STATUS_NO_GUILD, "no guild")
+        else:
+            if req.HasField("guild_id") and int(req.guild_id) not in (0, int(guild["id"])):
+                _warn(name, STATUS_NO_SUCH_GUILD, f"guild {req.guild_id}; answering the own guild")
+            _base(res.guild, guild, player)
+        fill_required(res)
+        return res
+
+    # --- research -----------------------------------------------------------
+    def _tech_state(guild_id: int, building: int, effect_type: int) -> tuple[int, int]:
+        row = conn.execute(
+            "SELECT level, exp FROM guild_techs WHERE guild_id = ? AND building = ?"
+            " AND effect_type = ?", (guild_id, building, effect_type),
+        ).fetchone()
+        return (int(row["level"]), int(row["exp"])) if row is not None else (1, 0)
+
+    def techs(session: Session, req):
+        """The stored research lines and today's donation counts. A line
+        never donated to has no guild_techs row and is not listed: listing it
+        needs every (building, effect_type) of guild_technology_info, a
+        lookup Config does not have (reported for A5b)."""
+        name = "QueryGuildTechRes"
+        res = registry.message_class(name)(donate_cooldown=0)
+        player = _player(session)
+        guild = _guild_of(player)
+        if guild is None:
+            _warn(name, STATUS_NO_GUILD, "no guild")
+            fill_required(res)
+            return res
+        for row in conn.execute(
+            "SELECT * FROM guild_techs WHERE guild_id = ? ORDER BY building, effect_type",
+            (int(guild["id"]),),
+        ):
+            res.techs.add(building=int(row["building"]), effect_type=int(row["effect_type"]),
+                          level=int(row["level"]), exp=int(row["exp"]))
+        counters = daily(conn, int(player["id"]), now_of())
+        res.gold_donate_times = counters["gold_donations"]
+        res.diamond_donate_times = counters["diamond_donations"]
+        fill_required(res)
+        return res
+
+    def donate(session: Session, req):
+        name = "DonateGuildTechRes"
+        building, effect_type = int(req.building), int(req.effect_type)
+        res = registry.message_class(name)()
+        res.tech.building, res.tech.effect_type = building, effect_type
+        player = _player(session)
+        guild = _guild_of(player)
+        if guild is None:
+            _warn(name, STATUS_NO_GUILD, "no guild")
+            fill_required(res)
+            return res
+        pid, guild_id, now = int(player["id"]), int(guild["id"]), now_of()
+        level, exp = _tech_state(guild_id, building, effect_type)
+        res.tech.level, res.tech.exp = level, exp
+        counters = daily(conn, pid, now)
+        refusal = None
+        try:
+            first = cfg.guild_tech(building, effect_type, 1)
+        except KeyError:
+            first = None
+        if req.donate_type == DONATE_GOLD:
+            key, count, have, short, used = (
+                "GUILD_TECH_DONATE_GOLD", "gold_donations", int(player["gold"]),
+                STATUS_NOT_ENOUGH_GOLD, STATUS_GOLD_DONATIONS_USED)
+        elif req.donate_type == DONATE_DIAMOND:
+            key, count, have, short, used = (
+                "GUILD_TECH_DONATE_DIAMOND", "diamond_donations", int(player["diamond"]),
+                STATUS_NOT_ENOUGH_DIAMOND, STATUS_DIAMOND_DONATIONS_USED)
+        else:
+            key = None
+        if key is None:
+            refusal = (STATUS_INTERNAL, f"donate_type {req.donate_type}")
+        elif first is None:
+            refusal = (STATUS_TECH_LOCKED, f"no guild_technology_info line ({building}, {effect_type})")
+        elif int(guild["level"]) < int(first["unlock_level"]):
+            refusal = (STATUS_TECH_LOCKED,
+                       f"guild level {guild['level']} < {first['unlock_level']}")
+        else:
+            cost, add_exp, money, per_day = _donate_terms(cfg, key)
+            if counters[count] >= per_day:
+                refusal = (used, f"{counters[count]}/{per_day} today")
+            elif have < cost:
+                refusal = (short, f"{have} < {cost}")
+        if refusal is not None:
+            _warn(name, *refusal)
+            fill_required(res)
+            return res
+        # The new level and exp first: a config raise below writes nothing.
+        need = int(cfg.guild_tech(building, effect_type, level)["exp"])  # a stored level must exist
+        if need > 0:                                  # 0 = the top level: 功勋 only
+            exp += add_exp
+            while need > 0 and exp >= need:
+                try:
+                    nxt = cfg.guild_tech(building, effect_type, level + 1)
+                except KeyError:
+                    raise KeyError(
+                        f"guild_technology_info ({building}, {effect_type}) level {level}"
+                        f" has exp {need} but no level {level + 1}") from None
+                if int(guild["level"]) < int(nxt["unlock_level"]):
+                    exp = need                         # waits for the guild level
+                    break
+                exp -= need
+                level += 1
+                need = int(nxt["exp"])
+            if need <= 0:
+                exp = 0
+        if req.donate_type == DONATE_GOLD:
+            db.spend(conn, pid, gold=cost)
+        else:
+            db.spend(conn, pid, diamond=cost)
+        conn.execute(
+            "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT(guild_id, building, effect_type)"
+            " DO UPDATE SET level = excluded.level, exp = excluded.exp",
+            (guild_id, building, effect_type, level, exp),
+        )
+        conn.execute("UPDATE players SET guild_money = guild_money + ? WHERE id = ?", (money, pid))
+        counters[count] += 1
+        _save_daily(conn, pid, counters, now)
+        conn.commit()
+        player = _player(session)
+        paid = "gold" if req.donate_type == DONATE_GOLD else "diamond"
+        notify.player_changed(registry, session, {
+            paid: int(player[paid]), "guild_money": int(player["guild_money"])})
+        events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_DONATE, now=now)
+        res.tech.level, res.tech.exp = level, exp
+        log.info("player %d donated %d (%s) to tech (%d, %d): level %d exp %d, +%d guild_money",
+                 pid, cost, key, building, effect_type, level, exp, money)
+        fill_required(res)
+        return res
+
+    def active_reward(session: Session, req):
+        name = "ActiveRewardRes"
+        index = int(req.index)
+        res = registry.message_class(name)(index=index)
+        player = _player(session)
+        guild = _guild_of(player)
+        if guild is None:
+            _warn(name, STATUS_NO_GUILD, "no guild")
+            return res
+        rows = cfg.guild_active_rewards()
+        pid, now = int(player["id"]), now_of()
+        counters = daily(conn, pid, now)
+        if not 0 <= index < len(rows):
+            _warn(name, STATUS_REWARD_NOT_REACHED, f"index {index} of {len(rows)}")
+            return res
+        need = int(rows[index]["active_val"])
+        if counters["activity"] < need:
+            _warn(name, STATUS_REWARD_NOT_REACHED, f"activity {counters['activity']} < {need}")
+            return res
+        if counters["active_rewards"] >> index & 1:
+            _warn(name, STATUS_REWARD_CLAIMED, f"index {index}")
+            return res
+        rolled = drops.roll(cfg, int(rows[index]["reward"]), rng)
+        triples = drops.as_triples(rolled)
+        changed = item.grant_prizes(conn, cfg, pid, triples)
+        counters["active_rewards"] |= 1 << index
+        _save_daily(conn, pid, counters, now)
+        conn.commit()
+        item.announce(registry, session, changed)
+        notify.items_changed(registry, session, changed["items"])
+        notify.player_changed(registry, session, {
+            "gold": changed["gold"], "diamond": changed["diamond"], "energy": changed["energy"]})
+        entries = drops.to_prize_entries(registry, rolled)
+        item.mark_converted(entries, changed)
+        for entry in entries:
+            res.reward.add().CopyFrom(entry)
+        log.info("player %d: guild active reward %d (%d activity)", pid, index, need)
+        return res
+
+    # --- the guild of one: answered ids --------------------------------------
+    def apply(session: Session, req):
+        _warn("GuildApplicationRes", STATUS_NO_SUCH_GUILD, f"guild {req.guild_id} op {req.op}")
+        return _empty("GuildApplicationRes", guild_id=int(req.guild_id), op=int(req.op),
+                      review_pass=0)
+
+    def applications(session: Session, req):
+        _warn("GuildCheckApplicationRes", STATUS_NO_APPLICATION, f"op_type {req.op_type}")
+        return _empty("GuildCheckApplicationRes", op_type=int(req.op_type),
+                      application_id=int(req.application_id))
+
+    def train_info(session: Session, req):
+        name = "QueryGuildTrainInfoRes"
+        if _guild_of(_player(session)) is None:
+            _warn(name, STATUS_NO_GUILD, "no guild")
+        return _empty(name, train_times=0, trainee_times=0)
+
+    def trainee(session: Session, req):
+        _warn("QueryGuildTraineeInfoRes", STATUS_NOT_MEMBER, f"trainee {req.trainee}")
+        return _empty("QueryGuildTraineeInfoRes")
+
+    def _self_or_member(name: str, target: int, self_status: int, session: Session) -> None:
+        player = _player(session)
+        if player is not None and target == int(player["id"]):
+            _warn(name, self_status, f"player {target} is the player")
+        else:
+            _warn(name, STATUS_NOT_MEMBER, f"player {target}")
+
+    def train(session: Session, req):
+        _self_or_member("GuildTrainRes", int(req.trainee), STATUS_TRAIN_SELF, session)
+        return _empty("GuildTrainRes", trainee=int(req.trainee), train=int(req.train))
+
+    def kick(session: Session, req):
+        _self_or_member("GuildCleanRes", int(req.player_id), STATUS_KICK_SELF, session)
+        return _empty("GuildCleanRes")
+
+    def _role_of(session: Session, target: int) -> int:
+        player = _player(session)
+        if player is not None and target == int(player["id"]) and _guild_of(player) is not None:
+            return ROLE_PRESIDENT
+        return 0
+
+    def transfer(session: Session, req):
+        _warn("GuildTransferRes", STATUS_NOT_MEMBER, f"player {req.player_id}")
+        return _empty("GuildTransferRes", player_id=int(req.player_id),
+                      role=_role_of(session, int(req.player_id)))
+
+    def promote(session: Session, req):
+        _warn("GuildPromoteRes", STATUS_NOT_MEMBER, f"player {req.player_id} op {req.op}")
+        return _empty("GuildPromoteRes", player_id=int(req.player_id),
+                      role=_role_of(session, int(req.player_id)))
+
+    def force_apply(session: Session, req):
+        player = _player(session)
+        _warn("GuildForceApplicationRes", STATUS_NO_SUCH_GUILD, "no other guild")
+        leave_time = int(player["guild_level_time"]) if player is not None else 0
+        return _empty("GuildForceApplicationRes", guild_level_time=leave_time)
+
     return {
         (5, 2401): create,
         (5, 2403): search,
+        (5, 2405): apply,
+        (5, 2407): applications,
         (5, 2409): view,
+        (5, 2411): train_info,
+        (5, 2413): trainee,
+        (5, 2415): train,
+        (5, 2417): mall,
         (5, 2419): leave,
+        (5, 2421): kick,
+        (5, 2423): transfer,
+        (5, 2425): promote,
         (5, 2427): announce,
+        (5, 2429): force_apply,
+        (5, 2461): techs,
+        (5, 2463): donate,
         (5, 2471): review,
+        (5, 2475): active_reward,
     }
