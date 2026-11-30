@@ -10,11 +10,12 @@ from pathlib import Path
 from server import db
 from server.config import Config
 from server.modules import (
-    activity, angel, angeladvance, angelglory, angeltrial, artifact, awaken, bag,
-    bless, breakthrough, buy, chat, checkin, devilpalace, events, gacha, godhood,
-    godsoul, godtower, goldtrial, guide, helper, hero, herodevelop, herotrial,
-    level, login, mail, memory, mojun, pet, player, rebirth, rune, runeseal, shop,
-    signet, starsoul, team, train, upgradesoul,
+    activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
+    bag, bless, breakthrough, buy, chat, checkin, devilpalace, events, fightreport,
+    gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper, hero,
+    herodevelop, herotrial, level, login, mail, memory, mojun, otherplayer, pet,
+    player, rebirth, rune, runeseal, shop, signet, starsoul, team, toparena, train,
+    upgradesoul,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -105,6 +106,13 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(runeseal.handlers(registry, settings, conn, cfg))
     handlers.update(starsoul.handlers(registry, settings, conn, cfg))
     handlers.update(pet.handlers(registry, settings, conn, cfg))
+    # Wave 5 (plan 2026-11-30, C1).
+    handlers.update(fightreport.handlers(registry, settings, conn, cfg))
+    handlers.update(arena.handlers(registry, settings, conn, cfg))
+    handlers.update(toparena.handlers(registry, settings, conn, cfg))
+    handlers.update(guild.handlers(registry, settings, conn, cfg))
+    handlers.update(otherplayer.handlers(registry, settings, conn, cfg))
+    handlers.update(gve.handlers(registry, settings, conn, cfg))
     return handlers
 
 

@@ -6,11 +6,12 @@ import logging
 import random
 import sqlite3
 import time
+from collections.abc import Callable
 from datetime import date, datetime
 
 from server import db
 from server.config import Config
-from server.modules import activity, checkin, level
+from server.modules import activity, arena, checkin, level
 from server.net.registry import Registry
 from server.net.server import Handler, Session
 from server.settings import Settings
@@ -75,8 +76,11 @@ def starting_kit(cfg: Config) -> dict:
 
 
 def handlers(
-    registry: Registry, settings: Settings, conn: sqlite3.Connection, cfg: Config
+    registry: Registry, settings: Settings, conn: sqlite3.Connection, cfg: Config,
+    clock: Callable[[], float] | None = None,
 ) -> dict[tuple[int, int], Handler]:
+    now_of = clock or time.time
+
     def srv_info(session: Session, req):
         log.info("server info asked for server_id=%r", req.server_id)
         # Live port from the Session, never settings.port: tests bind port 0 and
@@ -141,24 +145,27 @@ def handlers(
         )
         return player_id
 
-    def _new_login(player_id: int) -> None:
+    def _new_login(session: Session, player_id: int) -> None:
         # The client asks 5_2005 right after this Res (LoginSocketData.lua:
         # 300), so the login day and the stage counts are today's before
         # QueryMyselfRes is built.
         checkin.record_login(conn, cfg, player_id, date.today().isoformat())
         level.roll_daily_counts(conn, player_id)
+        # The arena's 05:00 reset and 21:00 rank mail 1110 (O-W5-5); a no-op
+        # for a player without an arena row.
+        arena.roll_day(registry, cfg, conn, session, player_id, now_of())
 
     def login(session: Session, req):
         # STATUS_NO_ROLE never reaches the client's gate, so the server creates
         # the character itself rather than wait for a 3_2003 that never comes.
         session.player_id = _player_id(req.username)
-        _new_login(session.player_id)
+        _new_login(session, session.player_id)
         log.info("login ok, player id %d", session.player_id)
         return _session_fields("LoginRes", STATUS_OK, req.token)
 
     def gameplay(session: Session, req):
         session.player_id = _player_id(req.username)
-        _new_login(session.player_id)
+        _new_login(session, session.player_id)
         return _session_fields("GameplayRes", STATUS_OK, req.token)
 
     def heartbeat(session: Session, req):

@@ -692,10 +692,77 @@ WAVE4_IDS = [
 def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     """The plan counts 222 ids, all registered. A7 had left 5_2169 out
     (commit 9b409b4); run 15 opened the avatar panel twice on an empty
-    QueryAvatarListRes with 0 Lua errors, so it is answered empty now."""
+    QueryAvatarListRes with 0 Lua errors, so it is answered empty now.
+    Wave 5 C1 moved the total to 282."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 222
+    assert len(handlers) == 282
+
+
+# Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
+# read from their handlers() dicts: A6 fightreport, B1 arena, B2 toparena,
+# B3 guild, B4 gve, B5 otherplayer.
+WAVE5_IDS = {
+    "fightreport": [(211, 2251), (211, 2263)],
+    "arena": [(7, cmd) for cmd in (3001, 3003, 3005, 3007, 3009, 3011, 3013, 3015,
+                                   3017, 3019, 3023, 3025)],
+    "toparena": [(7, cmd) for cmd in range(3029, 3050, 2)],
+    "guild": [(5, cmd) for cmd in (2401, 2403, 2405, 2407, 2409, 2411, 2413, 2415,
+                                   2417, 2419, 2421, 2423, 2425, 2427, 2429, 2461,
+                                   2463, 2471, 2475)],
+    "otherplayer": [(5, 2033), (5, 2077), (5, 2465), (5, 2591), (5, 2745)],
+    "gve": [(5, 2639), *[(5, cmd) for cmd in range(2651, 2670, 2)]],
+}
+
+
+def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+
+    ids = [k for keys in WAVE5_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 60
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE5_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+    # No Wave 5 key overwrites an earlier one: 222 + 60 distinct keys.
+    assert len(handlers) == 222 + 60 == 282
+
+
+def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:
+    from datetime import datetime
+
+    from server.db import day_key
+
+    clock = [datetime(2026, 11, 30, 10, 0).timestamp()]
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+    conn.execute(
+        "INSERT INTO arena (player_id, rank, best_rank, day, rank_mail_day)"
+        " VALUES (?, 2001, 2001, ?, ?)",
+        (pid, day_key(5, clock[0]), day_key(21, clock[0])),
+    )
+    conn.commit()
+
+    def mails():
+        return [r["entry"] for r in conn.execute(
+            "SELECT entry FROM mails WHERE player_id = ? ORDER BY id", (pid,))]
+
+    before = mails()
+    clock[0] = datetime(2026, 11, 30, 21, 30).timestamp()
+    session = Session(writer=None, peer="t", bound_port=0)
+    handlers[(3, 2001)](session, body)
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert mails()[len(before):] == [1110]
+    assert [m for s, c, m in session.outbox if (s, c) == (5, 2008) and m.ident == 7]
