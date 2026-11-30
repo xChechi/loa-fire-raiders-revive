@@ -1441,6 +1441,80 @@ Logs: `server-*.{err,out}.log`, `logcat-*.txt`, `probe-*.txt`, `db-after-*.db`,
 changed) plus the export `srv/`. Frames: `docs/screens/en-2026-11-27-run15/` (123 frames,
 JPEG q85; not committed with this write-up).
 
+### Run 16 (27-11-2026): the run-15 fixes in the client
+
+Same AVD `LOA_API30` (cold boot `-no-snapshot-load`, qemu pid 19296, app already installed),
+same APK. Two fixed exports side by side in `C:/tmp/loa-run16/`, both made with `git archive`
+(nothing checked out, `settings.toml` copied from run 15): `srv/` = `master` HEAD **`a8f516e`**
+(1826b84 red point, bc80cc6 store 11, fc89dde avatar list) and `srv-before/` = **`8c7a8ac`**,
+the commit before the three fixes (its `server/` is identical to run 15's `662342e`). Served by
+run 8's `throwaway_server.py`. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `19:28` and the same at `19:52`; every row ran
+on a copy in `C:/tmp/loa-run16/`. The rows ran from `19:30` to `19:51`. Single deliberate taps,
+each followed by a screenshot before the next; no tap loop. No server code was changed. The
+copies start from run 15's `db-after-restart.db` (level 72, end of the r72c chain) with two
+chronicles rows added (chapters 7010400 and 7010500 Easy cleared, so book 1 holds 5 stars and
+no claimable box): `throwaway-c1-before.db` (served by `srv-before`), `throwaway-c2-after.db`
+(identical, served by `srv`; rows 1, 2, 3 and 4), `throwaway-c3-nosmelt.db` (the same with
+`artifact_smelt` 0; row 3, zero balance).
+
+**Outcome: all four rows pass. With the red-point notify the city loses one button, Card
+Master, and gains none; the chronicles red dot appears on Trial while a box is claimable and
+clears in the next 5_2039 cycle after the claim; the level list, award list, win and claim
+raise 0 Lua errors (run 15: 5). Store 11 sells for smelt currency with the counter, item and
+Sold stamp right, and with too little currency the client refuses by itself. The avatar panel
+opens on the registered empty `5_2169`. Server `Traceback|ERROR` 0 in all 6 logs, no "no
+handler" line, logcat `LUA ERROR` 0 in all 9 captures.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Red-point notify: city buttons before and after | **PASS** (one button gone, none added) | Before (`8c7a8ac`, `19:31`, again at `19:33`): the same city as run 15's `r72-01-city` (run 15, 18:19): top row Ranking, VIP Pack, Sign In, Assistant, Packs; second row Launch Carnival, **Card Master**; left Summon, Mail, Friends, Chat; right Growth, Train, Quests (red dot), Angels, Heroes; bottom Adventure, Trial, Arena, Guild, Bag, Shop, the collapse button. Logcat: no "receive server alert". After (`a8f516e`, login `19:34:50`, second cycle `19:35:47`, frame at `19:36`): the client logs "receive server alert", "Main UI red point:19" and runs `updateServerAlertShow` over slots 1-48 = 0 and 50-52 = 1 ("GM商城显示>>>", "RES_STORE 显示>>>", "SUPER_DISCOUNT 显示>>>"). The city is the same except **Card Master is gone**. No new button, no red dot gained or lost (Quests keeps its dot, Sign In and the activity buttons had none before either). The second cycle changes nothing. | `c1-00-login-before`, `c1-01-city-before-70s`, `c2-00-login-after`, `c2-01-city-after-70s`, `c2-02-city-after-2nd-cycle`, `logcat-c1-before.txt`, `logcat-c2-part1/2.txt` |
+| 2 | Chronicles at 72: lists, a star, a box, the red dot | **PASS** | Trial → Hero Chronicles: book list ("Tales of the Castle ★x5"), the book (story page, then the level list with "Obtained ★x5"), 0 `LUA ERROR`. Vampires (7010600) Easy: Challenge does nothing (finding 4). Chapter 1 "A Competent Bodyguard" Normal (2 teams): `19:41:50 5_2691 stage 7010110 group 0 won (mask 1)`, `19:42:33 group 1 won (mask 3, cleared, prizes [(20, 3000000, 3), (20, 1700, 1)])`; the Normal star lights, the book reads **★x6** and the chest gets a red dot. In the city the next cycles (`19:43:47`, `19:44:47`) log `tempId is << 19<<<<1` and **Trial shows a red dot**; inside, Hero Chronicles and book 1 carry it too. Chest → "Chapter Chest 6/24", Claim at 6 → `19:45:35 5_2679 opened box 1 of book 1: [(20, 1700, 30), (20, 3000010, 10)]`, the row reads 已领取. The book list loses its dot at once; the Trial dot stays until the next city cycle `19:46:47` (`tempId is << 19<<<<0`), then it is gone. `LUA ERROR` 0 throughout. | `r2-01-trial` to `r2-04-levellist`, `r2-05-vampires`, `r2-07-normal` to `r2-12-star`, `r2-13-x6-chest-dot`, `r2-15-city-box-claimable`, `r2-16-city-after-cycle`, `r2-17-trial-dot`, `r2-18-booklist-dot`, `r2-19-awardlist`, `r2-20-claimed`, `r2-22-booklist-after-claim`, `r2-23-city-right-after-claim`, `r2-24-city-next-cycle`, `logcat-r2-*.txt` |
+| 3 | Store 11 for smelt currency, short and zero balance, one diamond item | **PASS** | Growth → Artifact → 商店, counter **250**. Artifact Advance Stone ×20 for 160 (type 61) → `19:48:03 bought merchandise 1105590 (store 11 slot 2) for 160 in 61`; "Purchase successful", Sold stamp, counter **90**. DB: `artifact_smelt` 250 → 90, the stone 53 → 73, store 11 slot 2 `buy` 1. Fire Sprite Longbow Shard for 125 with 90: the client floats **"Artifact Essence Insufficient"** and sends nothing. Earthguard Armor Shard ×10 for 2100 diamonds → `19:48:48 bought merchandise 1101640 (store 11 slot 0) for 2100 in 9`; Sold, diamonds 50,240 → 48,140, new item 1724200 ×10. On `c3` (counter 0, every type-61 price red): Confirm → the same float, nothing sent, no server line. | `r3-01-artshop`, `r3-02-buypanel`, `r3-03-bought`, `r3-04-short-panel`, `r3-05-short-confirm`, `r3-06-diamond-panel`, `r3-07-diamond-bought`, `r3b-01-artshop-zero`, `r3b-02-zero-refused`, `db-after-r2-end.db` → `db-after-r3-end.db` |
+| 4 | Avatar list `5_2169` | **PASS** | Profile → Change Avatar: the client sends `QueryAvatarListReq` and receives `5_2170` with `len=0`; System Avatar, Hero Avatar and Angel Avatar, no fourth section, as in run 15 (`s4-04`, `s4-05`). No "no handler" line. `LUA ERROR` 0. | `r4-01-profile`, `r4-02-avatar-panel`, `r4-03-avatar-scrolled`, `logcat-r4-end.txt` |
+| 5 | Greps | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in all 6 server logs (`server-c1-before`, `server-c2-after`, `server-c3-nosmelt`, `.err.log` and `.out.log`). "no handler": none (unanswered ids: empty). Logcat (9 captures) `LUA ERROR` 0, `FATAL` 0. | the logs above |
+
+Findings (no server code was changed in this run):
+
+1. **The red-point notify removes Card Master from the city.** Slot 24 (卡牌大师) arrives as 0,
+   so `updateServerAlertShow` calls `removeBtn2(90010)` (`GameToolsBtnPanel.lua:868-876`). The
+   button was there only because `regCardActivity` adds it without a blacklist check
+   (`GameActivityBtnPanel.lua:464-473`); 90010 is in `BLACKLISTED_FUNCTIONS` and its ids
+   2749-2755 are closed (`server/modules/activity.py:42, 55-59`). So the new state matches the
+   server's intent. Nothing to fix unless Card Master should come back.
+2. **GM Store, Resource Store and Super Discount do not appear** although the client forces slots
+   50-52 to 1 (`GameToolsBtnPanel.lua:721-724`) and logs "GM商城显示>>>": `addBtn2` returns
+   early for a blacklisted function (`GameActivityBtnPanel.lua:764-767`), and 90380, 90390 and
+   90400 are in `BLACKLISTED_FUNCTIONS` (`activity.py:58`). The blacklist is what keeps them
+   hidden; a change to that list would make them appear, and their taps go to
+   `g_sdkManager:openGMStore` (`FunctionType.lua:1673-1682`).
+3. **Every other slot is 0, and that changes nothing visible at this account.** Sign In, Launch
+   Carnival, VIP Pack and the rest had no red dot before and have none after; Quests keeps its
+   dot (not a server slot). A later feature that should light one of slots 1-48 must add it to
+   `memory.py`'s `red_points` answer (or a shared one), since today slot 19 is the only one sent.
+4. **A chronicles chapter whose hero you lack does nothing on Challenge.** Vampires (7010600)
+   has `hero_req` 204000; without it the client logs "没有查找到英雄信息 204000" and sends no
+   `5_2689`, with no message on screen. Client gate, not a server bug; the run used chapter 1
+   Normal instead.
+5. **The `337006` path is unreachable from the stock client.** `ShopBuyPanel.lua:486-497`
+   compares the balance first and floats "<currency> Insufficient" (d00178) without sending;
+   only a non-client sender would get the server's refusal.
+6. **Store prices keep their colour until redraw.** After the first buy the counter read 90 but
+   the 125 price stayed white until the next purchase redrew the slots (`r3-03` vs `r3-07`).
+   Client cosmetic; the `artifact_smelt` push itself arrived (the counter moved).
+7. **The chronicles dot lags by up to one cycle.** `5_2039` is sent only while the city is
+   visible (`GameToolsBtnPanel.lua:107-120`), so the Trial dot appeared at the first cycle after
+   returning to the city and cleared one cycle (≤ 60 s) after the claim. As designed.
+
+Copies (all in `C:/tmp/loa-run16/`, never served from `data/`): `prep-c-city.db` and its copies
+`throwaway-c1-before.db` and `throwaway-c2-after.db`; `prep-c3-nosmelt.db` and
+`throwaway-c3-nosmelt.db`. The two inserted chronicles rows are listed in
+`QA-DELETE-ME-prep-c-city.txt`. Logs: `server-c1-before`, `server-c2-after`,
+`server-c3-nosmelt` (`.err.log`/`.out.log`), `logcat-*.txt`, `db-after-*.db`,
+`sha1-before.txt`, `sha1-after.txt`. Helpers as run 15 with paths changed (`start.sh` and
+`switch.sh` take the export folder as a third argument); the exports `srv/` and `srv-before/`.
+Frames: `docs/screens/en-2026-11-27-run16/` (40 frames, JPEG q85).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

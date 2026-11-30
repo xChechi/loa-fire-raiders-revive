@@ -215,8 +215,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             `shop.py:355-360` refuses price types 51 (arena coins) and 61 (artifact smelt currency)
             with 327681, but the `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status.
             Store 11: the shop now charges type 61 from `players.artifact_smelt` (short answers
-            337006 神器精华不足) and pushes the `artifact_smelt` field. Fixed, not yet seen in the
-            client.
+            337006 神器精华不足) and pushes the `artifact_smelt` field. Store 11 seen in run 16:
+            160 bought for type 61, counter 250 → 90, item +20, slot Sold; too little currency is
+            refused by the client itself ("Artifact Essence Insufficient", nothing sent).
             Store 3 (type 51, arena coins) stays refused on purpose: it belongs to the arena wave.
       - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
@@ -224,13 +225,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             sent. The main-city panel asks for it with `5_2039` (ctor and every 60 s,
             `GameToolsBtnPanel.lua:102-120`), so `memory.py` now answers `5_2039` with that
             notify, slot 19 = 1 while a chronicles box is claimable (player.py no longer
-            registers `5_2039`). Fixed, not yet seen in the client.
+            registers `5_2039`). Seen in run 16: 0 Lua errors over the lists, a win and a box
+            claim; the Trial dot shows while a box is claimable and clears one cycle after it.
       - [x] **`5_2169` can be answered empty:** the zero stub already sends an empty
             `QueryAvatarListRes` and the avatar panel opens without a crash, also with an explicit
             empty handler (tested on a throwaway export). `player.py` now registers it with the
             empty list: the list holds the timed special heads (imgType 4,
-            `GruopInfoCtr.lua:162-181`), which the server has no source of. Fixed, not yet seen
-            in the client.
+            `GruopInfoCtr.lua:162-181`), which the server has no source of. Seen in run 16: the
+            panel opens on the `len=0` answer, 0 Lua errors, no "no handler" line.
       - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
             floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
             never shown, so the early-finish price could not be checked in the client.
@@ -242,6 +244,19 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             during her speech bubble (client timer race).
       - [ ] Divinity values are shown and applied flat (HP +1); whether the stock game meant a
             percentage cannot be told from the client.
+      **Status 27-11-2026, late evening (run 16 in `docs/dev-loop.md` section 7, servers
+      `a8f516e` and `8c7a8ac` from fixed exports, every row on a copy, `data/player.db` SHA-1
+      unchanged):** the three run-15 fixes pass in the client. Server greps 0, no unanswered id,
+      logcat `LUA ERROR` 0. **New from that run:**
+      - [ ] **The red-point notify removes Card Master from the city** (slot 24 = 0 →
+            `removeBtn2(90010)`, `GameToolsBtnPanel.lua:868-876`). 90010 is blacklisted and its
+            ids are closed (`activity.py:42, 55-59`), so this matches the server's intent; your
+            call whether it should come back. GM Store, Resource Store and Super Discount stay
+            hidden only because 90380-90400 are blacklisted (`GameActivityBtnPanel.lua:764-767`).
+      - [ ] Slot 19 is the only red-point slot the server sends; any later feature that should
+            light a city button (slots 1-48) has to be added to the `5_2039` answer.
+      - [ ] A chronicles chapter whose `hero_req` hero you lack (Vampires, 204000) does nothing
+            on Challenge, without a message (client gate).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
