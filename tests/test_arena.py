@@ -709,3 +709,40 @@ def test_fight_without_a_guild_feeds_nothing(reg, world) -> None:
     assert _fight(reg, world, 1900, WEAK_LINE).status == 0
     assert conn.execute("SELECT COUNT(*) FROM guilds").fetchone()[0] == 0
     assert _arena_row(conn, pid)["daily_count"] == 1
+
+
+# --- a won fight commits rank, prizes, xp, events and guild activity at once ---
+
+def _then_raise(monkeypatch, module, name):
+    """module.name runs (with whatever commit it does), then raises."""
+    real = getattr(module, name)
+
+    def wrapped(*a, **k):
+        real(*a, **k)
+        raise RuntimeError(f"{name} failed after its writes")
+    monkeypatch.setattr(module, name, wrapped)
+
+
+@pytest.mark.parametrize("step", ["add_hero_xp", "add_angel_xp", "events.bump",
+                                  "guild.add_arena_score"])
+def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch, step) -> None:
+    from server import db
+    from server.modules import events, guild
+    conn, pid, _, _, _ = world
+    gid = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0))
+    ).lastrowid
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (gid, pid))
+    conn.commit()
+    _join(reg, world)
+    before = list(conn.iterdump())
+    module, name = {
+        "add_hero_xp": (db, "add_hero_xp"), "add_angel_xp": (db, "add_angel_xp"),
+        "events.bump": (events, "bump"), "guild.add_arena_score": (guild, "add_arena_score"),
+    }[step]
+    _then_raise(monkeypatch, module, name)
+    with pytest.raises(RuntimeError):
+        _fight(reg, world, 1900, STRONG_LINE)       # a win from 2001: best-rank diamonds too
+    conn.commit()                                   # any later commit on the connection
+    assert list(conn.iterdump()) == before
+    assert _diamond(conn, pid) == 10000

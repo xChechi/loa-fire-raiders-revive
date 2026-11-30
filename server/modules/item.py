@@ -162,7 +162,7 @@ def _hero_stones(cfg: Config, hero: int) -> tuple[int, int]:
 
 def grant_prizes(
     conn: sqlite3.Connection, cfg: Config, player_id: int, prizes,
-    energy_over_cap: bool = False,
+    energy_over_cap: bool = False, commit: bool = True,
 ) -> dict:
     """Apply (category, refer, amount) triples and report what changed.
 
@@ -180,7 +180,8 @@ def grant_prizes(
     absolute arena_point / angel_money / signet_essence / pet_money / gve_money / artifact_smelt, only for
     the ones a prize touched; `signets` the row id of every signet created.
     A signet grant that would pass SIGNET_MAX_NUMBER raises SignetBagFull
-    before anything is written.
+    before anything is written. commit=False leaves the commit to the caller
+    (an overflow mail still commits on its own).
     """
     out: dict = {
         "gold": 0, "diamond": 0, "energy": 0, "items": [], "heroes": [],
@@ -284,7 +285,8 @@ def grant_prizes(
                             star=star, level=init_level,
                         )
                     )
-    conn.commit()
+    if commit:
+        conn.commit()
     if overflow:
         names = ", ".join(str(cfg.item(r)["name"]) for r in overflow)
         out["mails"].append(mail.deliver(

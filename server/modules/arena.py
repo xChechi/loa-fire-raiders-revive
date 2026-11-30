@@ -630,14 +630,17 @@ def handlers(
         return base
 
     def _pay_win(session: Session, res, row, slots, angel: int, diamonds: int, rank: int) -> None:
-        """What a decided win adds: best-rank diamonds, hero/angel xp, the push."""
+        """What a decided win adds: best-rank diamonds, hero/angel xp, the push.
+        Nothing here commits; fight commits it with the rank."""
         pid, level = int(row["id"]), int(row["level"])
         if diamonds:
-            changed = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_DIAMOND, 0, diamonds)])
+            changed = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_DIAMOND, 0, diamonds)],
+                                        commit=False)
             notify.player_changed(registry, session, {"diamond": changed["diamond"]})
         hero_xp = db.add_hero_xp(
-            conn, cfg, pid, [e for e in slots if e], _int("ARENA_UINT_XP") * level)
-        angel_xp = db.add_angel_xp(conn, cfg, pid, angel, _int("ARENA_ANGEL_XP") * level)
+            conn, cfg, pid, [e for e in slots if e], _int("ARENA_UINT_XP") * level, commit=False)
+        angel_xp = db.add_angel_xp(conn, cfg, pid, angel, _int("ARENA_ANGEL_XP") * level,
+                                   commit=False)
         for entry, hlevel, hxp in hero_xp:
             res.heroes.add(refer=entry, level=hlevel, xp=hxp)
             hero_row = _owned_heroes(pid)[entry]
@@ -711,19 +714,21 @@ def handlers(
             rank=new_rank, score=score, max_up_rank=up,
         )
         res.owner.refer, res.owner.level, res.owner.xp = pid, int(row["level"]), int(row["xp"])
-        if win:
-            # The grants in _pay_win commit: the rank, score and record above
-            # ride on the first of those commits; a raise before it undoes them.
-            try:
+        # One transaction: the rank, score and record above, the win's prizes
+        # and xp, the daily task and the guild activity commit together; a
+        # raise anywhere rolls all of it back.
+        try:
+            if win:
                 _pay_win(session, res, row, slots, angel, diamonds, new_rank)
-            except Exception:
-                conn.rollback()
-                raise
-        conn.commit()
-        events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now)
-        # O-W5-7: this fight's arena points feed the guild (0 without a guild)
-        guild.add_arena_score(conn, cfg, registry, session, pid,
-                              score - int(arena_row["score"]), now)
+            events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now,
+                        commit=False)
+            # O-W5-7: this fight's arena points feed the guild (0 without a guild)
+            guild.add_arena_score(conn, cfg, registry, session, pid,
+                                  score - int(arena_row["score"]), now, commit=False)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         for e in _enemies(pid, new_rank):
             res.enemy.add().CopyFrom(e)
         fill_required(res)

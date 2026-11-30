@@ -1078,10 +1078,12 @@ def add_player_xp(conn: sqlite3.Connection, cfg, player_id: int, amount: int) ->
 
 
 def add_hero_xp(
-    conn: sqlite3.Connection, cfg, player_id: int, entries, amount: int
+    conn: sqlite3.Connection, cfg, player_id: int, entries, amount: int,
+    commit: bool = True,
 ) -> list[tuple[int, int, int]]:
     """One xp grant per hero entry that fought. A hero cannot pass
-    xp_for_level(player level).hero_max_level."""
+    xp_for_level(player level).hero_max_level. commit=False leaves the
+    commit to the caller."""
     player = conn.execute(
         "SELECT * FROM players WHERE id = ?", (int(player_id),)
     ).fetchone()
@@ -1107,17 +1109,20 @@ def add_hero_xp(
             "UPDATE heroes SET level = ?, xp = ? WHERE id = ?", (level, xp, int(row["id"]))
         )
         out.append((entry, level, xp))
-    conn.commit()
+    if commit:
+        conn.commit()
     return out
 
 
 def add_angel_xp(
-    conn: sqlite3.Connection, cfg, player_id: int, angel_entry: int, amount: int
+    conn: sqlite3.Connection, cfg, player_id: int, angel_entry: int, amount: int,
+    commit: bool = True,
 ) -> tuple[int, int] | None:
     """stage_info.angel_xp for the fielded angel, levelled through
     xp_for_level.angel_xp_for_next_level and capped at angel_info.max_level.
     LevelOutReq.angel is the angel_entry (BattleFactoryLevel.lua:361-369),
-    0 when none fought. Returns the new (level, exp), or None for no angel."""
+    0 when none fought. Returns the new (level, exp), or None for no angel.
+    commit=False leaves the commit to the caller."""
     if not angel_entry:
         return None
     row = conn.execute(
@@ -1148,5 +1153,6 @@ def add_angel_xp(
         "UPDATE angels SET level = ?, exp = ? WHERE id = ?",
         (level, exp, int(row["id"])),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return level, exp

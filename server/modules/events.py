@@ -241,12 +241,13 @@ def refresh(
 def bump(
     conn: sqlite3.Connection, cfg: Config, registry: Registry,
     session: Session | None, pid: int, kind: int, arg1: int = 0, n: int = 1,
-    now: float | None = None,
+    now: float | None = None, commit: bool = True,
 ) -> None:
     """Raise today's active daily tasks of `kind` by n, up to their arg0, and
     push the task notify of each one that changed. arg1 tells the KIND_FIGHT
     rows apart: it matches a row's arg1, or its arg2 when that is not 0.
-    Only daily rows are touched, and nothing while the daily tab is locked."""
+    Only daily rows are touched, and nothing while the daily tab is locked.
+    commit=False leaves the commit to the caller."""
     pid, arg1 = int(pid), int(arg1)
     now = time.time() if now is None else float(now)
     level = int(conn.execute(
@@ -282,7 +283,8 @@ def bump(
         if session is not None:
             notify.task_changed(registry, session, entry, progress, bool(done))
         log.info("player %d daily task %d: %d/%d", pid, entry, progress, goal)
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def handlers(

@@ -244,12 +244,13 @@ def _donate_terms(cfg: Config, key: str) -> tuple[int, int, int, int]:
 
 def add_arena_score(
     conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Session | None,
-    pid: int, score: int, now: float | None = None,
+    pid: int, score: int, now: float | None = None, commit: bool = True,
 ) -> int:
     """O-W5-7: turn arena points into guild activity (score /
     ARENA_SCORE_CALC_ACTIVITY, today's total capped by
     MAX_ARENA_SCORE_CALC_ACTIVITY), add it to the guild's exp with its level
-    steps and to task 14060. Returns the activity added (0 without a guild)."""
+    steps and to task 14060. Returns the activity added (0 without a guild).
+    commit=False leaves the commit to the caller."""
     pid = int(pid)
     player = conn.execute("SELECT guild_id FROM players WHERE id = ?", (pid,)).fetchone()
     if player is None or not int(player["guild_id"]):
@@ -275,8 +276,10 @@ def add_arena_score(
         level += 1
     _save_daily(conn, pid, counters, now)             # after every raise above
     conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE id = ?", (level, exp, guild_id))
-    conn.commit()
-    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now)
+    if commit:
+        conn.commit()
+    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
+                commit=commit)
     log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d level %d exp %d",
              pid, score, added, counters["activity"], guild_id, level, exp)
     return added
