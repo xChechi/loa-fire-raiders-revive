@@ -539,13 +539,19 @@ def handlers(
                 res.status = status
                 log.info("%s for player %d refused %d: %s", what, pid, status, why)
             else:
+                try:
+                    apply(pid, row, res)
+                    if cost:
+                        db.spend(conn, pid, diamond=cost)   # commits apply's UPDATE with it
+                    else:
+                        conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
                 if cost:
-                    db.spend(conn, pid, diamond=cost)
                     left = conn.execute(
                         "SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0]
                     notify.player_changed(registry, session, {"diamond": int(left)})
-                apply(pid, row, res)
-                conn.commit()
         fill_required(res)
         return res
 

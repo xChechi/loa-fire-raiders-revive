@@ -477,3 +477,19 @@ def test_refresh_costs_by_tier(reg, cfg, world) -> None:
     assert refresh().status == 0            # 10 diamonds
     assert refresh().status == 327938       # 10 more, 5 left
     assert _row(conn, pid)["refresh_count"] == 2
+
+
+def test_paid_refresh_that_fails_keeps_the_diamonds(reg, cfg, world, monkeypatch) -> None:
+    conn, pid, handlers, session, _ = world(diamond=15)
+    _join(reg, handlers, session)
+    refresh = lambda: handlers[(7, 3039)](session, _req(reg, "TopArenaGetEnemyReq"))  # noqa: E731
+    assert refresh().status == 0            # free
+    def broken(*a, **k):
+        raise RuntimeError("bot build failed")
+    monkeypatch.setattr(bots, "bot", broken)
+    with pytest.raises(RuntimeError):
+        refresh()                           # would cost 10
+    conn.commit()                           # any later commit on the connection
+    diamond = conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0]
+    assert diamond == 15
+    assert _row(conn, pid)["refresh_count"] == 1
