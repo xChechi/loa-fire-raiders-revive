@@ -704,3 +704,26 @@ def test_config_stock_heroes_and_angels_for_bots(cfg) -> None:
     angels = cfg.stock_angels()
     assert len(angels) == 30 and int(angels[0]["angel_entry"]) == 500000
     assert all(int(a["star"]) == 1 for a in angels)
+
+
+def test_stock_heroes_and_angels_read_once(monkeypatch) -> None:
+    """The stock is read-only: the bot rosters are read once per Config, not
+    once per bot (a 50-bot list spent ~1.2 s re-reading them)."""
+    c = Config.load(STOCK)
+    try:
+        heroes, angels = c.stock_heroes(), c.stock_angels()
+        qualities = c.hero_qualities(100000)
+
+        def no_read(*a, **k):
+            raise AssertionError("the stock was read again")
+        monkeypatch.setattr(c, "_all", no_read)
+        monkeypatch.setattr(c, "angel_star1_rows", no_read)
+        assert c.stock_heroes() == heroes and c.stock_angels() == angels
+        assert c.hero_qualities(100000) == qualities
+        # a caller that changes its list does not change the next one
+        c.stock_heroes().clear()
+        assert len(c.stock_heroes()) == len(heroes)
+        c.hero_qualities(100000).clear()
+        assert len(c.hero_qualities(100000)) == len(qualities) > 0
+    finally:
+        c.close()

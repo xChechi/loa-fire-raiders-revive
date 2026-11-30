@@ -36,6 +36,7 @@ class Config:
     def __init__(self, split_dir: Path) -> None:
         self.split_dir = Path(split_dir)
         self._conns: dict[str, sqlite3.Connection] = {}
+        self._memo: dict[str, list] = {}   # the stock is read-only: hot lists read once
 
     @classmethod
     def load(cls, stock_dir: Path) -> "Config":
@@ -116,10 +117,13 @@ class Config:
         return self._one("hero_info", "hero_info", "entry", int(entry))
 
     def hero_qualities(self, hero: int) -> list:
-        return self._all(
-            "hero_quality", "hero_quality",
-            "WHERE hero = ? ORDER BY CAST(quality AS INTEGER)", (int(hero),),
-        )
+        key = f"hero_qualities:{int(hero)}"
+        if key not in self._memo:
+            self._memo[key] = self._all(
+                "hero_quality", "hero_quality",
+                "WHERE hero = ? ORDER BY CAST(quality AS INTEGER)", (int(hero),),
+            )
+        return list(self._memo[key])
 
     def hero_growth(self, hero: int, star: int):
         rows = self._all(
@@ -614,6 +618,8 @@ class Config:
     def stock_heroes(self) -> list:
         """hero_info rows (by entry) whose lowest hero_quality prototype has an
         npc_info row, the heroes a bot can field (O-W5-3; all 77 in stock)."""
+        if "stock_heroes" in self._memo:
+            return list(self._memo["stock_heroes"])
         out = []
         for row in self._all("hero_info", "hero_info", "ORDER BY entry", ()):
             qualities = self.hero_qualities(int(row["entry"]))
@@ -621,15 +627,19 @@ class Config:
                 out.append(row)
         if not out:
             raise KeyError("hero_info has no hero with an npc_info prototype")
-        return out
+        self._memo["stock_heroes"] = out
+        return list(out)
 
     def stock_angels(self) -> list:
         """The summonable star-1 angel_info rows (30), the roster a bot's angel
         is picked from: the same filter as angel_star1_rows."""
+        if "stock_angels" in self._memo:
+            return list(self._memo["stock_angels"])
         rows = self.angel_star1_rows()
         if not rows:
             raise KeyError("angel_info has no summonable star-1 row")
-        return rows
+        self._memo["stock_angels"] = list(rows)
+        return list(rows)
 
     # --- angels -------------------------------------------------------------
     # AngelManager.lua:79,295 only ever count angel_info rows whose
