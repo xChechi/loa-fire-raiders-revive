@@ -113,7 +113,7 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import bots, hero, notify, shop, team
+from server.modules import bots, events, fightreport, hero, item, notify, shop, team
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -485,12 +485,168 @@ def handlers(
         fill_required(res)
         return res
 
+    # --- the fight -----------------------------------------------------------
+    def _attacker_team(row, slots, angel: int):
+        """The 5_2327-shaped team of the fielded line-up and its power."""
+        pid = int(row["id"])
+        units = _hero_units(pid, slots)
+        power = bots.power(units)
+        base = M("ClientFightTeamBase")(
+            id=pid, source=0, level=int(row["level"]), fightAbility=power,
+            name=row["nickname"], avatar=int(row["avatar"]), origin="", district=0,
+            avatar_type=AVATAR_TYPE_PLAYER,
+        )
+        for u in units:
+            base.units.add().CopyFrom(u)
+        if angel:
+            base.units.add().CopyFrom(
+                fightreport.angel_unit(registry, cfg, _owned_angel(pid, angel)))
+        return base, power
+
+    def _defender_team(b, factor: float):
+        base = M("ClientFightTeamBase")(
+            id=0, source=0, level=b.level, fightAbility=b.power, name=b.nickname,
+            avatar=b.avatar, origin="", district=0, avatar_type=b.avatar_type,
+        )
+        for u in bots.routed(b, factor):
+            base.units.add().CopyFrom(u)
+        return base
+
+    def _pay_win(session: Session, res, row, slots, angel: int, diamonds: int, rank: int) -> None:
+        """What a decided win adds: best-rank diamonds, hero/angel xp, the push."""
+        pid, level = int(row["id"]), int(row["level"])
+        if diamonds:
+            changed = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_DIAMOND, 0, diamonds)])
+            notify.player_changed(registry, session, {"diamond": changed["diamond"]})
+        hero_xp = db.add_hero_xp(
+            conn, cfg, pid, [e for e in slots if e], _int("ARENA_UINT_XP") * level)
+        angel_xp = db.add_angel_xp(conn, cfg, pid, angel, _int("ARENA_ANGEL_XP") * level)
+        for entry, hlevel, hxp in hero_xp:
+            res.heroes.add(refer=entry, level=hlevel, xp=hxp)
+            hero_row = _owned_heroes(pid)[entry]
+            notify.hero_changed(registry, session, entry, hero.hero_notify_fields_with_runes(
+                registry, cfg, hero_row, hero.runes_of(conn, hero_row), conn=conn))
+        if angel_xp is not None:
+            res.angel.refer = angel
+            res.angel.level, res.angel.xp = angel_xp
+            notify.angel_changed(registry, session, angel, {
+                "level": angel_xp[0], "exp": angel_xp[1]})
+        notify.arena_rank_changed(registry, session, rank)
+
+    def fight(session: Session, req):
+        name = "ArenaFightRes"
+        row, arena_row, now = _enter(session, name, "7_3011")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        allowed = _int("ARENA_ATTACK_COUNT") + int(arena_row["paid_count"]) * _int(
+            "ARENA_BUY_ATTACK_COUNT")
+        if int(arena_row["daily_count"]) >= allowed:
+            return _refuse(name, "7_3011", pid, STATUS_NO_TRIES,
+                           f"{arena_row['daily_count']} of {allowed} fights used")
+        if int(arena_row["cd_until"]) > now:
+            return _refuse(name, "7_3011", pid, STATUS_COOLDOWN,
+                           f"cooldown until {arena_row['cd_until']}")
+        slots, angel = [int(e) for e in req.heroes], int(req.angel)
+        bad = _check_lineup(pid, slots, angel)
+        if bad is not None:
+            return _refuse(name, "7_3011", pid, *bad)
+        rank, target = int(arena_row["rank"]), int(req.rank)
+        if target not in enemy_ranks(rank) or int(req.player_id) != -target:
+            log.info("7_3011 player %d at %d names %d at rank %d, not an offered enemy: result 2",
+                     pid, rank, int(req.player_id), target)
+            res = M(name)(status=STATUS_OK, fight_result=2, diamond=0, fight_script=0,
+                          rank=rank, score=int(arena_row["score"]), max_up_rank=0)
+            for e in _enemies(pid, rank):
+                res.enemy.add().CopyFrom(e)
+            fill_required(res)
+            return res
+
+        b = _bot(pid, target)
+        attacker, power = _attacker_team(row, slots, angel)
+        win = power >= b.power
+        defender = _defender_team(b, bots.ROUT_WIN if win else bots.ROUT_LOSS)
+        rid = fightreport.save(
+            registry, conn, pid, fightreport.FIGHT_TYPE_ARENA, attacker, [defender],
+            int(win), 3 if win else 0, rng, int(now),
+        )
+        score = int(arena_row["score"]) + _int("ARENA_WIN_SCORE" if win else "ARENA_FAIL_SCORE")
+        new_rank, best, diamonds, up = rank, int(arena_row["best_rank"]), 0, 0
+        if win:
+            new_rank = target
+            if target < best:
+                # O-W5-4: ARENA_BESTRANK_DIAMOND_AWARD is the total over the ladder
+                up = best - target
+                diamonds = math.floor(_int("ARENA_BESTRANK_DIAMOND_AWARD") * up / bots.LADDER)
+                best = target
+        conn.execute(
+            "UPDATE arena SET rank = ?, best_rank = ?, score = ?, daily_count = daily_count + 1,"
+            " cd_until = ? WHERE player_id = ?",
+            (new_rank, best, score, int(now) + _int("ARENA_ATTACK_CD"), pid),
+        )
+        conn.execute(
+            "INSERT INTO arena_records (player_id, reporter_id, enemy_rank, is_win,"
+            " change_rank, fight_time) VALUES (?, ?, ?, ?, ?, ?)",
+            (pid, rid, target, int(win), rank - new_rank, int(now)),
+        )
+        conn.commit()
+        res = M(name)(
+            status=STATUS_OK, fight_result=int(win), diamond=diamonds, fight_script=rid,
+            rank=new_rank, score=score, max_up_rank=up,
+        )
+        res.owner.refer, res.owner.level, res.owner.xp = pid, int(row["level"]), int(row["xp"])
+        if win:
+            _pay_win(session, res, row, slots, angel, diamonds, new_rank)
+        events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now)
+        for e in _enemies(pid, new_rank):
+            res.enemy.add().CopyFrom(e)
+        fill_required(res)
+        log.info(
+            "7_3011 player %d (power %d) vs bot %d (power %d): %s, rank %d -> %d, report %d,"
+            " %d diamonds", pid, power, target, b.power, "win" if win else "loss",
+            rank, new_rank, rid, diamonds,
+        )
+        return res
+
+    def records(session: Session, req):
+        name = "ArenaQryFightRes"
+        row, arena_row, now = _enter(session, name, "7_3013")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        res = M(name)(status=STATUS_OK)
+        for rec in conn.execute(
+            "SELECT * FROM arena_records WHERE player_id = ? ORDER BY id DESC LIMIT ?",
+            (pid, _int("ARENA_FIGHT_DISPLAY_COUNT")),
+        ):
+            body = conn.execute(
+                "SELECT body FROM fight_reports WHERE id = ? AND player_id = ?",
+                (int(rec["reporter_id"]), pid),
+            ).fetchone()
+            if body is None:
+                log.warning("7_3013 record %d of player %d has no report %d; left out",
+                            int(rec["id"]), pid, int(rec["reporter_id"]))
+                continue
+            enemy = M("FightReporterRes").FromString(bytes(body["body"])).teams[1].team
+            r = res.fight_record.add(
+                fight_id=int(rec["id"]), enemy_nickname=enemy.name, enemy_level=enemy.level,
+                enemy_avatar=enemy.avatar, is_win=int(rec["is_win"]),
+                change_rank=int(rec["change_rank"]), fight_time=int(rec["fight_time"]),
+                is_attacker=1, enemy_avatar_type=enemy.avatar_type,
+                reporter_id=float(rec["reporter_id"]),
+            )
+            fill_required(r)
+        fill_required(res)
+        return res
+
     return {
         (7, 3001): join,
         (7, 3003): refresh,
         (7, 3005): rank_list,
         (7, 3007): query_player,
         (7, 3009): adjust,
+        (7, 3011): fight,
+        (7, 3013): records,
         (7, 3023): self_rank,
         (7, 3025): ladder,
     }

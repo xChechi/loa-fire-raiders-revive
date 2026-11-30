@@ -9,7 +9,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, grant_angel, grant_hero
-from server.modules import arena, bots
+from server.modules import arena, bots, fightreport
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -211,3 +211,186 @@ def test_self_rank_and_ladder(reg, world) -> None:
     assert [r.rank for r in lad.ladder_info] == list(range(1, 51))
     assert all(r.guild_name == "" and r.old_rank == r.rank for r in lad.ladder_info)
     lad.SerializeToString()
+
+
+# --- commit 2: the fight ----------------------------------------------------
+
+STRONG_LINE = [*STRONG, 0]
+WEAK_LINE = [WEAK, 0, 0, 0, 0, 0]
+
+
+def _fight(reg, world, rank, line, angel=ANGEL, player_id=None):
+    _, _, handlers, session, _ = world
+    req = _req(reg, "ArenaFightReq", player_id=-rank if player_id is None else player_id,
+               rank=rank, heroes=line, angel=angel, player_type=2)
+    return handlers[(7, 3011)](session, req)
+
+
+def _report(reg, cfg, world, rid):
+    conn, _, _, session, _ = world
+    h = fightreport.handlers(reg, None, conn, cfg)
+    return h[(211, 2251)](session, _req(reg, "FightReporterReq", reporter_id=rid))
+
+
+def _pushes(session, ident):
+    return [m for s, c, m in session.outbox if (s, c) == (5, 2008) and m.ident == ident]
+
+
+def test_stronger_attacker_wins_and_swaps_ranks(reg, cfg, world) -> None:
+    conn, pid, _, session, _ = world
+    _join(reg, world)
+    session.outbox.clear()
+    res = _fight(reg, world, 1900, STRONG_LINE)
+    assert res.status == 0
+    assert (res.fight_result, res.rank, res.score) == (1, 1900, 2)
+    assert int(res.fight_script) > 0
+    assert [e.rank for e in res.enemy] == arena.enemy_ranks(1900)
+    row = _arena_row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"], row["score"]) == (1900, 1900, 1, 2)
+    assert row["cd_until"] == int(T0) + 180
+    rec = conn.execute("SELECT * FROM arena_records WHERE player_id = ?", (pid,)).fetchone()
+    assert (rec["enemy_rank"], rec["is_win"], rec["change_rank"]) == (1900, 1, 101)
+    assert rec["reporter_id"] == int(res.fight_script)
+    # hero and angel xp: ARENA_UINT_XP / ARENA_ANGEL_XP 2 x level 30
+    assert sorted(h.refer for h in res.heroes) == sorted(STRONG)
+    assert res.angel.refer == ANGEL
+    assert (res.owner.refer, res.owner.level) == (pid, 30)
+    xp = conn.execute("SELECT SUM(xp) FROM heroes WHERE player_id = ? AND entry IN (?, ?, ?, ?, ?)",
+                      (pid, *STRONG)).fetchone()[0]
+    assert xp > 0
+    # the rank push, ident 11 with data[1] = the new rank
+    assert [list(m.data) for m in _pushes(session, 11)] == [[1900.0]]
+    # the daily task 10090 counts the fight
+    assert conn.execute("SELECT progress FROM events WHERE player_id = ? AND entry = 10090",
+                        (pid,)).fetchone()[0] == 1
+    rep = _report(reg, cfg, world, res.fight_script)
+    assert (rep.status, rep.fight_result, rep.fight_score, rep.fight_type) == (0, 1, 3, 5)
+    res.SerializeToString()
+
+
+def test_weaker_attacker_loses_and_keeps_rank(reg, cfg, world) -> None:
+    conn, pid, _, session, _ = world
+    _join(reg, world)
+    session.outbox.clear()
+    res = _fight(reg, world, 1900, WEAK_LINE)
+    assert res.status == 0
+    assert (res.fight_result, res.rank, res.diamond, res.score) == (0, 2001, 0, 2)
+    assert [e.rank for e in res.enemy] == [1900, 1800, 1600, 1400]
+    row = _arena_row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, 2001, 1)
+    rec = conn.execute("SELECT * FROM arena_records WHERE player_id = ?", (pid,)).fetchone()
+    assert (rec["is_win"], rec["change_rank"]) == (0, 0)
+    assert list(res.heroes) == []
+    assert not _pushes(session, 11)
+    assert conn.execute("SELECT xp FROM heroes WHERE player_id = ? AND entry = ?",
+                        (pid, WEAK)).fetchone()[0] == 0
+    rep = _report(reg, cfg, world, res.fight_script)
+    assert (rep.fight_result, rep.fight_score) == (0, 0)
+
+
+def test_report_defenders_scaled_by_rout_factor(reg, cfg, world) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    bot = bots.bot(reg, cfg, conn, pid, 1900)
+    lost = _fight(reg, world, 1900, WEAK_LINE)
+    clock.now += 181
+    won = _fight(reg, world, 1900, STRONG_LINE)
+    for res, factor in ((lost, bots.ROUT_LOSS), (won, bots.ROUT_WIN)):
+        rep = _report(reg, cfg, world, res.fight_script)
+        att, dfd = rep.teams[0].team, rep.teams[1].team
+        assert att.id == pid and att.name == "stefan"
+        assert (dfd.name, dfd.level, dfd.avatar, dfd.avatar_type) == (
+            bot.nickname, bot.level, bot.avatar, 2)
+        routed = bots.routed(bot, factor)
+        assert [(u.type, u.refer, u.position) for u in dfd.units] == [
+            (u.type, u.refer, u.position) for u in bot.units]
+        for got, want in zip(dfd.units, routed):
+            assert got.unit.power == pytest.approx(want.unit.power)
+            assert got.unit.max_hp == want.unit.max_hp
+    att = _report(reg, cfg, world, won.fight_script).teams[0].team
+    assert [(u.type, u.refer, u.position) for u in att.units] == [
+        *((1, e, i + 1) for i, e in enumerate(STRONG)), (2, ANGEL, 0)]
+    weak = _report(reg, cfg, world, lost.fight_script).teams[0].team
+    assert [(u.type, u.refer, u.position) for u in weak.units] == [(1, WEAK, 1), (2, ANGEL, 0)]
+
+
+def test_moved_enemy_answers_result_2(reg, world) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    assert _fight(reg, world, 1900, STRONG_LINE).fight_result == 1
+    clock.now += 181
+    # 1800 was offered at 2001; from 1900 the enemies are 1805, 1710, 1520, 1330
+    assert arena.enemy_ranks(1900) == [1805, 1710, 1520, 1330]
+    res = _fight(reg, world, 1800, STRONG_LINE)
+    assert res.status == 0 and res.fight_result == 2
+    assert res.rank == 1900 and [e.rank for e in res.enemy] == arena.enemy_ranks(1900)
+    assert _fight(reg, world, 1805, STRONG_LINE, player_id=-1).fight_result == 2
+    row = _arena_row(conn, pid)
+    assert (row["daily_count"], row["rank"]) == (1, 1900)
+    assert conn.execute("SELECT COUNT(*) FROM arena_records").fetchone()[0] == 1
+    res.SerializeToString()
+
+
+def test_six_fights_refused_331014(reg, world) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    for _ in range(5):
+        assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+        clock.now += 181
+    res = _fight(reg, world, 1900, WEAK_LINE)
+    assert res.status == 331014
+    assert _arena_row(conn, pid)["daily_count"] == 5
+    res.SerializeToString()
+
+
+def test_fight_refusals(reg, world) -> None:
+    conn, pid, _, _, _ = world
+    conn.execute("UPDATE players SET level = 14 WHERE id = ?", (pid,))
+    conn.commit()
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 327957
+    conn.execute("UPDATE players SET level = 30 WHERE id = ?", (pid,))
+    conn.commit()
+    _join(reg, world)
+    assert _fight(reg, world, 1900, [999000, 0, 0, 0, 0, 0]).status == 327941
+    assert _fight(reg, world, 1900, WEAK_LINE, angel=501000).status == 328457
+    assert _fight(reg, world, 1900, [0] * 6).status == 338030
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 331009
+    assert _arena_row(conn, pid)["daily_count"] == 1
+
+
+def test_best_rank_diamonds(reg, world) -> None:
+    conn, pid, _, session, clock = world
+    _join(reg, world)
+    res = _fight(reg, world, 1900, STRONG_LINE)
+    # O-W5-4: floor(35000 x (2001 - 1900) / 2000)
+    assert (res.diamond, res.max_up_rank) == (1767, 101)
+    assert _diamond(conn, pid) == 10000 + 1767
+    assert _pushes(session, 1)
+    # no new best, no diamonds: back to 2001 by hand, win at 1900 again
+    conn.execute("UPDATE arena SET rank = 2001 WHERE player_id = ?", (pid,))
+    conn.commit()
+    clock.now += 181
+    again = _fight(reg, world, 1900, STRONG_LINE)
+    assert again.fight_result == 1 and (again.diamond, again.max_up_rank) == (0, 0)
+    assert _arena_row(conn, pid)["best_rank"] == 1900
+    assert _diamond(conn, pid) == 10000 + 1767
+
+
+def test_records_list_the_last_5(reg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    _join(reg, world)
+    ids = []
+    for _ in range(6):
+        ids.append(int(_fight(reg, world, 1900, WEAK_LINE).fight_script))
+        clock.now += 181
+        conn.execute("UPDATE arena SET daily_count = 0 WHERE player_id = ?", (pid,))
+        conn.commit()
+    res = handlers[(7, 3013)](session, _req(reg, "ArenaQryFightReq"))
+    assert res.status == 0
+    assert [int(r.reporter_id) for r in res.fight_record] == ids[::-1][:5]
+    r = res.fight_record[0]
+    assert (r.is_attacker, r.is_win, r.change_rank, r.enemy_avatar_type) == (1, 0, 0, 2)
+    assert r.enemy_nickname.endswith(" 1900") and r.enemy_level == 30
+    assert r.fight_time == int(T0) + 5 * 181
+    res.SerializeToString()
