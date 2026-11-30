@@ -139,6 +139,8 @@ def restore(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: 
             "SELECT * FROM stores WHERE player_id = ? AND store = ?", (pid, store)
         ).fetchone()
         if row is None:
+            log.warning("store %d stay of player %d not re-sent at login: no stores row",
+                        store, pid)
             continue
         stone = None
         if store == LEGENDS_STORE:

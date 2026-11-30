@@ -5,6 +5,7 @@ appeared_rate 0.05, stay_time 3600, vip_buy_level 14. MAX_SHOW_STORE_TIMES is
 1 and function(10350).unlock_level is 16. The push is 5_2020 ShowStoreNotify
 {store, onEnergyCost} (RPGGame.lua:846-885)."""
 
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -381,15 +382,20 @@ def test_restore_store7_with_legends_item_0_picks_and_keeps_a_stone(reg, cfg, wo
     msg.SerializeToString()
 
 
-def test_restore_with_no_stores_row_sends_nothing_for_that_store(reg, cfg, world) -> None:
+def test_restore_with_no_stores_row_sends_nothing_for_that_store(reg, cfg, world,
+                                                                 caplog) -> None:
     """A stay whose stores row is gone has no slots to send: restore skips that
-    store and still re-sends the other one."""
+    store with a WARNING (O-W5-11) and still re-sends the other one."""
     conn, pid, session = world
     _level(conn, pid, 19)
     assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
     conn.execute("DELETE FROM stores WHERE player_id = ? AND store = 2", (pid,))
     conn.commit()
     session.outbox.clear()
-    mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 60)
+    with caplog.at_level(logging.WARNING, logger="loa.mystery"):
+        mystery.restore(conn, cfg, reg, session, _row(conn, pid), T0 + 60)
     assert _pushed(session, 2) == []
     assert len(_pushed(session, 7)) == 1
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "store 2 " in warnings[0]
+    assert "no stores row" in warnings[0]
