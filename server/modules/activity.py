@@ -11,7 +11,7 @@ ExchangePanel.lua:100). A Res with a `status` answers 327974
 to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` cannot
 refuse, so it goes out empty, exactly like the zero stub it replaces.
 
-Three Wave 6 requests the client sends get their empty state here, not a
+Four Wave 6 requests the client sends get their empty state here, not a
 closed answer (none has a Res with a `status`); none of the systems is built:
 
 - 150_2059 SpardaRedPointReq (the new guild war's red point) has no Res. The
@@ -36,6 +36,12 @@ closed answer (none has a Res with a `status`); none of the systems is built:
   (:186-194, "失败的话后端推错误"). FriendApplyRes has no `status`
   (allProtos.proto 5738-5740), so no language.db refusal can be floated:
   the answer is the empty Res, the bytes the zero stub sent, with a WARNING.
+- 5_2611 FriendQueryReq {} is sent when the friends window opens
+  (FriendsChatUI.lua:124) and after every add/delete/apply. The 5_2612
+  listener hands msg.friends / msg.apply_friends to dealWithData, which reads
+  nil as {} (:306-311, 480-482). FriendQueryRes has no `status`
+  (allProtos.proto 5713-5730); this server has no friends, so the answer is
+  the empty Res: no friends, no requests.
 
 blacklist_entries is plan open question O6: the payment-only and
 server-scheduled functions LoginRes.blacklist hides
@@ -129,8 +135,17 @@ def handlers(
         fill_required(res)
         return res
 
+    def friend_query(session: Session, req):
+        if (5, 2611) not in logged:
+            logged.add((5, 2611))
+            log.info("5_2611 FriendQueryReq: no friend system (Wave 6), answering an empty list")
+        res = registry.message_class("FriendQueryRes")()
+        fill_required(res)
+        return res
+
     out: dict[tuple[int, int], Handler] = {key: make(key) for key in CLOSED_IDS}
     out[(150, 2059)] = sparda_red_point
     out[(5, 2619)] = friend_verify
     out[(5, 2613)] = friend_apply
+    out[(5, 2611)] = friend_query
     return out

@@ -56,7 +56,8 @@ def _answer(reg, handlers, session, key):
 
 def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> None:
     _, _, handlers, session = world
-    assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059), (5, 2619), (5, 2613)}
+    assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059), (5, 2619), (5, 2613),
+                                                         (5, 2611)}
     # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
     assert {(5, 2319), (5, 2581), (5, 2583), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
     with_status = set()
@@ -148,4 +149,17 @@ def test_friend_apply_answers_empty_with_a_warning(reg, world, caplog) -> None:
     assert res.SerializeToString() == b""
     assert [r.levelno for r in caplog.records if "5_2613" in r.getMessage()] == [logging.WARNING]
     assert "Cerberus 4" in caplog.text
+    assert session.outbox == []
+
+
+def test_friend_query_answers_an_empty_list(reg, world) -> None:
+    """Run 19: the Friends window sends 5_2611 {} on opening
+    (FriendsChatUI.lua:124) and had no handler. Its 5_2612 listener passes
+    msg.friends / msg.apply_friends to dealWithData, which reads nil as {}
+    (:306-311, 480-482): no friends and no requests, the "0/N" panel."""
+    _, _, handlers, session = world
+    res = handlers[(5, 2611)](session, reg.message_class("FriendQueryReq")())
+    assert type(res) is reg.message_class("FriendQueryRes")
+    assert list(res.friends) == [] and list(res.apply_friends) == []
+    assert res.SerializeToString() == b""
     assert session.outbox == []
