@@ -1610,6 +1610,109 @@ rows rolled, the train settlement and hero xp, `energy_at`), `QA-DELETE-ME-prep-
 with paths changed (`start.sh` serves the one export), plus `run17a.py` in the export.
 Frames: `docs/screens/en-2026-11-30-run17a/` (26 frames, JPEG q85).
 
+### Run 17 (30-11-2026): the Wave 5 systems
+
+Plan B2 Wave 5 ACC-W5. Server: `master` HEAD **`e343e17`** (all Wave 5 modules registered),
+exported with `git archive HEAD` into `C:/tmp/loa-w5acc/srv/` (`settings.toml` copied from run
+17a, no junctions), served by run 8's `throwaway_server.py`. The fixes the other session
+committed on `master` during the run (`ba979e8..359bb38`) are **not** in this run. No repo
+code changed. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `10:35:02`
+and the same at `12:06:17`; every row ran on a copy in `C:/tmp/loa-w5acc/`. The rows ran from
+`10:46` to `12:05`. Single deliberate taps, each followed by a screenshot; no tap loop.
+
+**Step 0, patch 29 in the APK.** `py -3.14 -m client.build_assets` (`10:35:56`-`10:37:17`, 38
+`patched` lines, the last `scripts/app/MyApp.lua`); the built asset reads
+`MAX_CREATE_GUILD_VIP_LEVEL = 0` (stock `.stock/.../MyApp.lua:5` reads 13). The documented JDK
+`C:\Program Files\Android\Android Studio\jbr` no longer exists (gradle: "JAVA_HOME is set to an
+invalid directory"); `C:/Program Files/Java/jdk-21.0.10` was used instead:
+`./gradlew.bat --no-daemon :app:assembleRelease` **BUILD SUCCESSFUL in 6 m 23 s**, APK
+364,216,345 bytes (24-11 build: 364,216,327). The APK's own `assets/scripts/app/MyApp.lua`
+reads `MAX_CREATE_GUILD_VIP_LEVEL = 0` (read back with `zipfile`). `adb install -r` upgraded it
+in place: `firstInstallTime` 27-11-2026 11:25:39, `lastUpdateTime` 30-11-2026 10:45:14. The
+assets folder held no junction (checked before the rebuild, which `rmtree`s it).
+
+AVD `LOA_API30`, cold boot `-no-snapshot-load` (qemu pid 32232). It shut itself down once,
+about `11:44`, between two rows (emulator log "Wait for emulator (pid 32232) 20 seconds to
+shutdown gracefully"), and was cold-booted again (qemu pid 29280); no row lost a frame.
+
+The copies (all start from run 15's `db-after-restart.db`, level 72, VIP 0, 15 heroes at 72):
+`prep-a72.db` = base with hero 99959 (300000) at level 1 and `arena_point` 2000
+(`QA-DELETE-ME-prep-a72.txt`), served as `throwaway-a72.db` for rows 3-10;
+`prep-r72x.db` = the a72 end state with the catacomb sweep still cooling and the guild at level
+15 (`QA-DELETE-ME-prep-r72x.txt`, rows 1 and 6); `prep-L15/L30.db` = base at level 14/29, xp 6
+short; `prep-L40.db` = the a72 end state (with its guild) at level 39, xp 6 short. A sweep of
+the cleared stage 10022 (6 xp) levels each up.
+
+**Outcome: the arena, its store, the guild of one, the guild vault and the ancient arena work
+in the client, and the replay's end screen agreed with the server's decision on all four
+replayed arena fights (two wins, two losses, the closest at power 31197 against 32063), so the
+rout factors 0.3/3.0 need no widening. Patch 29 works: a VIP 0 account creates a guild through
+the button. Guide 14202 now runs through 14203 to 14204; guide 11700 still stops at 11710.
+Three server defects showed up: a bot can field hero 999000, whose spells the client lacks
+(the replay hangs); a bot's detail panel gets fewer than six hero slots; the city leaderboard
+asks for bot id 0. Server `Traceback|ERROR` 0 in all 12 logs; logcat `LUA ERROR` 3 distinct;
+three ids went unanswered (run 16: none).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Catacomb: sweep, a floor cleared during the cooldown, early-finish price = charge | **PASS** (prepared cooling state) | By hand on a72: Sweep → `11:08:52 5_2831 player 1 swept floors 1-2, cooling until 1796029772` (2 × `DEVIL_BUY_CLEAN_TIME` 20 s = 40 s). Floor 3 needs all three opponents beaten (heroes rest per fight); it fell at `11:17:55 5_2837 floor 3 cleared by player 1 (first)`, nine minutes after the 40 s had run out, so the "during the cooldown" state cannot be reached by hand. On `prep-r72x` (layer 3, `devil_clean_layer` 2, `devil_clean_until` now + 1800): the panel shows "Total Time Left: 25:10" with the finish button; the dialog reads **"Spend 40 Diamonds to finish the Sweep now?"**; OK → `11:50:06 5_2833 player 1 ended the sweep 2 floor(s) early for 40 diamonds`; DB diamonds 50,389 → 50,349, `devil_clean_until` 0. Price shown = charge (A2). | `r1-03` to `r1-05`, `r1-26`, `r1-30-catacomb-cooling`, `r1-31-early-price`, `r1-32-finished`, `server-a72`, `server-r72x`, `db-after-r1-end.db` |
+| 2 | Arena at 15: guide 11700 through 11710, four bots, defence saves | **PARTIAL** | `11:57:24` sweep levels 14 → 15, "Unlocks: Arena", `11:57:25 guide_id 11700 saved`; Princess "The Arena is open!", hand on Arena. Arena → `准备播放引导..11710`, `没有找到对应引导的node 11710` (again on the arena door and in the city). The Trial carousel, where 11710's node lives, does not open at 15: the Trial button does nothing (Gold Trial unlocks at 25, `function` 10070); Bag opens. Arena → `11:58:03 player 1 joins the arena at rank 2001`, `7_3001 ... enemies [1900, 1800, 1600, 1400]`: four level-15 bots, power 8778-14233. Defence → Confirm → `11:58:35 7_3009 player 1 defence [202000, 0, 100000, 209000, 210000, 104000] angel 500000` (also at 72, `11:04:28`). | `L15-03` to `L15-08`, `L15-10-trial`, `r2b-02`, `server-L15`, `logcat-L15-end.txt` |
+| 3 | Arena fights: end screen agrees with float and rank, a win and a loss | **PARTIAL** (agreement PASS on all 4 replays; 1 replay hung) | No sync is expected (amendment) and none was sent (`id_211_2253` 0 in every capture). Loss: level-1 Death Knight + angel, `10:50:38 7_3011 player 1 (power 2380) vs bot 1900 (power 27753): loss, rank 2001 -> 2001, report 1` → **Defeat**, then "Challenge failed. Keep trying!", Rank 2001, cooldown 02:09. Win: five 72s + angel, `10:53:07 (power 39084) vs bot 1900 (power 27753): win, rank 2001 -> 1900, report 2, 1767 diamonds` → **Victory**, EXP +144 each, then "Challenge Successful", Best Rank 2001 → 1900 (↑101), Rewards 1767; diamonds 50,140 → 51,907; new enemies 1805-1330. Win: `10:55:09 (power 39084) vs bot 1805 (power 28072): win, rank 1900 -> 1805, report 3, 1662 diamonds` → Victory. Close loss: four 72s, `11:03:06 (power 31197) vs bot 1263 (power 32063): loss` (ratio 0.973) → **Defeat**, float "Challenge failed". **Hung replay:** `10:58:43 (power 39084) vs bot 1444 (power 54335): loss, report 4`; the bot fields 101000, 341000, 336000, 109000 and **999000 "Mystery Hero"** (spells 9990000-9993000; from `decrep.py` on report 4). Logcat `!!!ERROR no spell info entry=999000`, `LUA ERROR: ...BattleUnit...:4200: attempt to index local 'mainSkill' (a nil value)` in `initSkillInfo` ← `initByServerFightHero` ← `getDefendersByCurIndex`; the stage stays empty, back does nothing, the app was relaunched. The panel's power numbers and the server's `power` agree (27753, 28072, 32063, 54335). | `r3-02` to `r3-07`, `r3-10` to `r3-15`, `r3-17`, `r3-19`, `r3-23` to `r3-28`, `logcat-r3-loss/win/closeloss.txt`, `logcat-r3-strongloss-part1.txt`, `decrep.py` |
+| 4 | Buy, cooldown reset, a score prize, task 10090 after three fights | **PASS** | Reset: "Spend 100 Diamonds to clear the cooldown?" → `10:52:03 7_3017 player 1 resets the cooldown for 100 diamonds` (50,240 → 50,140), again `10:54:43`. Score panel → 可领取 on tier 2 → `10:56:57 7_3019 player 1 claims score tier 2 (drop 2000): [(1, 0, 40000), (51, 0, 10), (20, 1110, 2)]`; gold +40,000, arena coins 2,000 → 2,010. `10:55:09 daily task 10090: 3/3`; Quests shows Arena King "Completed / Claimable". Buy: "Confirm Spending 200 Diamonds to buy 1 challenge attempts?" → `10:57:45 7_3015 player 1 buys fight 1 for 200 diamonds`, Attempts 2/5 → 3/5. | `r4-02`, `r4-09`, `r4-12`, `r4-13-quests` |
+| 5 | Store 3 for arena coins, the counter moves | **PASS** | Arena → 商店 (counter 2,010) → Heavy Iron Shield 380 → `11:06:53 bought merchandise 300140 (store 3 slot 4) for 380 in 51`, Sold, counter **1,630**. Temple Medal 6400 → the client floats "Arena Coins Insufficient" and sends nothing. | `r5-01`, `r5-03`, `r5-04-short` |
+| 6 | Guild at 30 (13002) and 40 (14202 → 14203): create, scene, a donation, store 9 | **PARTIAL** (create, guides, scene, store PASS; the donation is unreachable on a new guild) | **Create (patch 29):** VIP 0 at 72: Guild → "You haven't joined a Guild yet" → Create Guild → "Spend 3000 Diamonds to create a Guild?" with a name field (no VIP refusal) → `QADELETE` → `11:20:38 player 1 created guild 1 'QADELETE' for 3000 diamonds`; the guild scene opens; diamonds 53,389 → 50,389. At 30 (L30, VIP 0) the same: `12:02:41 created guild 1 'QADEL30'`. **Guide 13002:** `12:01:34 guide_id 13002 saved`, "Guilds are now unlocked. Go join one!" → Guild → 13003 talk → `12:02:07 guide_id 13003 saved`, `准备播放引导..99999`. **Guide 14202 (L40, player in a guild):** `12:04:29 guide_id 14202 saved` → Guild → `准备播放引导..14203`, hand on the Guild Vault in the scene → vault opens, `..14204` talk → `12:05:26 guide_id 14204 saved`, `..99999`. **Donation:** the Academy is drawn grey and a tap does nothing: `guild_building_info` 19000 has `unlock_level` 15 and a guild of one stays at level 1. On `prep-r72x` (guild level 15): Academy → Training Grounds → EXP Bonus → Gold Donation → `11:51:33 player 1 donated 40000 (GUILD_TECH_DONATE_GOLD) to tech (11000, 3): level 1 exp 3, +300 guild_money`, 3/60, Daily Donation 4/5; again `11:52:52` (exp 6). **Store 9:** counter 0 (a72), 300 → 600 after the donations; Power Strike Ring 360 → `11:54:41 bought merchandise 900200 (store 9 slot 2) for 360 in 59`, counter 240. Side notes: the profile still reads "Guild: None" after the create; the Hall of Merit reads 0/300 after two donations. | `r6-02` to `r6-05`, `r6-08-academy`, `r6-09`, `r6-10-profile-guild-none`, `r6-12` to `r6-23`, `L30-03` to `L30-07`, `L40-02` to `L40-06`, `server-a72`, `server-r72x`, `server-L30`, `server-L40` |
+| 7 | GVE at 40: a fight, progress, a level prize, store 12 | **PASS** | Guild Vault → `11:22:55 player 1 opens the guild vault at chapter 6010000` → Hidden Village → Village Vanguard → Challenge → `11:23:46 5_2657 ... level 6011001: power 39084 vs stage 103632, damage 338883 of 904272 left, score 3388, progress 0.0000 -> 0.3748, report 6, battle reward [(70, 0, 100)]`. The replay's own counter read "Round Damage 20,698" with 00:55 left; the end screen "Battle Over" shows the server's 338,883 and "Points Earned 3388". Auto Battle twice: `0.3748 -> 0.7764` (363159), `0.7764 -> 1.0000` (202230, reward 200). Claim → `11:28:01 5_2661 player 1 claims level 6011001: [(70, 0, 40)]`; coins 0 → 440. Store 12 → Greenglow Earrings 160 → `11:29:05 bought merchandise 1107960 (store 12 slot 9) for 160 in 70`, counter 280. Chapter 14 %. | `r7-03`, `r7-07` to `r7-09`, `r7-16`, `r7-21-bought` |
+| 8 | Ancient arena at 60: three line-ups, a fight with three reports, coins after 360 s | **PASS** | 防守 → Adjust → Auto Formation for teams 1-3 → Save Lineup → Confirm Lineup (`7_3043` ×2, answered `7_3044`; `top_arena.lineups` holds three teams). Challenge 1900 shows the three enemy line-ups (27753, 27031, 27304) → `11:32:17 7_3035 player 1 vs rank 1900: [1, 1, 1], rank 2001 -> 1900, coins 404`; Best Rank panel, Rewards 404. `fight_reports` 9, 10, 11 (type 16), `top_arena_records` reporters `[9, 10, 11]`. Replay of fight 3 (with the level-1 hero) → **Victory**, 0 Lua errors. Coins: 奖励 at `11:40` shows "Rewards accumulated so far: 56" (28 per tick) → Claim → Ancient Arena Token 56; DB `toparena_money` 404 → 460. The header counter kept 404 until the shop was reopened (then 460). | `r8-06` to `r8-13`, `r8-19`, `r8-20`, `r8-22`, `db-after-r8-end.db` |
+| 9 | Ranking board and a bot's detail panel (no profile query, line-up shown) | **FAIL** | Arena → 排行 (`7_3025`): bots Rose Knight 1 (43008), Medusa 2 (139488), Will of Frost 3, Cerberus 4 → Details (`7_3007`): line-up drawn (five heroes, one is the "?" of 999000) but "Power: 0" and `LUA ERROR: [string ".../challenge/Cha..."]:42: attempt to index a nil value` in `updatePanelData` (`ChallengeCommonLayout.lua:38-44` loops `for i = 1, 6` over `heros[i]`; the answer has five). City → Ranking: the level tab (`5_2465`) lists only the player (stefan, QADELETE, 72); the arena tab lists the bots; a row tap sends `5_2619` (zero stub), Details sends `5_2033` and `7_3007` with id 0: `11:36:26 7_3007 for player 1 refused 331011: no one on the ladder has id 0 (type 1)`, `5_2033 for player 1 refused 335093: no player 0`; the panel shows "Rose Knight 1", Commoner, Power 0 and **no line-up**. | `r9-01`, `r9-03-details`, `r9-06`, `r9-08-board-detail`, `logcat-r9-detail.txt`, `logcat-r9-board.txt` |
+| 10 | Relaunch and server restart, `dbdiff.py` over the new tables | **PASS** | Force-stop, server stopped (pid 20956), restarted (`server-a72b`), relaunch → `11:42:35 login ok` with no `created character`; Arena shows rank 1805, 1,630 coins, Attempts 1/5; Guild opens the guild scene. `dbdiff.py db-before-restart.db db-after-restart.db`: `arena`, `arena_records` (5), `fight_reports` (11), `top_arena`, `top_arena_records`, `guilds`, `guild_techs`, `guild_daily`, `gve`, `gve_levels`, `gve_chapter_prizes` identical; only `players.energy_at` and the `trains` settlement moved. | `r10-02`, `r10-03`, `db-before-restart.db`, `db-after-restart.db` |
+| 11 | Greps and the unanswered ids | **FAIL** (ids) | `grep -cE "Traceback\|ERROR"` = **0** in all 12 server logs (`server-{a72,a72b,r72x,L15,L30,L40}.{err,out}.log`). Logcat `FATAL` 0; `LUA ERROR` 3 distinct: row 3 (`mainSkill`, `logcat-r3-strongloss-part1.txt`), row 9 (`ChallengeCommonLayout.lua:42`, `logcat-r9-detail.txt`, again in `logcat-r5-end.txt`, same capture window), Banquet Hall (`.../model/sociaty/sociatyparty...:17: bad argument #1 to 'ipairs'` after `5_2435`, `logcat-r6-end.txt`); every other capture 0. Unanswered (run 16: none): `150_2059 SpardaRedPointReq` ×4 (on opening the arena hub, "sending nothing"), `5_2435 QueryPicnicPriceReq` (Banquet Hall, zero stub), `5_2619 FriendVerifyReq` (leaderboard row tap, zero stub). | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **A bot can field hero 999000 "Mystery Hero"** (`Config.stock_heroes` includes it: it has a
+   `hero_quality` prototype with an `npc_info` row), whose spells 9990000-9993000 are not in the
+   client's spell tables. Its report hangs the replay (`BattleUnit` `initSkillInfo`, `mainSkill`
+   nil) and the app must be relaunched. Seen at arena rank 1444 and in the ladder detail of rank 1.
+   The pool needs to drop heroes whose spells the client cannot load.
+2. **A bot's detail panel needs six hero slots.** `7_3008` answers five heroes;
+   `ChallengeCommonLayout.lua:38-44` indexes `heros[1..6]` and raises at the sixth, so the panel
+   shows "Power: 0".
+3. **The city leaderboard asks for bot id 0.** On its arena tab (`7_3025` rows) Details sends
+   `5_2033` and `7_3007` with `player_id` 0, so both are refused (335093, 331011) and the panel is
+   empty. The arena panel's own 排行 sends the right id.
+4. **The guild of one cannot donate.** The Academy unlocks at guild level 15
+   (`guild_building_info` 19000) and the only guild exp source is the daily arena activity (O-W5-7,
+   ≤ 500 a day; `guild_daily` stayed empty here, the arena fights came before the guild). With the
+   guild set to 15 the donation, the tech exp, the 300 `guild_money` and store 9 all work.
+5. **Guide 11700 cannot reach 11710 at level 15**: its node is in the Trial carousel and the Trial
+   button stays inert until 25. So C2 keeps 11700 in `REPORTED_AS_FINISHED`. **Guide 14202 reaches
+   14203 and finishes at 14204** when the player is in a guild, so C2 can restore it.
+6. **The replay agrees with the server at both rout factors.** Two wins (ratios 1.41, 1.39) and two
+   losses (0.086, 0.973) each ended with the end screen matching the float, the rank and the
+   diamonds. No widening needed on this evidence.
+7. **The GVE replay counts its own damage.** During the fight the counter shows the client's
+   simulation (20,698 at 00:55); the end screen shows the server's estimate (338,883). Cosmetic,
+   O-W5-8 risk 4.
+8. **Ancient-arena coins are claimed, not pushed.** They accrue in 360 s ticks from 9:00 and are paid
+   by 奖励 → Claim (`7_3045`/`7_3033`); the header counter shows the new balance only after the shop
+   is reopened.
+9. **Small client-side notes:** the arena header always reads "Power 5000"; the best-rank panel says
+   "Rewards will be sent by mail" although the diamonds are credited at once; the profile reads
+   "Guild: None" after the create (the name arrives only with the next `QueryMyselfRes`); the Hall of
+   Merit stays 0/300 after donations.
+10. **Build toolchain:** Android Studio's `jbr` is gone from this PC; JDK 21
+    (`C:/Program Files/Java/jdk-21.0.10`) builds the APK with the same Gradle 9.3.1 / AGP 9.0.0.
+
+Copies (all in `C:/tmp/loa-w5acc/`, never served from `data/`): `base.db`, `prep-a72.db` /
+`throwaway-a72.db`, `prep-r72x.db` / `throwaway-r72x.db`, `prep-L15.db`, `prep-L30.db`,
+`prep-L40.db` and their `throwaway-*` copies, `db-after-*.db`, `db-before-restart.db`,
+`db-after-restart.db`, `QA-DELETE-ME-prep-a72.txt`, `QA-DELETE-ME-prep-r72x.txt` (the inserted or
+changed values; the guilds `QADELETE` and `QADEL30` were created in the client on throwaway copies).
+Logs: `server-*.err.log` / `.out.log`, `logcat-*.txt`, `build-assets.log`, `gradle.log`,
+`sha1-before.txt`, `sha1-after.txt`. Helpers as run 17a with paths changed, plus `decrep.py`
+(decode a stored report) and `botscan.py` (a bot's heroes and power per rank, on a scratch copy).
+Frames: `docs/screens/en-2026-11-30-run17/` (76 frames, JPEG q85).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

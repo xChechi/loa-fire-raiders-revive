@@ -236,6 +236,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
             floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
             never shown, so the early-finish price could not be checked in the client.
+            **Price checked in run 17 (30-11-2026)** on a copy with the cooling state prepared
+            (a floor cannot be won by hand inside the 40 s of a 2-floor sweep): the dialog says
+            40 diamonds and the server charges 40 (A2 holds).
       - [x] Guide 14301 is never saved (64 saves 14302, then 14304); the guided path itself ran.
             By design, no code change: the level-up panel saves function 10460's
             `new_player_guide_id` 14302 directly (`MMPlayerUpgradePanel.lua:172-176`), and row
@@ -265,6 +268,36 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       out). The end screen shows the client's own result, the float the server's.
       - [ ] **O-W5-1 for the owner:** the default (client decides through `211_2253`) cannot
             work; A1's fallback is "the server decides by power". The fight logic of B1/B2/B4 waits on that call.
+      **Status 30-11-2026, midday (run 17 = ACC-W5 in `docs/dev-loop.md` section 7; export of
+      `e343e17`, APK rebuilt with patch 29, every row on a copy, `data/player.db` SHA-1
+      unchanged):** rows 1, 4, 5, 7, 8, 10 PASS; 2, 3, 6 PARTIAL; 9 and 11 FAIL. The replay's end
+      screen matched the server on all four replayed arena fights (closest: 31197 vs 32063), so the
+      rout factors stay. A VIP 0 account creates a guild through the button. Server greps 0;
+      logcat `LUA ERROR` 3. The `master` fixes after `e343e17` (`ba979e8..359bb38`) are not in
+      this run. **New from that run:**
+      - [ ] **Bots can field hero 999000 "Mystery Hero"**, whose spells the client lacks: the
+            replay hangs on an empty stage (`BattleUnit` `initSkillInfo`, `mainSkill` nil) and the
+            app must be relaunched (arena rank 1444; also in rank 1's detail). Drop such heroes from
+            `Config.stock_heroes` for bots.
+      - [ ] **`7_3008` (bot detail) sends five hero slots**; `ChallengeCommonLayout.lua:38-44`
+            reads six and raises, "Power: 0".
+      - [ ] **City leaderboard, arena tab: Details asks for id 0** (`5_2033` refused 335093,
+            `7_3007` refused 331011), empty panel. The `7_3025` rows reach this path without the
+            bot's id.
+      - [ ] **A new guild cannot donate**: the Academy unlocks at guild level 15
+            (`guild_building_info` 19000) and the guild of one starts at 1 with only arena activity
+            for exp. Your call (O-W5-7): start higher, another exp source, or accept it.
+      - [ ] **C2:** restore guide 14202 (it reached 14203 and finished at 14204 with a guild);
+            keep 11700 reported (11710's node is in the Trial carousel, inert until level 25).
+      - [ ] Unanswered ids new since run 16: `150_2059` SpardaRedPointReq (arena hub, sends
+            nothing), `5_2435` QueryPicnicPriceReq (Banquet Hall; its zero stub raises
+            `sociatyparty` `ipairs` nil), `5_2619` FriendVerifyReq (leaderboard row).
+      - [ ] Cosmetic: ancient-arena coins show in the header only after the shop is reopened; the
+            GVE replay's own damage counter disagrees with the server's (end screen right); the
+            arena header always reads Power 5000; the profile reads "Guild: None" until the next
+            login; the Hall of Merit stays 0/300 after donations.
+      - [ ] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
+            this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
