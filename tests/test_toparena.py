@@ -318,6 +318,26 @@ def test_enemy_moved_answers_is_refresh(reg, cfg, world) -> None:
     assert handlers[(7, 3035)](session, req).status == 331011
 
 
+def test_target_below_the_offer_floor_refused(reg, cfg, world) -> None:
+    """A crafted 7_3035 at rank 2001 naming rank 1 is no enemy the player
+    could be offered (the refresh floor is floor(0.7 x 2001) = 1400)."""
+    conn, pid, handlers, session, _ = world(hero_level=100)
+    _join(reg, handlers, session)
+    req = _req(reg, "TopArenaFightReq", player_id=-1, rank=1, player_type=2)
+    for lu in _lineups(cfg):
+        f = req.lineup.add()
+        f.heros.extend(lu["heros"])
+        f.angel = lu["angel"]
+    assert handlers[(7, 3035)](session, req).status == 331011
+    req.player_id, req.rank = -1399, 1399
+    assert handlers[(7, 3035)](session, req).status == 331011
+    row = _row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, 2001, 0)
+    # The floor itself is a rank a refresh can offer.
+    req.player_id, req.rank = -1400, 1400
+    assert handlers[(7, 3035)](session, req).status == 0
+
+
 def test_fights_counted_and_cooldown(reg, cfg, world) -> None:
     conn, pid, handlers, session, clock = world(hero_level=1)
     enemy = _join(reg, handlers, session).enemy[0]

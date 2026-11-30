@@ -449,7 +449,7 @@ def handlers(
         if int(row["cd_until"]) > now:
             return refused(STATUS_COOLDOWN, f"cooldown until {row['cd_until']}")
         target = int(req.rank)
-        if not 1 <= target < min(rank, bots.LADDER + 1):
+        if not max(1, int(rank * REFRESH_FLOOR)) <= target < min(rank, bots.LADDER + 1):
             return refused(STATUS_NO_ENEMY, f"rank {target}, the player sits at {rank}")
         cache: dict = {}
         if int(req.player_id) != -target:
