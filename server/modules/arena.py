@@ -1,0 +1,496 @@
+"""Arena (竞技场, function 10080, level 15) against bots: 7_3001-7_3025 (plan B2
+Wave 5 B1, O-W5-2..O-W5-5, amendment 30-11-2026).
+
+What the client reads (Lua under .stock/assets/scripts/app/game/):
+
+- 7_3001 ArenaJoinReq {} (type/FunctionType.lua:1213, :1036 after a spar).
+  The 7_3002 listener builds ArenaData and opens the UI (FunctionType.lua:
+  417-429). ArenaData:updateData (model/arenaData/ArenaData.lua:52-89) reads
+  rank, score, daily_count, paid_count, cd_time (absolute epoch, 0 = none,
+  :61), refresh_count, prize_score, heroes (the 6-slot defence, hero
+  entries, 0 = empty; getTopLayData :92-102), angel (entry, 0 = none) and
+  enemy. arena_point is not read here (:16, :57): the shop reads the player's.
+- prize_score is a bitmask: bit i-1 is tier i of ARENA_SCORE_PRIZE in its
+  stock order (ArenaData.lua:64-72; TopButtonPanel.lua:38-50 and
+  reward/ArenaRewardScrollPanel.lua:67, 135-151 walk the same order).
+- Enemy cards (view/ui/arena/PlayerRender.lua:46-58): rank, avatar,
+  avatar_type, nickname, ability, level; the hover line-up shows heroes and
+  angel (OtherPlayerPanel.lua:37). ClientArenaPlayer.player_type: "0普通玩家，
+  2机器人" (model/arenaData/ClientArenaPlayer.lua:30); a challenge sends
+  {player_id, rank, player_type} back (ArenaCtr.lua:60-66,
+  ArenaBattleLine.lua:59).
+- Every arena Res but ArenaLadderRes has `status`. A non-zero status floats
+  its language text and skips the listener (net/MMMsgDispatcher.lua:107-131),
+  so a refusal changes nothing on either side.
+- Listeners (ArenaCtr.lua:271-281): 7_3016 buy (paid_count + 1 locally,
+  :105-112), 7_3018 cd reset (cd_time 0, :114-120), 7_3004 refresh
+  (refresh_count + 1, new enemy, :122-129), 7_3006 rank (players sorted by
+  rank; ArenaRankRender.lua:45-87 reads rank, nickname, level, ability,
+  avatar, avatar_type), 7_3014 records (:153-192), 7_3008 line-up
+  (:195-207), 7_3020 score prize (:258-263), 7_3010 defence saved (:266-268).
+- Senders: 7_3005 :47, 7_3013 :51, 7_3007 {player_id, player_type} :56 (also
+  view/ui/challenge/ChallengeRoleDetailInfo.lua:64-65), 7_3019 {score} :73
+  (the tier's score value, ArenaRewardScrollPanel.lua:151), 7_3015 :285,
+  7_3017 :288, 7_3003 :291, 7_3009 {heroes, angel} (ArenaUI.lua:310,
+  ArenaLine.lua:140), 7_3011 (ArenaBattleLine.lua:59), 7_3023
+  (tryTypeSelect/TryTypeHelpPanel.lua:45, sent at TryTypeHelpBasePanel.lua:
+  236), 7_3025 (TopView.lua:77).
+- 7_3024 ArenaQuerySelfRankRes {status, selfRank, maxRank}: selfRank 0 reads
+  as "not started" (TryTypeHelpBasePanel.lua:244), maxRank is the best rank
+  (:278). Answered without creating the arena row.
+- 7_3026 ArenaLadderRes {ladder_info[LadderInfo], my_rank, my_score,
+  my_top_rank}, no status (allProtos.proto:779-789). TopView.lua:96-101 shows
+  my_rank and my_score; TopView.TOP_TYPE_4 = 3 is "竞技场玩家历史最高占力排行"
+  (:17), so `score` is power, shown raw for this tab (top/TopRightRow.lua:
+  119-146). TopRightRow reads rank, old_rank (:236-250), avatar,
+  avatar_type, level, nickname and guild_name (:109, compared with "", so it
+  is always sent). A tap on a row returns early when objId is the player's
+  id (top/TopRight.lua:209-212); bots carry objId 0 (LadderInfo.objId is a
+  uint32 and a bot's id is -rank).
+- The fight (7_3011 {player_id, rank, heroes (6 slots), angel, player_type}):
+  ArenaFightRes fight_result 2 = "the opponent's rank changed, no fight"
+  (ArenaBattleLine.lua:67-70; ArenaCtr.lua:221-227 floats d00090 and takes
+  rank and enemy). Otherwise the client sends 211_2251 {reporter_id =
+  fight_script} (ArenaBattleLine.lua:75-76) and replays the report; it
+  counts daily_count + 1 and starts cd_time = now + ARENA_ATTACK_CD itself on
+  any non-2 result and takes `score` (ArenaCtr.lua:211-219). After the replay
+  ArenaCtr:battleOverHdr floats d00091/d00092 by fight_result, takes rank and
+  enemy on a win, and shows showTopPanel(max_up_rank, rank, diamond) when
+  diamond > 0 (:234-255); ArenaNewRankPanel.lua:62 shows the old best as
+  max_up_rank + rank. owner/angel/heroes are handed to FightData:setExpInfo,
+  which is empty (model/FightData.lua:211-213).
+- The client never sends 211_2253 (run 17a, docs/dev-loop.md section 7):
+  BattleFactoryArena.lua:144 needs a reporterId no stock Lua sets
+  (ArenaBattleLine.lua:118 is commented out). So the server decides
+  (amended O-W5-1): the attacker's fielded power (bots.power over the
+  5_2327-shaped units, team.build_fight_unit) against the bot's power;
+  attacker >= bot wins. The report's defenders are bots.routed(bot,
+  ROUT_WIN) on a win and bots.routed(bot, ROUT_LOSS) on a loss, so the
+  client's own replay ends the same way; fight_result 1/0, fight_score 3/0.
+- Records (ArenaCtr.lua:153-192, battleReport/BattleReportRender.lua): fight_id,
+  enemy_nickname, enemy_level, enemy_avatar, enemy_avatar_type, fight_time
+  (absolute epoch, MMTools:getTimeStr2 counts back from now, utils/
+  MMTools.lua:1073-1094), is_attacker, is_win, change_rank (> 0 draws the up
+  arrow on a win, :109-121) and reporter_id (the "watch" button sends
+  211_2251, :226). The enemy header comes from the stored report's
+  defender team, so it stays what the player fought after a refresh.
+- Counts: attempts left = nobility bonus + ARENA_ATTACK_COUNT + paid_count x
+  ARENA_BUY_ATTACK_COUNT - daily_count (arena/PlayerInfoPanel.lua:46-50). The
+  nobility bonus needs players.nobility_level, always 0 here (player.py), so
+  it is 0. A buy costs MMTools:getCostNum(ARENA_ATTACK_COST, paid_count)
+  (PlayerInfoPanel.lua:128-134) and stops at ARENA_MAX_ATTACK_COUNT (:188-
+  200); a refresh costs getCostNum(ARENA_REFRESH_ENEMY_COST, refresh_count)
+  (CdPanel.lua:45, 141); a cd reset ARENA_ATTACK_CD_COST (CdPanel.lua:42).
+  All diamonds (PlayerInfoPanel.lua c00022/c00023 "确定花费 … 钻石").
+- Hero/angel xp: ARENA_UINT_XP and ARENA_ANGEL_XP x the player level
+  (BattleFactoryArena.lua:35-47, 61-73), granted on a decided win.
+
+Ladder (O-W5-2): bots at ranks 1..bots.LADDER; the player enters at
+LADDER + 1. The four enemies sit at floor(rank x f), f = 0.95, 0.9, 0.8, 0.7,
+each at least 1 and above the player; a rank already taken steps one rank
+up (enemy_ranks). A win swaps places: the bot of rank r is always
+bots.bot(seed, r), so the bot now at the player's old rank is a new one. A
+refresh moves players.arena_seed on by one, so the same ranks field new bots
+(seed s+1 at rank r never repeats seed s, bots.py seeds Random(s x 2001 + r)).
+
+Refusals (language.db, table language): 327957 未满足此玩法的等级, 331014
+挑战次数不够, 331009 战斗冷却中, 331010 没有战斗冷却, 327941 英雄不存在, 328457
+女神不存在, 338030 阵容不合法 (an empty or duplicated line-up), 331011 没有敌人
+信息 (7_3007 for nobody on the ladder), 327938 钻石不足, 331015 达到购买上限,
+331521 竞技场积分不够, 332034 奖励已领取. ArenaLadderRes has no status: below
+level it answers an empty ladder and logs 327957.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import random
+import sqlite3
+import time
+from collections.abc import Callable
+
+from server import db
+from server.config import Config
+from server.modules import bots, hero, notify, shop, team
+from server.net.registry import Registry
+from server.net.server import Handler, Session, fill_required
+from server.settings import Settings
+
+log = logging.getLogger("loa.arena")
+
+FUNCTION_ARENA = 10080
+ENEMY_FACTORS = (0.95, 0.9, 0.8, 0.7)   # O-W5-2
+DEFENCE_SLOTS = 6
+DEFENCE_HEROES = 5
+PLAYER_TYPE_PLAYER = 1
+AVATAR_TYPE_PLAYER = 0               # team.py:257, the player's own avatar
+LADDER_TYPE_ARENA = 3                # TopView.TOP_TYPE_4 (TopView.lua:17)
+
+STATUS_OK = 0
+STATUS_LOCKED = 327957               # 未满足此玩法的等级
+STATUS_NO_TRIES = 331014             # 挑战次数不够
+STATUS_COOLDOWN = 331009             # 战斗冷却中
+STATUS_NO_COOLDOWN = 331010          # 没有战斗冷却
+STATUS_NO_HERO = 327941              # 英雄不存在
+STATUS_NO_ANGEL = 328457             # 女神不存在
+STATUS_BAD_LINEUP = 338030           # 阵容不合法
+STATUS_NO_ENEMY = 331011             # 没有敌人信息
+STATUS_NO_DIAMOND = 327938           # 钻石不足
+STATUS_BUY_CAP = 331015              # 达到购买上限
+STATUS_SCORE_SHORT = 331521          # 竞技场积分不够
+STATUS_CLAIMED = 332034              # 奖励已领取
+
+DAY_HOUR = 5                         # daily counters roll at 05:00 (O-W3-9)
+
+
+def enemy_ranks(rank: int) -> list[int]:
+    """The ranks of the offered enemies for a player at `rank` (O-W5-2)."""
+    out: list[int] = []
+    for f in ENEMY_FACTORS:
+        r = max(1, math.floor(int(rank) * f))
+        while r in out and r > 1:
+            r -= 1
+        if r < int(rank) and r not in out:
+            out.append(r)
+    return out
+
+
+def handlers(
+    registry: Registry,
+    settings: Settings,
+    conn: sqlite3.Connection,
+    cfg: Config,
+    clock: Callable[[], float] | None = None,
+    rng: random.Random | None = None,
+) -> dict[tuple[int, int], Handler]:
+    now_of = clock or time.time
+    rng = rng or random.Random()
+    M = registry.message_class
+
+    def _variable(key: str) -> str:
+        raw = cfg.variable(key)
+        if raw is None or raw == "":
+            raise KeyError(f"variables.{key} is missing")
+        return raw
+
+    def _int(key: str) -> int:
+        return int(float(_variable(key)))
+
+    def _player(session: Session):
+        if session.player_id is not None:
+            return conn.execute(
+                "SELECT * FROM players WHERE id = ?", (session.player_id,)
+            ).fetchone()
+        return db.find_player(conn, settings.username)
+
+    def _locked(row) -> bool:
+        return int(row["level"]) < cfg.function_unlock(FUNCTION_ARENA)
+
+    def _refuse(name: str, cmd: str, pid: int, status: int, why: str):
+        log.info("%s for player %d refused %d: %s", cmd, pid, status, why)
+        res = M(name)(status=status)
+        fill_required(res)
+        return res
+
+    def _arena(pid: int):
+        return conn.execute("SELECT * FROM arena WHERE player_id = ?", (pid,)).fetchone()
+
+    # --- line-ups ------------------------------------------------------------
+    def _owned_heroes(pid: int) -> dict[int, sqlite3.Row]:
+        owned: dict[int, sqlite3.Row] = {}
+        for row in db.heroes_of(conn, pid):
+            owned.setdefault(int(row["entry"]), row)   # the lowest id, as add_hero_xp
+        return owned
+
+    def _owned_angel(pid: int, entry: int):
+        return conn.execute(
+            "SELECT * FROM angels WHERE player_id = ? AND angel_entry = ?",
+            (pid, int(entry)),
+        ).fetchone()
+
+    def _fight_unit(row, position: int):
+        return team.build_fight_unit(
+            registry, cfg, row, position, hero.runes_of(conn, row), conn=conn
+        )
+
+    def _hero_units(pid: int, slots) -> list:
+        """The fight units of a 6-slot line-up, position = slot index + 1."""
+        owned = _owned_heroes(pid)
+        return [
+            _fight_unit(owned[int(e)], i + 1)
+            for i, e in enumerate(slots) if int(e) and int(e) in owned
+        ]
+
+    def _check_lineup(pid: int, slots, angel: int) -> tuple[int, str] | None:
+        entries = [int(e) for e in slots if int(e)]
+        if not entries or len(entries) != len(set(entries)) or len(slots) > DEFENCE_SLOTS:
+            return STATUS_BAD_LINEUP, f"line-up {list(map(int, slots))}"
+        owned = _owned_heroes(pid)
+        missing = [e for e in entries if e not in owned]
+        if missing:
+            return STATUS_NO_HERO, f"heroes {missing} not owned"
+        if int(angel) and _owned_angel(pid, angel) is None:
+            return STATUS_NO_ANGEL, f"angel {int(angel)} not owned"
+        return None
+
+    def _default_defence(pid: int) -> dict:
+        """The five strongest owned heroes by power (ClientFightUnit.ability is
+        npc_info.ability, the same 1000 for every hero) and the first angel."""
+        units = sorted(
+            (_fight_unit(row, 0) for row in _owned_heroes(pid).values()),
+            key=lambda u: (-bots.power([u]), int(u.refer)),
+        )[:DEFENCE_HEROES]
+        heroes = [int(u.refer) for u in units]
+        heroes += [0] * (DEFENCE_SLOTS - len(heroes))
+        angels = db.angels_of(conn, pid)
+        return {"heroes": heroes, "angel": int(angels[0]["angel_entry"]) if angels else 0}
+
+    def _defence(arena_row) -> dict:
+        return json.loads(arena_row["defence"])
+
+    def _defence_power(pid: int, arena_row) -> int:
+        return bots.power(_hero_units(pid, _defence(arena_row)["heroes"]))
+
+    def _own_arena_heroes(pid: int, defence: dict):
+        heroes = []
+        for u in _hero_units(pid, defence["heroes"]):
+            h = M("ClientArenaHero")(
+                entry=u.refer, level=u.level, star=u.star, quality=u.quality,
+                ability=bots.power([u]), model=u.model,
+            )
+            fill_required(h)
+            heroes.append(h)
+        angel = M("ClientArenaAngel")()
+        row = _owned_angel(pid, defence["angel"]) if defence["angel"] else None
+        if row is not None:
+            angel.entry, angel.level, angel.star = int(row["angel_entry"]), int(row["level"]), int(row["star"])
+            angel.ability = 0
+        fill_required(angel)
+        return heroes, angel
+
+    # --- the row -------------------------------------------------------------
+    def _ensure(player_row, now: float):
+        """The player's arena row, created at LADDER + 1 on the first call."""
+        pid = int(player_row["id"])
+        row = _arena(pid)
+        if row is not None:
+            return row
+        if int(player_row["arena_seed"]) == 0:
+            conn.execute(
+                "UPDATE players SET arena_seed = ? WHERE id = ?",
+                (rng.randrange(1, 2**31), pid),
+            )
+        rank = bots.LADDER + 1
+        conn.execute(
+            "INSERT INTO arena (player_id, rank, best_rank, defence, day, rank_mail_day)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (pid, rank, rank, json.dumps(_default_defence(pid)),
+             db.day_key(DAY_HOUR, now), db.day_key(21, now)),
+        )
+        conn.commit()
+        log.info("player %d joins the arena at rank %d", pid, rank)
+        return _arena(pid)
+
+    def _enter(session: Session, name: str, cmd: str):
+        """(player row, arena row, now), or (refusal Res, None, None)."""
+        row = _player(session)
+        pid = int(row["id"])
+        if _locked(row):
+            return _refuse(name, cmd, pid, STATUS_LOCKED, f"level {row['level']}"), None, None
+        now = now_of()
+        arena_row = _ensure(row, now)
+        return conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone(), arena_row, now
+
+    # --- bots on the wire ----------------------------------------------------
+    def _bot(pid: int, rank: int):
+        return bots.bot(registry, cfg, conn, pid, rank)
+
+    def _enemy(pid: int, b):
+        e = M("ClientArenaPlayer")(
+            player_id=b.player_id, nickname=b.nickname, ability=b.power, win_count=0,
+            level=b.level, rank=b.rank, avatar=b.avatar, avatar_type=b.avatar_type,
+            player_type=b.player_type,
+        )
+        for h in b.heroes:
+            e.heroes.add().CopyFrom(h)
+        e.angel.CopyFrom(b.angel)
+        fill_required(e)
+        return e
+
+    def _enemies(pid: int, rank: int) -> list:
+        return [_enemy(pid, _bot(pid, r)) for r in enemy_ranks(rank)]
+
+    def _top(pid: int, arena_row) -> list:
+        """(rank, bot or None) for the ranks the board shows; None = the player."""
+        count = min(_int("ARENA_RANK_DISPLAY_COUNT"), bots.LADDER + 1)
+        mine = int(arena_row["rank"])
+        return [(r, None if r == mine else _bot(pid, r)) for r in range(1, count + 1)]
+
+    # --- handlers ------------------------------------------------------------
+    def join(session: Session, req):
+        name = "ArenaJoinRes"
+        row, arena_row, now = _enter(session, name, "7_3001")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        defence = _defence(arena_row)
+        cd = int(arena_row["cd_until"])
+        res = M(name)(
+            status=STATUS_OK, rank=int(arena_row["rank"]), arena_point=int(row["arena_point"]),
+            score=int(arena_row["score"]), daily_count=int(arena_row["daily_count"]),
+            paid_count=int(arena_row["paid_count"]), cd_time=cd if cd > now else 0,
+            refresh_count=int(arena_row["refresh_count"]), angel=int(defence["angel"]),
+            prize_score=int(arena_row["prize_mask"]),
+        )
+        res.heroes.extend(int(e) for e in defence["heroes"])
+        for e in _enemies(pid, int(arena_row["rank"])):
+            res.enemy.add().CopyFrom(e)
+        fill_required(res)
+        log.info("7_3001 player %d: rank %d, enemies %s", pid, res.rank, [e.rank for e in res.enemy])
+        return res
+
+    def refresh(session: Session, req):
+        name = "ArenaGetEnemyRes"
+        row, arena_row, now = _enter(session, name, "7_3003")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        cost = shop.refresh_cost(_variable("ARENA_REFRESH_ENEMY_COST"), int(arena_row["refresh_count"]))
+        if int(row["diamond"]) < cost:
+            return _refuse(name, "7_3003", pid, STATUS_NO_DIAMOND,
+                           f"refresh costs {cost}, has {row['diamond']}")
+        conn.execute(
+            "UPDATE arena SET refresh_count = refresh_count + 1 WHERE player_id = ?", (pid,))
+        conn.execute("UPDATE players SET arena_seed = arena_seed + 1 WHERE id = ?", (pid,))
+        if cost:
+            db.spend(conn, pid, diamond=cost)   # commits the two updates with it
+            notify.player_changed(registry, session, {"diamond": int(row["diamond"]) - cost})
+        else:
+            conn.commit()
+        res = M(name)(status=STATUS_OK)
+        for e in _enemies(pid, int(arena_row["rank"])):
+            res.enemy.add().CopyFrom(e)
+        fill_required(res)
+        log.info("7_3003 player %d refresh %d for %d diamonds", pid,
+                 int(arena_row["refresh_count"]) + 1, cost)
+        return res
+
+    def rank_list(session: Session, req):
+        name = "ArenaRankRes"
+        row, arena_row, now = _enter(session, name, "7_3005")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        power = _defence_power(pid, arena_row)
+        res = M(name)(status=STATUS_OK)
+        for r, b in _top(pid, arena_row):
+            if b is None:
+                p = res.players.add(
+                    player_id=pid, nickname=row["nickname"], ability=power, rank=r,
+                    avatar=int(row["avatar"]), avatar_type=AVATAR_TYPE_PLAYER,
+                    player_type=PLAYER_TYPE_PLAYER, level=int(row["level"]),
+                )
+            else:
+                p = res.players.add(
+                    player_id=b.player_id, nickname=b.nickname, ability=b.power, rank=r,
+                    avatar=b.avatar, avatar_type=b.avatar_type, player_type=b.player_type,
+                    level=b.level,
+                )
+            fill_required(p)
+        fill_required(res)
+        return res
+
+    def query_player(session: Session, req):
+        name = "ArenaQueryPlayerRes"
+        row, arena_row, now = _enter(session, name, "7_3007")
+        if arena_row is None:
+            return row
+        pid, who = int(row["id"]), int(req.player_id)
+        res = M(name)(status=STATUS_OK)
+        if who == pid:
+            heroes, angel = _own_arena_heroes(pid, _defence(arena_row))
+        elif -who in range(1, bots.LADDER + 1) and -who != int(arena_row["rank"]):
+            b = _bot(pid, -who)
+            heroes, angel = list(b.heroes), b.angel
+        else:
+            return _refuse(name, "7_3007", pid, STATUS_NO_ENEMY,
+                           f"no one on the ladder has id {who} (type {int(req.player_type)})")
+        for h in heroes:
+            res.heroes.add().CopyFrom(h)
+        res.angel.CopyFrom(angel)
+        fill_required(res)
+        return res
+
+    def adjust(session: Session, req):
+        name = "ArenaAdjustRoleRes"
+        row, arena_row, now = _enter(session, name, "7_3009")
+        if arena_row is None:
+            return row
+        pid = int(row["id"])
+        slots = [int(e) for e in req.heroes]
+        bad = _check_lineup(pid, slots, int(req.angel))
+        if bad is not None:
+            return _refuse(name, "7_3009", pid, *bad)
+        slots += [0] * (DEFENCE_SLOTS - len(slots))
+        conn.execute(
+            "UPDATE arena SET defence = ? WHERE player_id = ?",
+            (json.dumps({"heroes": slots, "angel": int(req.angel)}), pid),
+        )
+        conn.commit()
+        log.info("7_3009 player %d defence %s angel %d", pid, slots, int(req.angel))
+        res = M(name)(status=STATUS_OK)
+        fill_required(res)
+        return res
+
+    def self_rank(session: Session, req):
+        name = "ArenaQuerySelfRankRes"
+        row = _player(session)
+        arena_row = _arena(int(row["id"]))
+        res = M(name)(status=STATUS_OK, selfRank=0, maxRank=0)
+        if arena_row is not None:
+            res.selfRank, res.maxRank = int(arena_row["rank"]), int(arena_row["best_rank"])
+        fill_required(res)
+        return res
+
+    def ladder(session: Session, req):
+        name = "ArenaLadderRes"
+        row = _player(session)
+        pid = int(row["id"])
+        res = M(name)(my_rank=0, my_score=0, my_top_rank=0)
+        if _locked(row):
+            log.warning("7_3025 for player %d below the arena level: empty ladder (%d)",
+                        pid, STATUS_LOCKED)
+            fill_required(res)
+            return res
+        arena_row = _ensure(row, now_of())
+        power = _defence_power(pid, arena_row)
+        for r, b in _top(pid, arena_row):
+            if b is None:
+                info = res.ladder_info.add(
+                    rank=r, old_rank=r, objId=pid, type=LADDER_TYPE_ARENA,
+                    avatar=int(row["avatar"]), avatar_type=AVATAR_TYPE_PLAYER,
+                    nickname=row["nickname"], guild_name="", score=power, level=int(row["level"]),
+                )
+            else:
+                info = res.ladder_info.add(
+                    rank=r, old_rank=r, objId=0, type=LADDER_TYPE_ARENA, avatar=b.avatar,
+                    avatar_type=b.avatar_type, nickname=b.nickname, guild_name="",
+                    score=b.power, level=b.level,
+                )
+            fill_required(info)
+        res.my_rank, res.my_score = int(arena_row["rank"]), power
+        res.my_top_rank = int(arena_row["best_rank"])
+        fill_required(res)
+        return res
+
+    return {
+        (7, 3001): join,
+        (7, 3003): refresh,
+        (7, 3005): rank_list,
+        (7, 3007): query_player,
+        (7, 3009): adjust,
+        (7, 3023): self_rank,
+        (7, 3025): ladder,
+    }
