@@ -540,3 +540,17 @@ def test_arena_score_without_guild_row_saves_no_counter(reg, cfg, world) -> None
         guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
     conn.commit()
     assert guild.daily(conn, pid, NOW)["activity"] == 0
+
+
+def test_picnic_price_lists_every_banquet_mode(reg, settings, cfg, world) -> None:
+    """5_2435: SociatyPartyData:viewdata runs ipairs(data.prices), and an empty
+    repeated field reaches the Lua as nil (run 17: 'bad argument #1 to ipairs').
+    One row per guild_picnic_info mode, at the table's base price, nothing used."""
+    conn, pid, session = world
+    res = _h(reg, settings, conn, cfg)[(5, 2435)](
+        session, reg.message_class("QueryPicnicPriceReq")())
+    assert type(res) is reg.message_class("QueryPicnicPriceRes")
+    assert [(p.mode, p.price, p.create_count, p.join_count) for p in res.prices] == [
+        (1, 1000, 0, 0), (2, 5000, 0, 0)]
+    assert type(res).FromString(res.SerializeToString()) == res
+    assert session.outbox == []

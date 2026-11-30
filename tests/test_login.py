@@ -693,13 +693,14 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     """The plan counts 222 ids, all registered. A7 had left 5_2169 out
     (commit 9b409b4); run 15 opened the avatar panel twice on an empty
     QueryAvatarListRes with 0 Lua errors, so it is answered empty now.
-    Wave 5 C1 moved the total to 282."""
+    Wave 5 C1 moved the total to 282; run 17's three unanswered ids
+    (5_2435 in guild, 150_2059 and 5_2619 in activity) to 285."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 282
+    assert len(handlers) == 285
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -711,8 +712,8 @@ WAVE5_IDS = {
                                    3017, 3019, 3023, 3025)],
     "toparena": [(7, cmd) for cmd in range(3029, 3050, 2)],
     "guild": [(5, cmd) for cmd in (2401, 2403, 2405, 2407, 2409, 2411, 2413, 2415,
-                                   2417, 2419, 2421, 2423, 2425, 2427, 2429, 2461,
-                                   2463, 2471, 2475)],
+                                   2417, 2419, 2421, 2423, 2425, 2427, 2429, 2435,
+                                   2461, 2463, 2471, 2475)],  # 2435: run 17
     "otherplayer": [(5, 2033), (5, 2077), (5, 2465), (5, 2591), (5, 2745)],
     "gve": [(5, 2639), *[(5, cmd) for cmd in range(2651, 2670, 2)]],
 }
@@ -724,15 +725,16 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     from server.__main__ import build_handlers
 
     ids = [k for keys in WAVE5_IDS.values() for k in keys]
-    assert len(ids) == len(set(ids)) == 60
+    assert len(ids) == len(set(ids)) == 61
     handlers = build_handlers(reg, settings)
     assert [k for k in ids if k not in handlers] == []
     conn = connect(settings.db_path)
     for name, keys in WAVE5_IDS.items():
         module = importlib.import_module(f"server.modules.{name}")
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
-    # No Wave 5 key overwrites an earlier one: 222 + 60 distinct keys.
-    assert len(handlers) == 222 + 60 == 282
+    # No Wave 5 key overwrites an earlier one: 222 + 61 distinct keys, plus
+    # activity's 150_2059 and 5_2619 (run 17).
+    assert len(handlers) == 222 + 61 + 2 == 285
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:

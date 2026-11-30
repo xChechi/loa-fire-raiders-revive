@@ -131,6 +131,16 @@ player, 333571 for anyone else; 5_2423 / 5_2425 transfer / promote
 (SociatyMain.lua:308-347); no stock path reaches it, because the member list
 holds only the player.
 
+Banquet Hall (picnics are Wave 6, answered empty, not built): the hall's
+SociatyPartyCtr sends 5_2435 QueryPicnicPriceReq {} on open
+(view/ui/sociaty/sociatyParty/SociatyPartyCtr.lua:7) and hands 5_2436 to
+SociatyPartyData:viewdata, which runs ipairs(data.prices) inside a loop over
+guild_picnic_info (model/sociaty/sociatyparty/SociatyPartyData.lua:14-27). An
+empty repeated field reaches the Lua as nil, so the zero stub raised "bad
+argument #1 to 'ipairs'" (run 17). Every row then reads finalprice and mytimes
+(sociatyParty/SociatyPartyRenderBox.lua:153-179, 221), so the answer holds one
+ModePrice per table mode: price_arg0 as the price, no banquet created or joined.
+
 Status codes (language.db, table language, verified 30-11-2026):
   327681 系统内部错误, 327937 金币不足, 327938 钻石不足,
   327957 未满足此玩法的等级, 330245 未满足领取该奖励的条件, 332034 奖励已领取,
@@ -723,6 +733,15 @@ def handlers(
         leave_time = int(player["guild_level_time"]) if player is not None else 0
         return _empty("GuildForceApplicationRes", guild_level_time=leave_time)
 
+    def picnic_price(session: Session, req):
+        res = _empty("QueryPicnicPriceRes")
+        for row in cfg.conn("guild_picnic_info").execute(
+            "SELECT mode, price_arg0 FROM guild_picnic_info ORDER BY CAST(mode AS INTEGER)"
+        ):
+            res.prices.add(mode=int(row["mode"]), price=int(row["price_arg0"]),
+                           create_count=0, join_count=0)
+        return res
+
     return {
         (5, 2401): create,
         (5, 2403): search,
@@ -739,6 +758,7 @@ def handlers(
         (5, 2425): promote,
         (5, 2427): announce,
         (5, 2429): force_apply,
+        (5, 2435): picnic_price,
         (5, 2461): techs,
         (5, 2463): donate,
         (5, 2471): review,

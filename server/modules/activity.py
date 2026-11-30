@@ -11,6 +11,24 @@ ExchangePanel.lua:100). A Res with a `status` answers 327974
 to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` cannot
 refuse, so it goes out empty, exactly like the zero stub it replaces.
 
+Two Wave 6 systems the client asks about get their empty state here, not a
+closed answer (neither Res has a `status`); neither system is built:
+
+- 150_2059 SpardaRedPointReq (the new guild war's red point) has no Res. The
+  city sends it on entering whenever player.guild_id > 0
+  (view/scenes/MainScene.lua:1423-1426). The point reads
+  serverGetAlertAry[58] / [59] (model/roleData/GameBtnDataManager.lua:70-74),
+  which no stock listener writes: the ident-10 red-point push walks only the
+  49 slots of notifyAry (view/ui/mainUI/GameToolsBtnPanel.lua:39-91, 1120),
+  and alertNum is 48 (GameBtnDataManager.lua:14). "Nothing to show" is what
+  the client already has, so the handler sends nothing.
+- 5_2619 FriendVerifyReq {id} comes from the player's action panel
+  (framework/tips/AddFriendPanel.lua:223). The 5_2620 listener greys "Add"
+  unless friend_status is 3 and keeps it for the tap (:210-218, 162-190;
+  0 好友, 1/2 申请中, 3 陌生关系). A zero stub leaves the optional field out,
+  which the Lua reads as nil (the tap then floats c00160, a network error).
+  This server has no friends, so every player is a stranger: 3.
+
 blacklist_entries is plan open question O6: the payment-only and
 server-scheduled functions LoginRes.blacklist hides
 (RoleData:setFunctionBlackList, RoleData.lua:203-227, keeps disabled == 1).
@@ -24,12 +42,13 @@ import sqlite3
 
 from server.config import Config
 from server.net.registry import Registry
-from server.net.server import Handler, Session, stub_response
+from server.net.server import Handler, Session, fill_required, stub_response
 from server.settings import Settings
 
 log = logging.getLogger("loa.activity")
 
 STATUS_CLOSED = 327974  # language.db 活动尚未开启或已结束
+FRIEND_STRANGER = 3     # FriendVerifyRes.friend_status 陌生关系 (AddFriendPanel.lua:197)
 
 CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
     (5, cmd) for cmd in (
@@ -84,4 +103,18 @@ def handlers(
 
         return closed
 
-    return {key: make(key) for key in CLOSED_IDS}
+    def sparda_red_point(session: Session, req):
+        if (150, 2059) not in logged:
+            logged.add((150, 2059))
+            log.info("150_2059 SpardaRedPointReq: no guild war, no red point, sending nothing")
+        return None
+
+    def friend_verify(session: Session, req):
+        res = registry.message_class("FriendVerifyRes")(friend_status=FRIEND_STRANGER)
+        fill_required(res)
+        return res
+
+    out: dict[tuple[int, int], Handler] = {key: make(key) for key in CLOSED_IDS}
+    out[(150, 2059)] = sparda_red_point
+    out[(5, 2619)] = friend_verify
+    return out

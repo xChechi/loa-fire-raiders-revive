@@ -56,7 +56,7 @@ def _answer(reg, handlers, session, key):
 
 def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> None:
     _, _, handlers, session = world
-    assert set(handlers) == set(activity.CLOSED_IDS)
+    assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059), (5, 2619)}
     # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
     assert {(5, 2319), (5, 2581), (5, 2583), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
     with_status = set()
@@ -113,3 +113,24 @@ def test_blacklist_keeps_7day_login_and_signin_visible(cfg) -> None:
     ids = {e for e, _ in activity.blacklist_entries(cfg)}
     # 10410 7日登陆礼包, 10600 至尊签到, 10610 开服7日活动 (functions.db).
     assert ids.isdisjoint({10410, 10600, 10610})
+
+
+def test_sparda_red_point_sends_nothing(reg, world, caplog) -> None:
+    """150_2059 has no Res, and no stock listener can light slots 58/59."""
+    _, _, handlers, session = world
+    with caplog.at_level(logging.INFO, logger="loa.activity"):
+        assert _answer(reg, handlers, session, (150, 2059)) is None
+        assert _answer(reg, handlers, session, (150, 2059)) is None
+    assert session.outbox == []
+    assert len([r for r in caplog.records if "150_2059" in r.getMessage()]) == 1
+
+
+def test_friend_verify_answers_stranger(reg, world) -> None:
+    """5_2619: friend_status 3 陌生关系; the zero stub's absent field read as nil."""
+    _, _, handlers, session = world
+    req = reg.message_class("FriendVerifyReq")(id=1900)
+    res = handlers[(5, 2619)](session, req)
+    assert type(res) is reg.message_class("FriendVerifyRes")
+    assert res.HasField("friend_status") and res.friend_status == 3
+    assert type(res).FromString(res.SerializeToString()) == res
+    assert session.outbox == []
