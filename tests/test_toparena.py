@@ -479,6 +479,23 @@ def test_refresh_costs_by_tier(reg, cfg, world) -> None:
     assert _row(conn, pid)["refresh_count"] == 2
 
 
+def test_refresh_at_rank_1_refused_before_charging(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world(diamond=100)
+    _join(reg, handlers, session)
+    conn.execute("UPDATE top_arena SET rank = 1, best_rank = 1, refresh_count = 1")
+    conn.commit()
+    res = handlers[(7, 3039)](session, _req(reg, "TopArenaGetEnemyReq"))
+    assert res.status == 331011 and list(res.enemy) == []
+    diamond = conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0]
+    assert diamond == 100
+    assert _row(conn, pid)["refresh_count"] == 1
+    # Rank 2 still has rank 1 to offer.
+    conn.execute("UPDATE top_arena SET rank = 2")
+    conn.commit()
+    res = handlers[(7, 3039)](session, _req(reg, "TopArenaGetEnemyReq"))
+    assert res.status == 0 and [e.rank for e in res.enemy] == [1]
+
+
 def test_paid_refresh_that_fails_keeps_the_diamonds(reg, cfg, world, monkeypatch) -> None:
     conn, pid, handlers, session, _ = world(diamond=15)
     _join(reg, handlers, session)

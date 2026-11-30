@@ -581,14 +581,18 @@ def handlers(
         return _diamond_action(session, "7_3041", "TopArenaBuyFightRes", check)
 
     def refresh(session: Session, req):
+        def _pool(rank: int) -> list[int]:
+            return list(range(max(1, int(rank * REFRESH_FLOOR)), min(rank, bots.LADDER + 1)))
+
         def check(row, now):
+            if not _pool(int(row["rank"])):
+                return STATUS_NO_ENEMY, f"no rank above {row['rank']} to offer", 0, None
             cost = refresh_cost(_var(cfg, "TOP_ARENA_REFRESH_ENEMY_COST"),
                                 int(row["refresh_count"]))
             return 0, "", cost, _redraw
 
         def _redraw(pid, row, res):
-            rank = int(row["rank"])
-            pool = list(range(max(1, int(rank * REFRESH_FLOOR)), min(rank, bots.LADDER + 1)))
+            pool = _pool(int(row["rank"]))
             ranks = sorted(rand.sample(pool, min(len(ENEMY_FACTORS), len(pool))), reverse=True)
             for e in _enemies(pid, ranks):
                 res.enemy.add().CopyFrom(e)
