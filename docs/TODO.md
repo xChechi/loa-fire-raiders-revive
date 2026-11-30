@@ -312,7 +312,32 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             sends `5_2619 {id = -rank}` into the `uint32` field (`protobuf.lua:248 negative
             number`), from `ArenaRank.lua:203`. Non-fatal; Details still works. Needs a
             non-negative bot id on that ladder too, which `7_3007`/`7_3011` (`int32`) must accept.
-      - [ ] `5_2613 FriendApplyReq` (Add Friend) is unhandled: zero stub, the popup closes silently.
+      - [x] `5_2613 FriendApplyReq` (Add Friend) is unhandled: zero stub, the popup closes silently.
+      **Status 30-11-2026, evening (run 19 in `docs/dev-loop.md` section 7; export of `2196ba1`,
+      same APK, `data/player.db` SHA-1 unchanged):** bots carry id 2,000,000,000 + rank on every
+      panel (`a2b10a8`): the arena ladder popup sends `5_2619` with no Lua error, the ancient
+      arena lists, fights and refreshes with the new ids, `7_3011` resolves by power both ways.
+      `5_2613` is answered (`2196ba1`), `5_2611` FriendQueryReq too (`a5fbaa4`). The arena win is
+      one transaction and a rolled-back fight drops its queued pushes (`3ec30f8`, `c39a546`).
+      Suite 1384 passed / 1 skipped at `a5fbaa4`. **Open from runs 17-19 and the scout pass:**
+      - [ ] **Friends search floats "Player found, waiting for their response...."** for any name
+            (`FriendApplyRes` has no status, so the server cannot refuse). Honest fix = a client
+            patch saying friends are not available; or leave it for Wave 6. Owner's call.
+      - [ ] **Ancient arena mails 1170 (best rank) / 1171 (daily rank at 21:00) are never sent**
+            and the plan has no rule for them (`plan:90` ties 1171 to store 10, likely misplaced).
+            Mirror the arena's daily 1110? Owner's call.
+      - [ ] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
+            any rank in `[0.7·rank, rank)`, not only the four offered (`toparena.py:457-460`).
+      - [ ] **Guild vault: a refused chapter pick floats success.** `GuildlevelChangeChapterRes` has
+            no status; `GuildChapterSelectedUI.lua:137-144` floats d00151 on every answer
+            (`gve.py:725-742` refuses 338007 / 327681 silently). Needs a client patch to show it.
+            The training dummy (chapter type 10) and the join-day rule 338008 are not built.
+      - [ ] **`5_2437` PicnicCreateReq** gets the zero stub: the client shows a created banquet,
+            no row exists, `5_2445` is unhandled too. Wave 6 (picnics 5_2431-5_2456).
+      - [ ] Guide 11700 stays in `guide.REPORTED_AS_FINISHED` (`guide.py:37`) until node 11710 is
+            reached (Trial carousel, level 25); runs 18-19 did not retest it.
+      - [ ] `grant_prizes(commit=False)` still commits through `mail.deliver` on item overflow and
+            through `db.add_player_xp` for an xp prize; unreachable for the arena (diamonds only).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
