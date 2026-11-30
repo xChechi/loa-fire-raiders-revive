@@ -275,21 +275,21 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       rout factors stay. A VIP 0 account creates a guild through the button. Server greps 0;
       logcat `LUA ERROR` 3. The `master` fixes after `e343e17` (`ba979e8..359bb38`) are not in
       this run. **New from that run:**
-      - [ ] **Bots can field hero 999000 "Mystery Hero"**, whose spells the client lacks: the
+      - [x] **Bots can field hero 999000 "Mystery Hero"**, whose spells the client lacks: the
             replay hangs on an empty stage (`BattleUnit` `initSkillInfo`, `mainSkill` nil) and the
             app must be relaunched (arena rank 1444; also in rank 1's detail). Drop such heroes from
             `Config.stock_heroes` for bots.
-      - [ ] **`7_3008` (bot detail) sends five hero slots**; `ChallengeCommonLayout.lua:38-44`
+      - [x] **`7_3008` (bot detail) sends five hero slots**; `ChallengeCommonLayout.lua:38-44`
             reads six and raises, "Power: 0".
-      - [ ] **City leaderboard, arena tab: Details asks for id 0** (`5_2033` refused 335093,
+      - [x] **City leaderboard, arena tab: Details asks for id 0** (`5_2033` refused 335093,
             `7_3007` refused 331011), empty panel. The `7_3025` rows reach this path without the
             bot's id.
       - [ ] **A new guild cannot donate**: the Academy unlocks at guild level 15
             (`guild_building_info` 19000) and the guild of one starts at 1 with only arena activity
             for exp. Your call (O-W5-7): start higher, another exp source, or accept it.
-      - [ ] **C2:** restore guide 14202 (it reached 14203 and finished at 14204 with a guild);
+      - [x] **C2:** restore guide 14202 (it reached 14203 and finished at 14204 with a guild);
             keep 11700 reported (11710's node is in the Trial carousel, inert until level 25).
-      - [ ] Unanswered ids new since run 16: `150_2059` SpardaRedPointReq (arena hub, sends
+      - [x] Unanswered ids new since run 16: `150_2059` SpardaRedPointReq (arena hub, sends
             nothing), `5_2435` QueryPicnicPriceReq (Banquet Hall; its zero stub raises
             `sociatyparty` `ipairs` nil), `5_2619` FriendVerifyReq (leaderboard row).
       - [ ] Cosmetic: ancient-arena coins show in the header only after the shop is reopened; the
@@ -298,6 +298,21 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             login; the Hall of Merit stays 0/300 after donations.
       - [ ] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`.
+      **Status 30-11-2026, afternoon (run 18 in `docs/dev-loop.md` section 7; export of `913ef9b`,
+      same APK, every row on a copy, `data/player.db` SHA-1 unchanged):** the run-17 fixes hold in
+      the client. No bot fields 999000 at any of the 2000 ranks (run 17's export: 128), and rank
+      1444 replays to its end; the bot detail draws six slots with the card's power; the city
+      leaderboard's Details fills with no refusal; each arena fight adds 100 guild activity (Lobby
+      300/500 after three); the Banquet Hall opens (Common 1000; Deluxe hidden under VIP 4); the
+      ancient arena's paid refresh (10), buy (200) and cooldown reset (100) charge right; guide
+      14202 resumes after a relaunch and finishes at 14204. Server greps 0; `150_2059`, `5_2435`
+      and `5_2619` are no longer unanswered. So the run-17 items above for 999000, `7_3008`, the
+      leaderboard id 0, C2 14202 and the three ids are done. **New from that run:**
+      - [ ] **Arena panel ladder (排行) row popup raises a Lua error for a bot**: `AddFriendPanel.lua:223`
+            sends `5_2619 {id = -rank}` into the `uint32` field (`protobuf.lua:248 negative
+            number`), from `ArenaRank.lua:203`. Non-fatal; Details still works. Needs a
+            non-negative bot id on that ladder too, which `7_3007`/`7_3011` (`int32`) must accept.
+      - [ ] `5_2613 FriendApplyReq` (Add Friend) is unhandled: zero stub, the popup closes silently.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

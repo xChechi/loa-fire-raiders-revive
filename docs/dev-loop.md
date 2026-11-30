@@ -1713,6 +1713,75 @@ Logs: `server-*.err.log` / `.out.log`, `logcat-*.txt`, `build-assets.log`, `grad
 (decode a stored report) and `botscan.py` (a bot's heroes and power per rank, on a scratch copy).
 Frames: `docs/screens/en-2026-11-30-run17/` (76 frames, JPEG q85).
 
+### Run 18 (30-11-2026): the run-17 fixes in the client
+
+Same AVD `LOA_API30` (cold boot `-no-snapshot-load`, qemu pid 5260), same APK: `git log
+7a50e55..HEAD -- client/` printed nothing, so the patch-29 build from run 17 stayed installed
+(`lastUpdateTime` 30-11-2026 10:45:14, no rebuild). Server: `master` HEAD **`913ef9b`**, exported
+with `git archive HEAD` into `C:/tmp/loa-run18/srv/` (`settings.toml` copied from run 17, no
+junctions), served by run 8's `throwaway_server.py`. Under test since run 17's `e343e17`: the
+review fixes `ba979e8..359bb38` and the run-17 fixes `3b72b36` (no 999000 in bots), `0729da9`
+(bot detail: six slots and the power), `913ef9b` (leaderboard bot objId 2,000,000,000 + rank),
+`6e231d5` (150_2059, 5_2435, 5_2619 answered), `9d63760` (14202 runs again). No repo code
+changed. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `12:53:45` and the
+same at `13:20:42`; every row ran on a copy in `C:/tmp/loa-run18/`. The rows ran from `12:58` to
+`13:20`. Single deliberate taps, each followed by a screenshot; no tap loop.
+
+The copies: `prep-c72.db` = run 17's `db-after-restart.db` (level 72, arena rank 1805, guild 1
+`QADELETE` level 1 exp 0) with the arena's `daily_count`/`paid_count`/`cd_until` set to 0 and the
+ancient arena's `cd_until` 0 (`QA-DELETE-ME-prep-c72.txt`), served as `throwaway-c72.db` for rows
+1-6 and 8; `prep-L40.db` = run 17's file unchanged (level 39, xp 6 short, in the guild,
+`QA-DELETE-ME-prep-L40.txt`), served as `throwaway-L40.db` for row 7. No row was inserted.
+
+**Outcome: every run-17 fix holds in the client. No bot fields 999000 at any of the 2000 ranks
+(run 17's export: 128 of 2000 at the same seed), and the fight against rank 1444 replays to its
+end. The bot detail draws six slots with the card's power, the city leaderboard's Details fills,
+arena fights add 100 guild activity each, the Banquet Hall opens, and guide 14202 resumes after a
+relaunch and finishes at 14204. One new Lua error: the arena panel's own ladder sends
+`5_2619 {id = -rank}` from its row popup and the client cannot encode the negative id (twice, rows
+4 and 1). Server `Traceback|ERROR` 0 in all 4 logs; the three run-17 unanswered ids are gone, one
+new: `5_2613 FriendApplyReq` (the Add Friend button, known).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Bot hero pool: no 999000; the bot that hung replays | **PASS** | `botscan.py` (from run 17) over ranks 1-2000 on a scratch copy of `db-after-restart.db` (`arena_seed` 197742452): **0** rows hold 999000 on `913ef9b`; the same scan on run 17's `e343e17` export: **128** (ranks 1, 10, 11, 12, 51, ...). Rank 1444 now fields `[101000, 341000, 336000, 109000, 312000]` + angel 505000 (run 17: 999000 in place of 312000), power 53871 (card 53871). Arena at rank 1805 → `13:01:23 7_3001 ... enemies [1714, 1624, 1444, 1263]` → Challenge 1444, Auto Formation → `13:04:31 7_3011 player 1 (power 39084) vs bot 1444 (power 53871): loss, rank 1805 -> 1805, report 12, 0 diamonds`. The stage holds both teams, the fight runs and ends on **Defeat**; `decrep.py` on report 12 shows the five heroes with their spells. `LUA ERROR` 0, no "no spell info". | `botscan-all-913ef9b.txt`, `botscan-all-e343e17.txt`, `r1-02-arena`, `r1-06-fight-start`, `r1-07-fight-mid`, `r1-08-fight-end`, `logcat-r1-fight1444.txt` |
+| 2 | Arena bot detail: six slots, power, no Lua error | **PASS** (panel) / the row popup raises, see row 6 | Arena → 排行 → row 4 → Details: Cerberus 4, Rank 4, **Power 44348** (ladder 44351), five heroes, the angel and an empty sixth slot; `7_3007`/`7_3008` exchanged, no `ChallengeCommonLayout` error. Row 1 the same: Rose Knight 1, Power 42081 (ladder 42083), no "?" hero. A tap on the head of an arena card does nothing (client). | `r2-03-row`, `r2-04-details-rank4`, `r2-06-details-rank1`, `logcat-r2-end.txt` |
+| 3 | City leaderboard → bot row → Details | **PASS** | City → Ranking → 竞技场战力: bots 1-4 ("No Guild"); row 2 → popup (`5_2619` sent, `5_2620` `friend_status` 3) → Details: `5_2033`/`5_2034` and `7_3007`/`7_3008`; the panel reads Medusa 2, Commoner, Guild None, Rank 2, **Power 139486** (row 139488), line-up drawn. No refusal line in the server log (run 17: 331011, 335093). `LUA ERROR` 0. | `r3-02-arena-tab`, `r3-03-row2`, `r3-04-details`, `logcat-r3-rowtap.txt`, `logcat-r3-details.txt` |
+| 4 | Arena fights feed the guild | **PASS** | Three arena fights (row 1's and two more) with cooldown resets between (`13:06:23`, `13:08:11 7_3017 ... resets the cooldown for 100 diamonds`). Each: `guild player 1: 2 arena points, +100 guild activity (100/200/300 today); guild 1 level 1 exp 100/200/300` and `daily task 14060: 100/600`, `200/600`, `300/600`. Expected: `ARENA_WIN_SCORE` = `ARENA_FAIL_SCORE` = 2, 2 / 0.02 = 100 each, cap 500. Wins: `13:06:37 ... vs bot 1714 (28091): win, 1805 -> 1714, 1592 diamonds`, `13:08:28 ... vs bot 1199 (33932): win, 1714 -> 1199, 9012 diamonds`. DB: `guilds` exp 0 → 300, `guild_daily.activity` 300; diamonds 50,389 → 60,793 (−100 −100 +1592 +9012). Guild → Lobby: **"Guild Activity 300/500"**, stefan "Daily Activity 300". The arena end screen reads "Alliance EXP +0" (client line, the player's own exp). | `r4-05-fight2-end`, `r4-06-after-win`, `r4-07-panel2`, `r4-12-lobby`, `db-after-r4-fights.db` |
+| 5 | Banquet Hall opens with both modes and prices | **PASS** | Guild → Banquet Hall: `5_2435` → `5_2436`, "Host Banquet": Common Banquet (4 participants, **Cost 1000**, Host) and Deluxe Banquet (6 participants, "Unlocks at VIP4 and above" in place of the price: the client hides the price under VIP 4; `guild_picnic_info` mode 2 `price_arg0` 5000). `LUA ERROR` 0 (run 17: `sociatyparty` `ipairs`). | `r5-01-banquet`, `logcat-r5-banquet.txt` |
+| 6 | Friend verify (5_2619) and the Add button | **PARTIAL** | City leaderboard row: `5_2619` sent, `5_2620 friend_status = 3`, "Add Friend" bright, `LUA ERROR` 0. Add Friend → `13:12:57 no handler for 5_2613 FriendApplyReq, answering a zero stub`; the popup closes, no float, no error (the 5_2614 listener is commented out, `AddFriendPanel.lua:201-207`). **Arena panel ladder row (row 2 path):** `LUA ERROR: protobuf.lua:248: negative number : -4 passed to unsigned field` in `encode_message` ← `AddFriendPanel.lua:223` (`sendMsg("5_2619", {id = self.data.player_id})`) ← `ArenaRank.lua:203 clickHdr`; the same with -1 for row 1. The popup still shows Details / Add Friend and Details works; 5_2619 never leaves the client. | `r6-01-row-popup`, `r6-02-add-tapped`, `logcat-r6-addfriend.txt`, `logcat-r2-end.txt` |
+| 7 | Guide 14202 at 40 with a guild | **PASS** | Adventure → Death Mine → Sweep: `13:17:28 stage 10022 swept x1`, level 40, "Unlocks: Chat, Guild Vault", `guide_id 14202 saved`; Princess "The Guild Vault is open", hand on Guild. **App relaunched here** (force-stop, same server, `13:18:38 login ok`): the guide resumes at `准备播放引导..14202` (before `9d63760` a saved 14202 was reported as 14204 at login). Guild → `14202 saved` again (`13:19:08`), `..14203`, hand on the Guild Vault → vault, `..14204` Princess Lia talk → `13:19:30 guide_id 14204 saved`, `..99999`. DB `guide_id` 14204. `LUA ERROR` 0. | `r7-03-swept`, `r7-04-guide`, `r7-05-relaunch`, `r7-06-guild-scene`, `r7-07-vault`, `r7-08-talk-done`, `logcat-r7-end.txt`, `db-after-r7-end.db` |
+| 8 | Ancient arena: paid refresh, buy, a fight, cooldown reset | **PASS** | Rank 1900, Challenges 4/5, Refresh "Free" → new enemies, price 10 (`refresh_count` 1). Refresh → "Spend 10 Diamonds to refresh opponents?" → OK: new enemies, diamonds 60,793 → **60,783**, `refresh_count` 2. + → "Confirm Spending 200 Diamonds to buy 1 challenge attempts?" → 5/5, **60,583**, `paid_count` 1. Challenge 1885 (27430) → three line-ups → `13:14:43 7_3035 player 1 vs rank 1885: [1, 1, 1], rank 1900 -> 1885, coins 60`, Best Rank panel Rewards 60; `toparena_money` 460 → **520**. Cooldown 02:38 with "Reset 100" → "Spend 100 Diamonds to clear the cooldown?" → OK: cooldown gone, **60,483**, `cd_until` 0. The refresh, buy and reset write no server log line on success. | `r8-01-ancient` to `r8-11-reset-done`, `db-after-r8-end.db` |
+| 9 | Greps and the unanswered ids | **PASS** (server) / logcat 1 distinct | `grep -cE "Traceback\|ERROR"` = **0** in `server-c72` and `server-L40` (`.err.log`, `.out.log`). Logcat `FATAL` 0 in all 11 captures; `LUA ERROR`: `logcat-r2-end.txt` 2 (the row-6 encode error, -4 and -1; `logcat-r2-detail.txt` is the first part of the same window, 1), every other capture 0. Unanswered: run 17 `150_2059` ×4, `5_2435`, `5_2619` → run 18 only **`5_2613 FriendApplyReq`** ×1 (Add Friend). `150_2059` now logs "no guild war, no red point, sending nothing" from its handler. | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **The arena panel's ladder cannot send friend verify for a bot.** `ArenaRank.lua:203` opens
+   `AddFriendPanel` with the ladder row's `player_id`, which is -rank for a bot; the panel sends
+   `5_2619 {id}` at once (`AddFriendPanel.lua:223`) and `FriendVerifyReq.id` is `uint32`, so the
+   client's encoder raises before anything is sent. Non-fatal (Details still works), seen for
+   ranks 4 and 1. The city leaderboard does not hit it since `913ef9b` (objId 2,000,000,000 +
+   rank). A server fix would have to give the arena panel's bots a non-negative id too, while
+   `7_3007` and `7_3011` take that id (both `int32`).
+2. **Add Friend sends `5_2613 FriendApplyReq`, unhandled** (zero stub): the popup closes with no
+   message. Known; recorded, not fixed.
+3. **The Deluxe Banquet shows no price at VIP 0**: the client prints "Unlocks at VIP4 and above"
+   in its place. The answer carries 5000; only a VIP 4 account would show it.
+4. **14202 survives a relaunch.** The saved 14202 is sent as is at login and the client replays it
+   from the city (14202 is saved a second time on the Guild tap), then 14203 and 14204.
+5. **Detail power is the client's own sum.** 44348 vs 44351 and 42081 vs 42083 on the ladder,
+   139486 vs 139488 on the city board: within 3 points, rounding.
+6. The arena end screen's "Alliance EXP +0" is the player's exp line, not guild activity; the
+   activity shows in the guild Lobby.
+
+Copies (all in `C:/tmp/loa-run18/`, never served from `data/`): `prep-c72.db` / `throwaway-c72.db`,
+`prep-L40.db` / `throwaway-L40.db`, `db-after-*.db`, `db-after-c72-end.db`, plus run 17's
+`base.db`, `prep-a72.db`, `prep-r72x.db`, `db-after-restart.db` copied in (unused except as
+sources). `QA-DELETE-ME-prep-c72.txt`, `QA-DELETE-ME-prep-L40.txt`. Logs: `server-c72`,
+`server-L40` (`.err.log`/`.out.log`), `logcat-*.txt`, `botscan-all-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`. Helpers as run 17 with paths changed. Frames:
+`docs/screens/en-2026-11-30-run18/` (34 frames, JPEG q85).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
