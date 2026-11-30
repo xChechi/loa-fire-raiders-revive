@@ -2,6 +2,7 @@
 5_2427 announce, 5_2471 review (plan B2 Wave 5, task B3; O-W5-6)."""
 
 import logging
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -465,3 +466,77 @@ def test_answered_ids_change_nothing(reg, settings, cfg, world, caplog) -> None:
     assert list(answers[1].member) == [] and list(answers[2].trainees) == []
     assert tuple(_player(conn, pid)) == before
     assert conn.execute("SELECT id FROM guilds").fetchall()[0][0] == made.guild.guild_id
+
+
+# --- atomicity: the dispatcher never rolls back (server/net/server.py) ----------
+
+def _fail_inserts_into(conn, table):
+    conn.execute(f"CREATE TRIGGER fail_{table} BEFORE INSERT ON {table}"
+                 " BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    conn.commit()
+
+
+def test_create_failing_insert_keeps_the_diamonds(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _fail_inserts_into(conn, "guilds")
+    with pytest.raises(sqlite3.DatabaseError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    conn.commit()                                  # the next handler's commit
+    assert int(_player(conn, pid)["diamond"]) == 5000
+    assert int(_player(conn, pid)["guild_id"]) == 0
+
+
+def test_create_failing_spend_leaves_no_guild(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+
+    def broken(*_a, **_k):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(guild.db, "spend", broken)
+    with pytest.raises(ValueError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    conn.commit()
+    assert conn.execute("SELECT count(*) FROM guilds").fetchone()[0] == 0
+    assert int(_player(conn, pid)["guild_id"]) == 0
+
+
+def test_donate_failing_write_keeps_the_gold(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    _fail_inserts_into(conn, "guild_techs")
+    with pytest.raises(sqlite3.DatabaseError):
+        _donate(reg, h, session, 1)
+    conn.commit()
+    row = _player(conn, pid)
+    assert (int(row["gold"]), int(row["guild_money"])) == (1_000_000, 0)
+    assert guild.daily(conn, pid, NOW)["gold_donations"] == 0
+
+
+def test_donate_failing_spend_writes_nothing(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+
+    def broken(*_a, **_k):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(guild.db, "spend", broken)
+    with pytest.raises(ValueError):
+        _donate(reg, h, session, 1)
+    conn.commit()
+    assert int(_player(conn, pid)["guild_money"]) == 0
+    assert guild.daily(conn, pid, NOW)["gold_donations"] == 0
+    assert conn.execute("SELECT count(*) FROM guild_techs").fetchone()[0] == 0
+
+
+def test_arena_score_without_guild_row_saves_no_counter(reg, cfg, world) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET guild_id = 999 WHERE id = ?", (pid,))
+    conn.commit()
+    with pytest.raises(KeyError):
+        guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
+    conn.commit()
+    assert guild.daily(conn, pid, NOW)["activity"] == 0

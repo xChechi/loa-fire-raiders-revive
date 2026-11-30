@@ -252,7 +252,6 @@ def add_arena_score(
     if not added:
         return 0
     counters["activity"] += added
-    _save_daily(conn, pid, counters, now)
     guild = conn.execute("SELECT level, exp FROM guilds WHERE id = ?", (guild_id,)).fetchone()
     if guild is None:
         raise KeyError(f"player {pid} names guild {guild_id}, which has no guilds row")
@@ -264,6 +263,7 @@ def add_arena_score(
             break
         exp -= need
         level += 1
+    _save_daily(conn, pid, counters, now)             # after every raise above
     conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE id = ?", (level, exp, guild_id))
     conn.commit()
     events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now)
@@ -384,14 +384,17 @@ def handlers(
                 _base(res.guild, current, player)
             fill_required(res)
             return res
-        db.spend(conn, pid, diamond=cost)
-        cur = conn.execute(
-            "INSERT INTO guilds (owner, name, created) VALUES (?, ?, ?)",
-            (pid, guild_name, int(now_of())),
-        )
-        guild_id = int(cur.lastrowid)
-        conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (guild_id, pid))
-        conn.commit()
+        try:
+            cur = conn.execute(
+                "INSERT INTO guilds (owner, name, created) VALUES (?, ?, ?)",
+                (pid, guild_name, int(now_of())),
+            )
+            guild_id = int(cur.lastrowid)
+            conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (guild_id, pid))
+            db.spend(conn, pid, diamond=cost)         # commits the guild with the spend
+        except Exception:
+            conn.rollback()
+            raise
         player = _player(session)
         notify.player_changed(registry, session, {
             "guild_id": guild_id, "diamond": int(player["diamond"])})
@@ -594,20 +597,24 @@ def handlers(
                 need = int(nxt["exp"])
             if need <= 0:
                 exp = 0
-        if req.donate_type == DONATE_GOLD:
-            db.spend(conn, pid, gold=cost)
-        else:
-            db.spend(conn, pid, diamond=cost)
-        conn.execute(
-            "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
-            " VALUES (?, ?, ?, ?, ?) ON CONFLICT(guild_id, building, effect_type)"
-            " DO UPDATE SET level = excluded.level, exp = excluded.exp",
-            (guild_id, building, effect_type, level, exp),
-        )
-        conn.execute("UPDATE players SET guild_money = guild_money + ? WHERE id = ?", (money, pid))
-        counters[count] += 1
-        _save_daily(conn, pid, counters, now)
-        conn.commit()
+        try:
+            conn.execute(
+                "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT(guild_id, building, effect_type)"
+                " DO UPDATE SET level = excluded.level, exp = excluded.exp",
+                (guild_id, building, effect_type, level, exp),
+            )
+            conn.execute("UPDATE players SET guild_money = guild_money + ? WHERE id = ?",
+                         (money, pid))
+            counters[count] += 1
+            _save_daily(conn, pid, counters, now)
+            if req.donate_type == DONATE_GOLD:        # commits the writes with the spend
+                db.spend(conn, pid, gold=cost)
+            else:
+                db.spend(conn, pid, diamond=cost)
+        except Exception:
+            conn.rollback()
+            raise
         player = _player(session)
         paid = "gold" if req.donate_type == DONATE_GOLD else "diamond"
         notify.player_changed(registry, session, {
