@@ -696,14 +696,32 @@ def test_config_gve_has_18_chapters_of_one_stage_each(cfg) -> None:
 
 def test_config_stock_heroes_and_angels_for_bots(cfg) -> None:
     heroes = cfg.stock_heroes()
-    # All 77 hero_info rows have a hero_quality prototype with an npc_info row.
-    assert len(heroes) == 77 and int(heroes[0]["entry"]) == 100000
+    # All 77 hero_info rows have a hero_quality prototype with an npc_info row;
+    # 999000 is dropped for its missing normal attack spell (below).
+    assert len(heroes) == 76 and int(heroes[0]["entry"]) == 100000
     for row in heroes:
         proto = int(cfg.hero_qualities(int(row["entry"]))[0]["prototype"])
         assert cfg.npc(proto) is not None
     angels = cfg.stock_angels()
     assert len(angels) == 30 and int(angels[0]["angel_entry"]) == 500000
     assert all(int(a["star"]) == 1 for a in angels)
+
+
+def test_stock_heroes_have_every_spell_the_client_loads(cfg) -> None:
+    """Run 17 row 3: a bot fielding 999000 "Mystery Hero" hung the replay
+    (BattleUnit.lua:4200 initSkillInfo, mainSkill nil): its npc_info
+    normal_attack_skill 999000 has no spell_info row. Every quality's
+    prototype may be fielded, so every one is checked."""
+    entries = {int(r["entry"]) for r in cfg.stock_heroes()}
+    assert 999000 not in entries
+    for entry in entries:
+        for q in cfg.hero_qualities(entry):
+            npc = cfg.npc(int(q["prototype"]))
+            assert npc is not None
+            for key in ("skill0", "skill1", "skill2", "skill3", "skill4",
+                        "normal_attack_skill"):
+                spell = int(npc[key] or 0)
+                assert not spell or cfg.spell(spell) is not None, (entry, key, spell)
 
 
 def test_stock_heroes_and_angels_read_once(monkeypatch) -> None:

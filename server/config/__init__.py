@@ -616,19 +616,35 @@ class Config:
         return self._tier(tables[kind], "drops", rank)
 
     def stock_heroes(self) -> list:
-        """hero_info rows (by entry) whose lowest hero_quality prototype has an
-        npc_info row, the heroes a bot can field (O-W5-3; all 77 in stock)."""
+        """hero_info rows (by entry) whose every hero_quality prototype has an
+        npc_info row with all its spells in spell_info, the heroes a bot can
+        field (O-W5-3). A bot sends the prototype's skill0..skill4 and the
+        client also loads its normal_attack_skill
+        (BattleUnit:initByServerFightHero, BattleUnit.lua:4004-4016); a
+        missing spell_info row makes initSkillInfo index a nil mainSkill
+        (BattleUnit.lua:4198-4200, DataManager.lua:212-215) and the replay
+        hangs (run 17 row 3). In stock that drops only 999000 "Mystery
+        Hero" (normal_attack_skill 999000), leaving 76 of 77."""
         if "stock_heroes" in self._memo:
             return list(self._memo["stock_heroes"])
         out = []
         for row in self._all("hero_info", "hero_info", "ORDER BY entry", ()):
             qualities = self.hero_qualities(int(row["entry"]))
-            if qualities and self.npc(int(qualities[0]["prototype"])) is not None:
+            if qualities and all(self._spells_loadable(int(q["prototype"])) for q in qualities):
                 out.append(row)
         if not out:
             raise KeyError("hero_info has no hero with an npc_info prototype")
         self._memo["stock_heroes"] = out
         return list(out)
+
+    def _spells_loadable(self, prototype: int) -> bool:
+        npc = self.npc(prototype)
+        if npc is None:
+            return False
+        keys = ("skill0", "skill1", "skill2", "skill3", "skill4", "normal_attack_skill")
+        return all(
+            not int(npc[k] or 0) or self.spell(int(npc[k])) is not None for k in keys
+        )
 
     def stock_angels(self) -> list:
         """The summonable star-1 angel_info rows (30), the roster a bot's angel
