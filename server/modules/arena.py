@@ -125,7 +125,9 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import bots, drops, events, fightreport, hero, item, mail, notify, shop, team
+from server.modules import (
+    bots, drops, events, fightreport, guild, hero, item, mail, notify, shop, team,
+)
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -682,6 +684,9 @@ def handlers(
                 raise
         conn.commit()
         events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now)
+        # O-W5-7: this fight's arena points feed the guild (0 without a guild)
+        guild.add_arena_score(conn, cfg, registry, session, pid,
+                              score - int(arena_row["score"]), now)
         for e in _enemies(pid, new_rank):
             res.enemy.add().CopyFrom(e)
         fill_required(res)

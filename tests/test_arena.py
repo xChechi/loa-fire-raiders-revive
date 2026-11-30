@@ -598,3 +598,36 @@ def test_score_prize_whose_grant_fails_keeps_the_tier(reg, world, monkeypatch) -
         handlers[(7, 3019)](session, _req(reg, "ArenaScorePrizeReq", score=2))
     conn.commit()
     assert _arena_row(conn, pid)["prize_mask"] == 0
+
+
+# --- arena points feed the guild's daily activity (O-W5-7) --------------------
+
+def test_fights_feed_the_guild_activity(reg, cfg, world) -> None:
+    conn, pid, _, _, clock = world
+    gid = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0))
+    ).lastrowid
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (gid, pid))
+    conn.commit()
+    _join(reg, world)
+    exp = lambda: conn.execute(  # noqa: E731
+        "SELECT exp FROM guilds WHERE id = ?", (gid,)).fetchone()[0]
+    rate = float(cfg.variable("ARENA_SCORE_CALC_ACTIVITY"))          # 0.02
+    lost = _fight(reg, world, 1900, WEAK_LINE)                       # ARENA_FAIL_SCORE 2
+    assert lost.fight_result == 0
+    assert exp() == round(int(cfg.variable("ARENA_FAIL_SCORE")) / rate) == 100
+    clock.now += 181
+    won = _fight(reg, world, 1900, STRONG_LINE)                      # ARENA_WIN_SCORE 2
+    assert won.fight_result == 1
+    assert exp() == 100 + round(int(cfg.variable("ARENA_WIN_SCORE")) / rate)
+    task = conn.execute(
+        "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)).fetchone()
+    assert task is not None and int(task["progress"]) == exp()
+
+
+def test_fight_without_a_guild_feeds_nothing(reg, world) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    assert _fight(reg, world, 1900, WEAK_LINE).status == 0
+    assert conn.execute("SELECT COUNT(*) FROM guilds").fetchone()[0] == 0
+    assert _arena_row(conn, pid)["daily_count"] == 1
