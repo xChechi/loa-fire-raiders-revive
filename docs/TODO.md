@@ -257,6 +257,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             light a city button (slots 1-48) has to be added to the `5_2039` answer.
       - [ ] A chronicles chapter whose `hero_req` hero you lack (Vampires, 204000) does nothing
             on Challenge, without a message (client gate).
+      **Status 30-11-2026 (run 17a, Wave 5 A1, in `docs/dev-loop.md` section 7; export of
+      `88990fc` with temporary arena handlers, every fight on a copy, `data/player.db` SHA-1
+      unchanged):** the client **replays a server-built arena report** (first attempt, `LUA
+      ERROR` 0), but it **never sends `211_2253`**: `BattleFactoryArena.lua:144` needs
+      `self.data.reporterId`, which no stock Lua sets (`ArenaBattleLine.lua:118` is commented
+      out). The end screen shows the client's own result, the float the server's.
+      - [ ] **O-W5-1 for the owner:** the default (client decides through `211_2253`) cannot
+            work; A1's fallback is "the server decides by power". The fight logic of B1/B2/B4 waits on that call.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

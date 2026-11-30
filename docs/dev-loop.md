@@ -1515,6 +1515,101 @@ Copies (all in `C:/tmp/loa-run16/`, never served from `data/`): `prep-c-city.db`
 `switch.sh` take the export folder as a third argument); the exports `srv/` and `srv-before/`.
 Frames: `docs/screens/en-2026-11-27-run16/` (40 frames, JPEG q85).
 
+### Run 17a (30-11-2026): can the client replay a server-built arena report? (Plan B2 Wave 5 A1)
+
+Same AVD `LOA_API30` (cold boot `-no-snapshot-load`, qemu pid 45988; it shut itself down at
+about `09:00`, after the win, and was cold-booted again as qemu pid 43772), same APK. Server:
+`master` HEAD **`88990fc`**, exported with `git archive HEAD` into `C:/tmp/loa-w5a1/srv/`
+(`settings.toml` copied from run 16, no junctions), served by run 8's `throwaway_server.py`.
+The temporary handlers live in the export only: a new `server/modules/run17a.py` and two
+lines in the export's `server/__main__.py` (marked `RUN17A TEMPORARY`), answering `7_3001`
+(one enemy, `player_type` 2, five of the player's heroes as `ClientArenaHero`), `7_3007` (the
+same heroes; never asked for), `7_3011` (`fight_result 0`, `fight_score 0`, `fight_script` =
+a counter from 1), `211_2251` (a `FightReporterRes`, shape below) and `211_2253` (log and
+answer `FightSyncRes`). No repo code changed. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `08:37` and the same at `09:11`. The copy:
+run 15's `db-after-restart.db` (level 72) as `base.db`, then `prep-a1.db` = base with hero
+99959 (300000) set to level 1 (`QA-DELETE-ME-prep-a1.txt`), served as `throwaway-a1.db`.
+Both fights ran on one server process (`server-a1`, pid 37404) from `08:57` to `09:10`, with
+an app relaunch between them so the client's own 180 s cooldown was gone. Single deliberate
+taps, each followed by a screenshot; no tap loop.
+
+Before the first attempt the report was built from the Lua (step 2), so the first attempt
+replayed. The fields and why (`.stock/assets/scripts/app/game/…`):
+
+| Field | Value sent | Why |
+|---|---|---|
+| `teams[0].team` | `ClientFightTeamBase` with the line-up's `team.build_fight_unit` units (type 1, refer = hero entry, position = slot + 1 of the 6-slot `7_3011.heroes`) plus the angel | `FightData:initByReporterData` takes `teams[1]` as the attacker and `teams[2..]` as defenders (`model/FightData.lua:120-130`); `LineTeam:initByServerReporterTeamInfo` uses `team.units` raw (`model/LineTeam.lua:27-61`); slot order from `LineFrame:rightLineInfo` (`view/ui/line/LineFrame.lua:872-887`) |
+| angel unit | type 2, refer = `angel_entry`, star, level, position **0**, `spells` = 2 spells then 6 auras, `unit` = every required stat 0 | type 2 looks `angel_info` up by (angel_entry, star) and reads auras from `spells[3..8]` (`view/scenes/battleScene/logic/BattleUnit.lua:4043-4125`); position 0 = `ANGEL_PLACE` (`BattleDefine.lua:159`); the client's own angel gets `initByPropertyUnit({})`, all zeros (`BattleUnit.lua:3790`); `ClientHeroUnit` fields are required, so `fill_required(unit.unit)` is needed |
+| `teams[1].team` | five `hero.build_npc_fight_unit` units (type 3), npc 1704001/1704003/1704002/1704003/1704001 (stage 17040, level 51), positions 1-5 | type 3 = npc_info by refer (`BattleUnit.lua:3946-3957`) |
+| `fight_type` | 5 | `FightType.ARENA` (`type/FightType.lua:18`); the client logs "战斗类型5" |
+| `fight_mode` | 0 | `BattleFactoryArena:createOptions` copies it to `options.mode` (`BattleFactoryArena.lua:118-130`); 0 = `MODE_GLOBAL_AUTO` (`BattleDefine.lua:74`) |
+| `op` | empty | `options.commands` (`BattleFactoryArena.lua:124`) |
+| `urandom` | **64** integers in [0, 10000) (`level.roll_urandom`) | exactly 64 or none, else "Invalid algorithm urandom size." (`logic/BattleAlthm.lua:175-190`); each value is divided by `SCALE` 10000 (`BattleAlthm.lua:26, 55-63`), so the proto's `uint32` is right and the "[0,1) floats" comment (`FightData.lua:149`) is stale |
+| `reporter_id` | the `fight_script` of `7_3011` | `ArenaBattleLine:getBattleRecordsReceiveHdr` drops a report whose id differs (`view/ui/ArenaBattleLine.lua:83-86`) |
+| `fight_result`, `fight_score` | 0, 0 | read by `fixResult` and `ArenaCtr:battleOverHdr` |
+| `max_tick`, `flag`, `ticks`, `max_score` | 0 | `max_tick` 0 → `MAX_TICK_SIZE` 4500 (`logic/Battle.lua:136-142`); `flag` bit 1 = attacker wins when all die (`FightData.lua:114`, `Battle.lua:150-152`) |
+
+**Outcome: the client replays a server-built arena report (a: PASS), with the background,
+both teams, a full fight and the end screen, `LUA ERROR` 0. But a client win against the
+server's `fight_result 0` sends nothing (b: FAIL), and it never can: the guard in
+`BattleFactoryArena:fixResult` needs `self.data.reporterId`, and no stock Lua sets that
+field; the one line that did is commented out (`ArenaBattleLine.lua:118`
+`-- fightTable.reporterId=msg.reporter_id;`). A loss sends nothing (c: PASS, trivially). The
+end screen always shows the client's own simulation, and the float shows the server's result
+(d). By A1's outcome rule, O-W5-1's default ("the client's replay decides through
+`211_2253`") cannot work, and the fallback "the server decides by power" goes to the owner.
+Server `Traceback|ERROR` 0, no "no handler" line; logcat `LUA ERROR` 0, `FATAL` 0 in all 3
+captures.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Arena opens from the server's `7_3001` | **PASS** | City → Arena → the Arena card: `08:58:11 RUN17A temp 7_3001 join: rank 2001, one enemy -1900 (player_type 2)`. The panel reads Rank 2001, Attempts 5/5, one card "Rank: 1900 / QA Bot 1900 / Power 1000" with the hero head and level 72, three empty cards, "换一批 Free". Challenge goes straight to Lineup Settings (no `7_3007`). | `a1-01-arena`, `a1-02-arena-ui`, `a1-03-challenge` |
+| 2 | (a) the report replays; strong line-up | **PASS** | Auto Formation (five 72s, angel 502000) → Start Battle: `08:58:56 7_3011 fight: ... heroes [206000, 315000, 0, 210000, 309000, 209000] angel 502000 ... fight_script 1`, `08:58:57 211_2251 reporter 1: attacker [(1, 206000, 1, 72), ..., (2, 502000, 0, 72)], defender [(3, 1704001, 1, 51), ...], urandom 64 ..., 3268 bytes`. Logcat: `id_211_2252`, `"reporter_id" = 1`, `战斗类型5`. The arena stage shows our five heroes and the angel ("ATK +8" auras) against two skeletons, two wolves and a harpy; the timer counts down from 2:00 (4500 ticks); the client wins in about 32 s. `08:59:29 强制纠正错误` (the `fixResult` trace), then `BattleEndScript`. | `a1-05-fight-start`, `a1-06-fight-mid`, `logcat-a1-win-part1.txt` |
+| 3 | (b) a client win against `fight_result 0` sends `211_2253` | **FAIL** | The server log holds no `211_2253` line after the win; logcat holds no `id_211_2253` (every send is logged as `id_<svc>_<cmd>`, e.g. `id_7_3011`, `id_211_2251`). Cause above: `self.data.reporterId` is nil, so `BattleFactoryArena.lua:144` is false. | `server-a1.err.log`, `logcat-a1-win-part1.txt` |
+| 4 | (d) what the win shows | as read | End screen **"Victory"**, Lv.72, gold 0, every unit "EXP +144" (= `ARENA_UINT_XP` 2 × 72, shown by the client alone: `getStageAddHeroExp` returns it because `isReporter` is not true, `BattleFactoryArena.lua:62-74`). Forward → the arena panel with the float **"Challenge failed. Keep trying!"** (d00091, the server's 0), Rank 2001 unchanged, Attempts 4/5, a local cooldown 01:39 left with "重置 100", a red 2 on 积分 (score 2 from `ArenaFightRes.score`). | `a1-07-fight-end`, `a1-08-after-win`, `a1-09-after-win-b` |
+| 5 | (c) a loss sends nothing | **PASS** | Relaunch (`09:05:53` login), Arena (`09:06:44` join). Lineup: the five heroes removed one tap each, the level-1 Death Knight 300000 added, the angel kept; "You have a new Hero available. Start the battle without deploying them?" → OK: `09:09:45 7_3011 ... heroes [0, 300000, 0, 0, 0, 0] angel 502000 ... fight_script 2`, `211_2251 reporter 2: attacker [(1, 300000, 2, 1), (2, 502000, 0, 72)] ...`. `09:10:04 强制纠正错误` (the trace prints for every fight with a result, before the comparison), no `211_2253` anywhere. | `a1-13-lineup-saved` to `a1-20-lvl1-lineup`, `a1-22-loss-fight-start`, `logcat-a1-loss-part1.txt`, `logcat-a1-loss-end.txt` |
+| 6 | (d) what the loss shows | as read | **"Defeat"** with the "You can boost your power by" cards (Train, Aura Upgrade, Skill Upgrade); forward → the same float "Challenge failed. Keep trying!", Rank 2001, Attempts 4/5 (the relaunch reset the client's count), cooldown 02:10. | `a1-23-loss-mid`, `a1-24-after-loss`, `a1-25-after-loss-b` |
+| 7 | Greps | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in `server-a1.err.log` and `.out.log`; "no handler": none (the arena panel asked for nothing else). Logcat `LUA ERROR` 0, `FATAL` 0 in `logcat-a1-win-part1.txt`, `logcat-a1-loss-part1.txt`, `logcat-a1-loss-end.txt`. | the logs above |
+
+Attempts: one. The first report replayed; no Lua error to fix.
+
+Findings (no repo code was changed in this run):
+
+1. **The stock client never sends `211_2253`.** `BattleFactoryArena:fixResult`
+   (`BattleFactoryArena.lua:137-150`) sends it only when `self.data.isReporter ~= true and
+   self.data.reporterId`. `self.data` is the `FightData` built by `initByReporterData`, which
+   sets `recordId` and `reporter_id` but not `reporterId` (`FightData.lua:100-133`); the
+   setter in `ArenaBattleLine.lua:118` is commented out, and grep finds no other writer
+   (`BattleTestUI.lua` is the debug UI). So the client's own result never reaches the server,
+   and B1's `211_2253` handler would never be called by the stock client.
+2. **The replay is a live client simulation, not a playback.** `isReporter` is never set on
+   this path, so `options.with_reporter` is false (`BattleFactoryBase.lua:770`), the base
+   `fixResult` returns the client's own result (`:1110-1125`), and the end screen shows
+   the client's Victory/Defeat and its own xp line whatever `fight_result` says. Only
+   `ArenaCtr:battleOverHdr` uses the server's result (float, rank move, `showTopPanel`,
+   `ArenaCtr.lua:234-255`). With the same `urandom`, units and `op` the simulation is
+   deterministic, but the server has no engine to run it.
+3. **Consequence for O-W5-1.** Whatever the server decides, the player sees the client's end
+   screen first and the server's float after it. If the server decides by power and the two
+   disagree, a "Victory" is followed by "Challenge failed" (as here), or a "Defeat" by
+   "挑战成功" and a rank change. A second cosmetic fix is not available from the server side.
+4. **`urandom` is 64 integers scaled by 10000.** The proto's `repeated uint32` is right; the
+   `FightData.lua:149` comment about [0,1) floats describes the client's own fallback.
+5. **The AVD shut itself down once** (`09:00`, emulator log "Wait for emulator ... to
+   shutdown gracefully"), right after a foreground tool call that had hung on `adb` was
+   stopped. Cold-booted again; the run lost only the post-win logcat dump (the frames and
+   the `logcat-a1-win-part1.txt` capture up to the end screen are kept). Helpers since then
+   wrap each `adb` call in `timeout` and redirect its output.
+
+Copies (all in `C:/tmp/loa-w5a1/`, never served from `data/`): `base.db`, `prep-a1.db`,
+`throwaway-a1.db`, `db-after-a1-end.db` (the temporary handlers write nothing; `dbdiff.py`
+against `prep-a1.db` shows only the first login of a new day: login days and award, daily
+rows rolled, the train settlement and hero xp, `energy_at`), `QA-DELETE-ME-prep-a1.txt`. Logs: `server-a1.err.log`,
+`server-a1.out.log`, `logcat-a1-*.txt`, `sha1-before.txt`, `sha1-after.txt`. Helpers as run 16
+with paths changed (`start.sh` serves the one export), plus `run17a.py` in the export.
+Frames: `docs/screens/en-2026-11-30-run17a/` (26 frames, JPEG q85).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
