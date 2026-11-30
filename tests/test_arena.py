@@ -723,12 +723,12 @@ def _then_raise(monkeypatch, module, name):
     monkeypatch.setattr(module, name, wrapped)
 
 
-@pytest.mark.parametrize("step", ["add_hero_xp", "add_angel_xp", "events.bump",
+@pytest.mark.parametrize("step", ["grant_prizes", "add_hero_xp", "add_angel_xp", "events.bump",
                                   "guild.add_arena_score"])
 def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch, step) -> None:
     from server import db
-    from server.modules import events, guild
-    conn, pid, _, _, _ = world
+    from server.modules import events, guild, item
+    conn, pid, _, session, _ = world
     gid = conn.execute(
         "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0))
     ).lastrowid
@@ -736,8 +736,9 @@ def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch,
     conn.commit()
     _join(reg, world)
     before = list(conn.iterdump())
+    queued = len(session.outbox)
     module, name = {
-        "add_hero_xp": (db, "add_hero_xp"), "add_angel_xp": (db, "add_angel_xp"),
+        "grant_prizes": (item, "grant_prizes"), "add_hero_xp": (db, "add_hero_xp"), "add_angel_xp": (db, "add_angel_xp"),
         "events.bump": (events, "bump"), "guild.add_arena_score": (guild, "add_arena_score"),
     }[step]
     _then_raise(monkeypatch, module, name)
@@ -746,3 +747,4 @@ def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch,
     conn.commit()                                   # any later commit on the connection
     assert list(conn.iterdump()) == before
     assert _diamond(conn, pid) == 10000
+    assert len(session.outbox) == queued        # no push of the undone fight goes out

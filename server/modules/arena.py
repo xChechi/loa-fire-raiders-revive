@@ -716,7 +716,8 @@ def handlers(
         res.owner.refer, res.owner.level, res.owner.xp = pid, int(row["level"]), int(row["xp"])
         # One transaction: the rank, score and record above, the win's prizes
         # and xp, the daily task and the guild activity commit together; a
-        # raise anywhere rolls all of it back.
+        # raise anywhere rolls all of it back, and drops the pushes it queued.
+        queued = len(session.outbox)
         try:
             if win:
                 _pay_win(session, res, row, slots, angel, diamonds, new_rank)
@@ -728,6 +729,7 @@ def handlers(
             conn.commit()
         except Exception:
             conn.rollback()
+            del session.outbox[queued:]
             raise
         for e in _enemies(pid, new_rank):
             res.enemy.add().CopyFrom(e)
