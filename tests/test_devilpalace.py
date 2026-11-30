@@ -356,6 +356,37 @@ def test_end_sweep_costs_20_per_floor(reg, settings, cfg, caplog):
     assert _start_state(reg, handlers, session).type == 0
 
 
+def _client_price(cfg, state):
+    # DevilTryCtrl.lua:208 with DevilTryData.lua:61-62: (layer + 1) - (cleanLayer + 1).
+    cost = int(cfg.variable("DEVIL_BUY_CLEAR_NEED_COST"))
+    return ((state.layer + 1) - (state.cleanLayer + 1)) * cost
+
+
+def test_early_finish_price_matches_client_after_a_floor_cleared_during_cooldown(
+        reg, settings, cfg):
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, layer=2, diamond=100)
+    _sweep(reg, handlers, session)
+    _clear(reg, cfg, handlers, session, 10003000)
+    assert int(_player(conn, pid)["devil_layer"]) == 3
+    state = _start_state(reg, handlers, session)
+    assert state.type == 1
+    price = _client_price(cfg, state)
+    before = int(_player(conn, pid)["diamond"])     # floor 3's award0 paid diamonds
+    _call(reg, handlers, session, 2833, "DevilPalaceBuyCleanReq")
+    assert before - int(_player(conn, pid)["diamond"]) == price == 2 * 20
+
+
+def test_early_finish_price_unchanged_without_a_new_floor(reg, settings, cfg):
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg, layer=3, diamond=100)
+    _sweep(reg, handlers, session)
+    clock["now"] += 25       # 35 s left = 2 floors still to go
+    state = _start_state(reg, handlers, session)
+    assert (state.layer, state.cleanLayer) == (3, 1)
+    price = _client_price(cfg, state)
+    _call(reg, handlers, session, 2833, "DevilPalaceBuyCleanReq")
+    assert 100 - int(_player(conn, pid)["diamond"]) == price == 2 * 20
+
+
 def test_end_sweep_short_of_diamonds_refused(reg, settings, cfg, caplog):
     conn, pid, handlers, session, _clock = _world(settings, cfg, reg, layer=3, diamond=59)
     _sweep(reg, handlers, session)

@@ -275,7 +275,10 @@ def handlers(
         res.cleanLayer = int(row["devil_clean_layer"])
         if left > 0:
             res.type, res.timestamp = TYPE_SWEEPING, left
-            res.cleanLayer = int(row["devil_clean_layer"]) - _floors_to_go(row, now)
+            # The client prices (layer + 1) - (cleanLayer + 1) floors
+            # (DevilTryCtrl.lua:208); a floor cleared during the cooldown
+            # raises layer, so cleanLayer counts from devil_layer.
+            res.cleanLayer = int(row["devil_layer"]) - _floors_to_go(row, now)
         else:
             res.type = int(row["devil_type"])
         fill_required(res)
