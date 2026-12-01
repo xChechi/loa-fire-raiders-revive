@@ -47,6 +47,14 @@ Refusal. An unknown id, or another player's, answers status 331022 战报已过�
 (language.db, desc 竞技场). 211_2263 has no status field
 (FightReportersRes {reporters}, allProtos.proto:7426-7430); unknown ids are
 skipped. Its one Lua sender is DesFlagCell.lua:47 (main-line flag reports).
+
+211_2257 FightQueryTeamsReq {reporter_ids} (allProtos.proto:7490-7505) comes
+from a chat line's ancient-arena report (ChatRoom.lua:965-972). No such report
+is stored, so it answers FightQueryTeamsRes with no reporters (Wave 6 C1).
+ChatRoom:showClashPanel (:792-802) indexes msg.reporters[1].teams[1] and
+would raise on that, and the Res has no status field, so the answer carries
+331022 in the header (session.reply_status): the client floats it and skips
+the listener (docs/protocol.md "Encode rule").
 """
 
 from __future__ import annotations
@@ -161,4 +169,12 @@ def handlers(
         fill_required(res)
         return res
 
-    return {(211, 2251): reporter, (211, 2263): reporters}
+    def query_teams(session: Session, req):
+        log.warning("211_2257 for player %d refused %d: no team reports %s",
+                    _pid(session), STATUS_EXPIRED, list(req.reporter_ids))
+        session.reply_status = STATUS_EXPIRED
+        res = registry.message_class("FightQueryTeamsRes")()
+        fill_required(res)
+        return res
+
+    return {(211, 2251): reporter, (211, 2263): reporters, (211, 2257): query_teams}

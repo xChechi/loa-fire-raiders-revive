@@ -161,3 +161,18 @@ def test_angel_unit_shape(reg, cfg, world) -> None:
         if fd.is_required and fd.type != fd.TYPE_MESSAGE
     )
     u.SerializeToString()
+
+
+def test_query_teams_answers_empty(reg, cfg, world) -> None:
+    # 211_2257 from a chat line's ancient-arena report (ChatRoom.lua:965-972).
+    # ChatRoom:showClashPanel (:792-802) indexes msg.reporters[1].teams[1]
+    # and raises on an empty list, so the empty answer carries 331022 in the
+    # header: the client floats it and skips that listener (docs/protocol.md
+    # "Encode rule"). FightQueryTeamsRes has no status field.
+    conn, pid, handlers, session = world
+    rid = _save(reg, cfg, conn, pid)
+    req = reg.message_class("FightQueryTeamsReq")(reporter_ids=[rid, 999])
+    res = handlers[(211, 2257)](session, req)
+    assert list(res.reporters) == []
+    assert session.reply_status == 331022
+    res.SerializeToString()

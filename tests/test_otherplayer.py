@@ -181,3 +181,21 @@ def test_bless_and_signet_views_empty_for_bots(reg, world) -> None:
         assert list(signet.heros) == []
         bless.SerializeToString()
         signet.SerializeToString()
+
+
+def test_artifact_overview_of_another_player_empty(reg, world) -> None:
+    # 150_2071 from the challenge panel's artifact button
+    # (ChallengeRoleDetailInfo.lua:236-242): the 150_2072 listener opens
+    # UI_ARTIFACT read-only (:387-391). ArtifactTotalPower reads
+    # af_info.base_attrs, so af_info is present and empty, as the player's
+    # own 5_2534 is with nothing equipped.
+    conn, pid, handlers, session = world
+    for other in (pid + 1, 2**32 - 5):
+        req = _req(reg, "SpardaArtifactMainForAnyPlayerReq", owner=other, district=1)
+        res = handlers[(150, 2071)](session, req)
+        assert res.HasField("af_info")
+        assert list(res.af_info.base_attrs) == [] and list(res.af_info.set_attrs) == []
+        assert res.af_info.ability == 0
+        assert list(res.equiped) == []
+        assert session.reply_status == 0
+        res.SerializeToString()

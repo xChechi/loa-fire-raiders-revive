@@ -52,6 +52,12 @@ protos .stock/assets/res/utils/net/allProtos.proto):
   skips the player's own row and the arena offers only bots. Every id is
   answered empty. A bot's player_id is bots.BOT_OBJ_BASE + rank (bots.Bot),
   which fits these uint32 fields.
+- 150_2071 SpardaArtifactMainForAnyPlayerReq {owner, district} (12158-12164),
+  sent for every district by the artifact button (ChallengeRoleDetailInfo.lua
+  :236-242). SpardaArtifactMainForAnyPlayerRes {af_info, equiped} (12166-12172)
+  opens UI_ARTIFACT read-only (:387-391). ArtifactTotalPower.lua:72-73 reads
+  af_info.base_attrs, so af_info is sent present and empty, the shape of the
+  player's own 5_2534 with nothing equipped; no equipped artifacts (Wave 6 C1).
 
 No Res here has a status except QuerySimplePlayerRes.
 """
@@ -203,10 +209,17 @@ def handlers(
         fill_required(res)
         return res
 
+    def artifact_view(session: Session, req):
+        res = M("SpardaArtifactMainForAnyPlayerRes")()
+        res.af_info.SetInParent()
+        fill_required(res)
+        return res
+
     return {
         (5, 2033): simple_player,
         (5, 2077): ladder_counts,
         (5, 2465): ladder,
         (5, 2591): bless_view,
         (5, 2745): signet_view,
+        (150, 2071): artifact_view,
     }

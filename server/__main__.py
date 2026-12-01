@@ -12,10 +12,10 @@ from server.config import Config
 from server.modules import (
     activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
     bag, bless, breakthrough, buy, chat, checkin, devilpalace, events, fightreport,
-    gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper, hero,
-    herodevelop, herotrial, level, login, mail, memory, mojun, otherplayer, pet,
-    player, rebirth, rune, runeseal, shop, signet, starsoul, team, toparena, train,
-    upgradesoul,
+    friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
+    hero, herodevelop, herotrial, level, login, mail, memory, mercenary, mojun,
+    otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet, starsoul,
+    team, toparena, train, upgradesoul,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -113,6 +113,10 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(guild.handlers(registry, settings, conn, cfg))
     handlers.update(otherplayer.handlers(registry, settings, conn, cfg))
     handlers.update(gve.handlers(registry, settings, conn, cfg))
+    # Wave 6 (plan 2026-11-30, C1).
+    handlers.update(friends.handlers(registry, settings, conn, cfg))
+    handlers.update(picnic.handlers(registry, settings, conn, cfg))
+    handlers.update(mercenary.handlers(registry, settings, conn, cfg))
     return handlers
 
 
