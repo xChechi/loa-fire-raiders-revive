@@ -170,6 +170,7 @@ STATUS_CLAIMED = 332034              # 奖励已领取
 DAY_HOUR = 5                         # daily counters roll at 05:00 (O-W3-9)
 RANK_MAIL_HOUR = 21                  # mail 1110 "截止至本日21:00"
 MAIL_RANK = 1110                     # 竞技场每日排名奖励, body = rank
+MAIL_TOP_RANK = 1171                 # 斗技场每日排名奖励, body = ancient-arena rank
 MAIL_SCORE = 1120                    # 竞技场每日积分奖励, body = score
 SCORE_PRIZE_KEY = "ARENA_SCORE_PRIZE"
 
@@ -202,19 +203,28 @@ def roll_day(
     """The arena's daily turns (O-W5-5), for an existing arena row. At the
     05:00 roll the reached and unclaimed ARENA_SCORE_PRIZE tiers of the day
     that ends are mailed (1120, body = that day's score), then the counts,
-    score and prize mask start again. After 21:00 the rank tier's drops of
-    arena_daily_rank_prize_info are mailed once for that day (1110, body =
-    the rank at sending time). Called by every arena request; the login
+    score and prize mask start again. After 21:00 one settlement for both
+    arenas is mailed once for that day, at the better of the arena and
+    ancient-arena ranks held at sending time (HighArenaReward.lua:115-121,
+    228-254): the tier's drops of arena_daily_rank_prize_info, as 1110
+    (body = arena rank; also on a tie) or as 1171 when the ancient-arena
+    rank is strictly better (body = that rank). A player with a top_arena
+    row and no arena row is settled on the top_arena rank with 1171; the
+    day marker is arena.rank_mail_day, and top_arena.rank_mail_day only
+    while there is no arena row. Called by every arena request; the login
     call is C1's."""
     row = conn.execute("SELECT * FROM arena WHERE player_id = ?", (int(pid),)).fetchone()
-    if row is None:
+    top = conn.execute(
+        "SELECT rank, rank_mail_day FROM top_arena WHERE player_id = ?", (int(pid),)
+    ).fetchone()
+    if row is None and top is None:
         return
     sent = False
     today = db.day_key(DAY_HOUR, now)
     # mail.deliver commits: each day marker is written first so that it is
     # committed with its mail, and a raise before that commit rolls it back.
     try:
-        if row["day"] != today:
+        if row is not None and row["day"] != today:
             score, mask = int(row["score"]), int(row["prize_mask"])
             unclaimed = [
                 d for k, (s, d) in enumerate(score_tiers(cfg))
@@ -231,12 +241,17 @@ def roll_day(
             log.info("arena day %s for player %d: day %s ended at score %d, unclaimed drops %s",
                      today, pid, row["day"], score, unclaimed)
         mail_day = db.day_key(RANK_MAIL_HOUR, now)
-        if row["rank_mail_day"] != mail_day:
-            rank = int(row["rank"])
+        marker = row if row is not None else top
+        if marker["rank_mail_day"] != mail_day:
+            if top is not None and (row is None or int(top["rank"]) < int(row["rank"])):
+                entry, rank = MAIL_TOP_RANK, int(top["rank"])
+            else:
+                entry, rank = MAIL_RANK, int(row["rank"])
             prizes = drops.as_triples(drops.roll(cfg, cfg.arena_rank_prize(rank), rng))
-            conn.execute("UPDATE arena SET rank_mail_day = ? WHERE player_id = ?",
+            table = "arena" if row is not None else "top_arena"
+            conn.execute(f"UPDATE {table} SET rank_mail_day = ? WHERE player_id = ?",
                          (mail_day, int(pid)))
-            mail.deliver(conn, cfg, pid, MAIL_RANK, prizes, int(now), body=str(rank))
+            mail.deliver(conn, cfg, pid, entry, prizes, int(now), body=str(rank))
             sent = True
         conn.commit()
     except Exception:

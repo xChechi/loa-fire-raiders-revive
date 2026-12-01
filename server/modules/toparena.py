@@ -126,7 +126,7 @@ from datetime import datetime, timedelta
 
 from server import db
 from server.config import Config
-from server.modules import angel, bots, fightreport, hero, item, notify, team
+from server.modules import angel, arena, bots, fightreport, hero, item, notify, team
 from server.modules.shop import refresh_cost
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -233,12 +233,15 @@ def handlers(
         log.warning("%s for player %d refused %d: %s", what, pid, status, why)
 
     def _state(pid: int, now: int):
-        """The top_arena row, made on first use and rolled at 05:00."""
+        """The top_arena row, made on first use and rolled at 05:00. As the
+        arena's join, the 21:00 settlement of the entry day is not owed."""
         today = db.day_key(DAY_HOUR, now)
         conn.execute(
-            "INSERT OR IGNORE INTO top_arena (player_id, rank, best_rank, day, coins_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (pid, bots.LADDER + 1, bots.LADDER + 1, today, now),
+            "INSERT OR IGNORE INTO top_arena"
+            " (player_id, rank, best_rank, day, coins_at, rank_mail_day)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (pid, bots.LADDER + 1, bots.LADDER + 1, today, now,
+             db.day_key(arena.RANK_MAIL_HOUR, now)),
         )
         conn.execute(
             "UPDATE top_arena SET daily_count = 0, paid_count = 0, refresh_count = 0,"

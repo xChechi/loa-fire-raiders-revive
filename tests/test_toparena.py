@@ -569,3 +569,19 @@ def test_collect_whose_grant_fails_keeps_the_coins(reg, cfg, world, monkeypatch)
     conn.commit()
     award = handlers[(7, 3045)](session, _req(reg, "QueryTopArenaAwardReq"))
     assert award.toparena_money == cfg.toparena_rank_prize(2001)
+
+
+def test_first_join_does_not_pay_a_settlement_at_once(reg, cfg, world) -> None:
+    """Like the arena's join: the 21:00 settlement (1171, arena.roll_day) of
+    the day the player enters is not owed; the next one is."""
+    from server.modules import arena
+    conn, pid, handlers, session, clock = world()
+    clock.t = int(datetime(2026, 11, 30, 21, 30).timestamp())
+    _join(reg, handlers, session)
+    mails = lambda: [r["entry"] for r in conn.execute(  # noqa: E731
+        "SELECT entry FROM mails WHERE player_id = ?", (pid,))]
+    arena.roll_day(reg, cfg, conn, None, pid, clock.t, random.Random(5))
+    assert mails() == []
+    arena.roll_day(reg, cfg, conn, None, pid,
+                   datetime(2026, 12, 1, 21, 0).timestamp(), random.Random(5))
+    assert mails() == [1171]

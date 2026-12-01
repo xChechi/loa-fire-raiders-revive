@@ -330,6 +330,9 @@ CREATE TABLE IF NOT EXISTS fight_reports (
     created    INTEGER NOT NULL
 );
 -- B2 ancient arena: three line-ups (JSON), coins accrued since coins_at.
+-- rank_mail_day is NOT the 21:00 settlement's marker: arena.rank_mail_day is,
+-- on purpose (one settlement for both arenas, 1110/1171). It is read only for
+-- a player with no arena row (arena.roll_day).
 CREATE TABLE IF NOT EXISTS top_arena (
     player_id     INTEGER PRIMARY KEY REFERENCES players(id),
     rank          INTEGER NOT NULL DEFAULT 0,

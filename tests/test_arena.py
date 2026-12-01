@@ -748,3 +748,112 @@ def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch,
     assert list(conn.iterdump()) == before
     assert _diamond(conn, pid) == 10000
     assert len(session.outbox) == queued        # no push of the undone fight goes out
+
+
+# --- the shared 21:00 settlement: the better of the two ranks (1110 / 1171) ---
+
+def _top_arena(conn, pid, rank, mail_day="2026-11-30"):
+    conn.execute(
+        "INSERT INTO top_arena (player_id, rank, best_rank, day, rank_mail_day)"
+        " VALUES (?, ?, ?, '2026-11-30', ?)", (pid, rank, rank, mail_day))
+    conn.commit()
+
+
+def _settle(reg, cfg, conn, pid, when, session=None):
+    arena.roll_day(reg, cfg, conn, session, pid, when.timestamp(), random.Random(5))
+
+
+def test_settlement_pays_1171_when_the_ancient_rank_is_better(reg, cfg, world) -> None:
+    conn, pid, _, session, clock = world
+    _join(reg, world)                            # arena 2001, marker 30-11 (before 21:00)
+    _top_arena(conn, pid, 50)
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    session.outbox.clear()
+    _join(reg, world)
+    _join(reg, world)
+    mails = _mails(conn, pid)
+    assert [(e, b) for e, b, _ in mails] == [(1171, "50")]
+    assert mails[0][2], "mail 1171 carries the rank tier's drops"
+    assert _pushes(session, 7)
+    clock.now = datetime(2026, 12, 1, 3, 0).timestamp()
+    _join(reg, world)
+    assert len(_mails(conn, pid)) == 1
+    clock.now = datetime(2026, 12, 1, 21, 0).timestamp()
+    _join(reg, world)
+    assert [e for e, _, _ in _mails(conn, pid)] == [1171, 1171]
+
+
+@pytest.mark.parametrize("arena_rank, top_rank, body", [
+    (2001, 2001, "2001"),                        # a tie is the arena's
+    (100, 500, "100"),                           # the arena rank is better
+])
+def test_settlement_pays_1110_on_a_tie_or_a_better_arena_rank(
+        reg, cfg, world, arena_rank, top_rank, body) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    conn.execute("UPDATE arena SET rank = ? WHERE player_id = ?", (arena_rank, pid))
+    conn.commit()
+    _top_arena(conn, pid, top_rank)
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    _join(reg, world)
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1110, body)]
+
+
+def test_top_arena_only_player_gets_1171_once_a_day(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _top_arena(conn, pid, 300, mail_day="2026-11-29")
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 20, 0))
+    assert _mails(conn, pid) == []               # 29-11 already settled, 30-11 not yet due
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 21, 30))
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 23, 0))
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1171, "300")]
+    assert _arena_row(conn, pid) is None         # the settlement does not enrol the arena
+
+
+def test_no_row_in_either_arena_no_mail(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 21, 30))
+    assert _mails(conn, pid) == []
+
+
+def test_settlement_catch_up_is_one_mail_at_the_current_rank(reg, cfg, world) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    conn.execute("UPDATE arena SET rank_mail_day = '2026-11-26' WHERE player_id = ?", (pid,))
+    conn.commit()
+    _top_arena(conn, pid, 40, mail_day="2026-11-26")
+    clock.now = datetime(2026, 12, 1, 10, 0).timestamp()   # 26-11 .. 30-11 21:00 missed
+    _join(reg, world)
+    _join(reg, world)
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1171, "40")]
+
+
+@pytest.mark.parametrize("top_rank, drop", [(1, 500000), (50, 500210), (2000, 500260)])
+def test_settlement_prize_is_the_daily_rank_tier_of_the_better_rank(
+        reg, cfg, world, monkeypatch, top_rank, drop) -> None:
+    from server.modules import drops
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    conn.execute("UPDATE arena SET rank = 2001 WHERE player_id = ?", (pid,))
+    conn.commit()
+    _top_arena(conn, pid, top_rank)
+    rolled, real = [], drops.roll
+    monkeypatch.setattr(drops, "roll", lambda c, d, r=None: rolled.append(d) or real(c, d, r))
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    _join(reg, world)
+    expected = 1110 if top_rank >= 2001 else 1171
+    assert [e for e, _, _ in _mails(conn, pid)] == [expected]
+    assert rolled == [cfg.arena_rank_prize(top_rank)] == [drop]
+
+
+def test_1171_not_sent_twice_after_a_crash(reg, world, monkeypatch) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    _top_arena(conn, pid, 50)
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    _deliver_then_crash(monkeypatch)
+    with pytest.raises(RuntimeError):
+        _join(reg, world)
+    conn.commit()
+    _join(reg, world)
+    assert [e for e, _, _ in _mails(conn, pid)] == [1171]
