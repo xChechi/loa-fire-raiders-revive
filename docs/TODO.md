@@ -400,6 +400,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **Small run-20 notes**: a friend's detail reads "Rank: None"; the banquet chest float comes
             with the treasure's contents instead of a chest item; `mercenary.py` logs as
             `server.modules.mercenary`.
+      **Status 01-12-2026 (run 22a = Wave 7 A1 in `docs/dev-loop.md` section 7; export of `e69b5c6`,
+      `data/player.db` SHA-1 unchanged):** B2 and B5 are dropped. With 40020 blacklisted the client
+      starts the `134_2001` upload after a Lua error but `protobuf.encode` raises inside the error
+      handler (likely `attachments = ""` for a repeated field), so nothing is sent; 40020 stays off.
+      Guide 11700 at level 25 replays from 11701 but no shipped panel registers node 11710
+      (`ArenaTypeSelectPanelNew` overrides `init`, `TryTypeSelectPanelNew` lists no 11710), so
+      `REPORTED_AS_FINISHED = {11700: 11750}` stays at every level (closes the 11700 item above and
+      the Wave 4 "restore guides" line for 11700). The merchant timer: `5_2129 {type 2}` → 329986 in
+      the header, `5_2022`, the merchant walks out, no float seen, `LUA ERROR` 0 (closes the `5_2130`
+      UNSURE item). Wave 7 registers 309 handlers.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

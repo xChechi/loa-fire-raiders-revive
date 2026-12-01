@@ -2049,6 +2049,61 @@ Copies (all in `C:/tmp/loa-run21/`, never served from `data/`): `prep-c72.db` (r
 `sha1-after.txt`. Helpers as run 20 with paths changed, plus `namescan.py`. Frames:
 `C:/tmp/loa-run21/frames/` (16 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 22a (01-12-2026): the client error upload, guide 11700 at level 25 and the merchant timer (Plan B2 Wave 7 A1)
+
+Server: `master` HEAD **`e69b5c6`**, exported with `git archive HEAD` into `C:/tmp/loa-run22a/srv/`
+(`settings.toml` copied from run 20's `C:/tmp/loa-w6acc/srv/`, no junctions). The launcher is
+`srv/probe_22a.py`, run 8's `throwaway_server.py` plus temporary changes **in the export only**:
+`activity.BLACKLISTED_FUNCTIONS` + `40020` (`FUN_ERROR_UPLOAD`); a `(134, 2001)` handler that logs
+every field of the decoded `BugReportReq` and returns `None`; `5_2611` answers as the real handler
+and, on the session's first ask, queues a `5_2458 TalkSpeakNotify {channel 2, speakerId = player,
+target 2000000004, words "QA-DELETE-ME"}`; `guide.REPORTED_AS_FINISHED = {}`. All four apply in every
+launch. No repo code changed, no APK rebuild (installed `lastUpdateTime` 01-12-2026 10:27:42, run
+20's). AVD `LOA_API30` still running from run 20 (emulator pid 18804), left running. `data/player.db`
+SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `14:13:46` and the same at `14:31:45`. The rows ran
+from `14:17` to `14:31`. Single deliberate taps with a screenshot each; the merchant row adds a
+burst of five screenshots (no taps) at the moment the stay ends.
+
+The copies, all from run 20's `prep-c72.db` (SHA-1 `ddcb915a...`, level 72, VIP 0, guild 1, arena
+rank 1805): `throwaway-a.db` (row a, unchanged copy); `prep-L25-g.db` = level 25, xp 0, `guide_id`
+14304 → 11700, served as `throwaway-L25-g.db` (row b, `QA-DELETE-ME-prep-L25-g.txt`); `prep-c72-m.db`
+and `prep-c72-m2.db` = `mystery_appear` now − 3430 / now − 3490, `mystery_stay` 3600, plus a `stores`
+row for store 2 drawn by `shop.generate_slots` (`mkmerchant.py`; `QA-DELETE-ME-prep-c72-m.txt`,
+`QA-DELETE-ME-prep-c72-m2.txt`), served as `throwaway-c72-m.db` and `throwaway-c72-m2.db` (row c).
+
+**Outcome: (a) FAIL, (b) FAIL, (c) recorded. The client never sends `134_2001`: with 40020
+blacklisted it starts the upload after each Lua error and stops inside `ProtocalManager:pack`, so no
+frame reaches the server, and the app runs on. Guide 11700 replays from 11701 at level 25, but its
+node 11710 is registered by no panel the client opens, so the guide never reaches 11750 and pulls
+the player back to the city. When the merchant's stay runs out the client walks him out with the
+farewell bubbles; no 329986 float was seen. B2 and B5 are dropped.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | Error upload `134_2001` (gates B2) | **FAIL**: does not arrive | Login on `throwaway-a`: `LoginRes.blacklist` carries `"entry" = 40020` (logcat), city, `LUA ERROR` 0. City → Friends: `14:19:15 WARNING loa.probe PROBE 5_2611 #1 player 1: real answer, then queued 5_2458 channel 2 speakerId 1 target 2000000004 'QA-DELETE-ME'`. Logcat: `key=5_2458 ... len=47`, `选中好友获取数据失败`, **`LUA ERROR: ...FriendsMsgManager.lua:101: table index is nil`** (run 20a row c again), then `错误日志开始上传 >>>`, `ERROR report server ！！！`, `id_134_2001`, `BugReportReq`, `---send_curTable---` and **nothing more**: no `发送的 service 为 = 134 cmd 为 = 2001` line (`MMNetManager.lua:511`, printed for every other send, e.g. `5_2129` in row c), so `protobuf.encode` (`ProtocalManager.lua:137`) raised inside `__G__TRACKBACK__` and the error was swallowed. Server: no `134_2001` line, no "undecodable", no "no handler". The app stays alive (heartbeat `3_2009`/`3_2010` at 14:20:04, pid 9977 unchanged); close Friends → city, 6 s wait, `LUA ERROR` 0, no second error. The same stop after the row (b) error (`RPGGame.lua:751`): upload started, `send_curTable`, no send. Likely cause (read from the client, not seen in the log): `attachments` is `repeated string` and `REPORT_SERVER_ERR` passes `""`, which `_writer:string_repeated` hands to `ipairs` (`protobuf.lua:290-294`). | `r0-01-login`, `r0-02-city`, `r1-01-friends`, `r1-02-after-push`, `r1-03-city-after`, `logcat-r0-login.txt`, `logcat-r1-friends.txt`, `logcat-r1-close.txt`, `server-a.err.log`, `db-after-a.db` |
+| (b) | Guide 11700 at level 25 (gates B5) | **FAIL**: stops at 11710, never saved as 11750 | Login on `throwaway-L25-g` (level 25, guide 11700 reported as is): `准备播放引导..11700` ×8 at login (`11701 << self.saveGuideId`, `GuideToMainScene`); the Princess "The Arena is open! Go fight to your heart's content!" with the hand on Arena. Tap Arena → `sendguide 11700`, `14:22:50 INFO loa.guide guide_id 11700 saved for player 1`, `开始检查引导...11710`, `准备播放引导..11710`, **`没有找到对应引导的node 11710`**; the arena hub opens with no hand. Back → city with no prompt. Tap Trial → the carousel registers 14303, 11810, 11630, 12730 (`在模块 TryTypeSelectBasePanel 注册引导点 ...`) and **not** 11710, every check ends in `没有找到对应引导的node 11710`, the guide falls back to 11701 → 11700, `GuideToMainScene` puts the player back in the city with the same Arena prompt, and **`LUA ERROR: RPGGame.lua:751: attempt to index field 'ui' (a nil value)`** in `switchUI` (from `openUIById` of the Trial button). Why, from the client: only `TryTypeSelectBasePanel:init` calls `initGuidePoint` (`TryTypeSelectBasePanel.lua:204, 224-228`); the arena hub `ArenaTypeSelectPanelNew` overrides `init` (`:48`) and never calls it, and the Trial window loads `TryTypeSelectPanelNew` (`TryTypeSelectUINew.lua:14`), a plain `MMEventNode` with `guideIdAry = {14303,11810,11630,12730,0,0,0}` (`:46`). The copy ends with `guide_id` 11700. | `r2-01-city`, `r2-02-arena-tap`, `r2-03-arena-wait`, `r2-04-city-back`, `r2-05-trial`, `logcat-r2-login.txt`, `logcat-r2-arena.txt`, `logcat-r2-trial.txt`, `server-L25g.err.log`, `db-after-L25g.db` |
+| (c) | Merchant timer: `5_2129 {type 2}` after the stay | **recorded**: no 329986 float seen; the merchant walks out | Login on `throwaway-c72-m`: `14:26:21 INFO loa.mystery merchant of store 2 still in town for player 1: 5_2020 re-sent`, logcat `key=5_2020 ... len=168`, the stall stands at the right of the city. The merchant was not opened (deviation: the stall was not recognised as the merchant until it left). At the end of the stay: `神秘商人时间到了，给后端发消息要走了`, `id_5_2129` → `14:28:22 merchant of store 2 left player 1`, `QueryOrRefreshStoreInfoRes refused 329986: store 2: gone`, logcat `key=5_2130 ... "status" = 329986 len=4`, then `key=5_2022 {store 2}`, `说拜拜走人咯`, a second `5_2129` → second 329986 (no third). Repeated on `throwaway-c72-m2` with a burst at the end (`14:31:06.992` the timer, `14:31:07.040` `5_2130`, `.076` `5_2022`, `.107` `说拜拜走人咯`, `.139` the second `5_2130`): frames at about +0 s, +2 s, +4 s and +6 s show no floating text; the last shows the heroes' farewell bubbles ("See Ya!", "Saving up.", "Maybe next time...", "Bye~") and the stall gone. `LUA ERROR` 0 in both captures. | `r3-01-city`, `r3-02-swipe`, `r3-03-after-stay`, `r4-01-city`, `r4-02-leave-1` to `r4-06-leave-5`, `logcat-r3-login.txt`, `logcat-r3-stay.txt`, `logcat-r4-stay.txt`, `server-m.err.log`, `server-m2.err.log`, `db-after-m.db`, `db-after-m2.db` |
+| greps | Server and logcat | server 0 / logcat 2, both seen above | `grep -cE "Traceback\|ERROR"` = **0** in all 8 server logs (`server-{a,L25g,m,m2}.{err,out}.log`); "undecodable" 0, "no handler" 0, `134_2001` 0. Logcat `FATAL` 0 in all 9 captures; `LUA ERROR` 1 in `logcat-r1-friends.txt` (the probe's `5_2458`), 1 in `logcat-r2-trial.txt` (`RPGGame.lua:751`), 0 in the other 7. Upload starts (`错误日志开始上传`) 2, sends of service 134: 0. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) does not arrive** → **B2 is dropped** and 40020 stays off. Lua errors stay in logcat only.
+   C1 registers nothing for `clientlog`; the Wave 7 total stays **309**.
+2. **(b) stops at node 11710** → **B5 is dropped**: `guide.REPORTED_AS_FINISHED = {11700: 11750}`
+   stays at every level. Reporting 11700 as is from level 25 would strand the player in the
+   11701 → 11700 loop with an Arena prompt that leads nowhere, and a Trial tap raises
+   `RPGGame.lua:751`.
+3. **(c)**: the leave works (`5_2022` closes the stall, `LUA ERROR` 0); the 329986 header status shows
+   no float in the frames. Nothing for Wave 7; a Wave 8 note only if the float matters.
+
+Copies (all in `C:/tmp/loa-run22a/`, never served from `data/`): `prep-c72.db` (run 20's, unchanged),
+`prep-L25-g.db`, `prep-c72-m.db`, `prep-c72-m2.db`, `throwaway-{a,L25-g,c72-m,c72-m2}.db`,
+`db-after-{a,L25g,m,m2}.db`; `QA-DELETE-ME-prep-L25-g.txt`, `QA-DELETE-ME-prep-c72-m.txt`,
+`QA-DELETE-ME-prep-c72-m2.txt`. Logs: `server-{a,L25g,m,m2}.{err,out}.log`, `logcat-*.txt` (9),
+`sha1-before.txt`, `sha1-after.txt`. Helpers as run 21 with paths changed, plus `mk.py` (run 17),
+`mkmerchant.py` and `srv/probe_22a.py`. Frames: `C:/tmp/loa-run22a/frames/` (19 frames, JPEG q85; not
+copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
