@@ -43,8 +43,14 @@ ids at 267-273):
 - 5_2607 FriendDelReq {id} from the action panel's delete (AddFriendPanel.lua:
   153) and the window (FriendsChatUI.lua:730). The 5_2608 listener re-asks
   5_2611 and closes the open chat when it was that friend (:319-330). The
-  row's talks go with it; the push carries the `del` bit, which marks that
-  friend's lines read (FriendsMsgManager.lua:63-71).
+  row's talks go with it. No ident-20 `del` push (run 20 row 2): its
+  CHAT_FRIENDS_CHANGE listener (:343-356) would send a second 5_2611 before
+  the first is answered, and MMNetManager:cacheSend (net/MMNetManager.lua:
+  493-496, 531-571) then drops its pending entry without clearing the 6 s
+  timer, so "Please wait..." and c00160 follow. The push adds nothing: the
+  5_2608 listener already refreshes the list and closes that chat, and the
+  `del` bit's mark-read (FriendsMsgManager.lua:63-71) has no unread mark to
+  clear, since a bot never speaks and has_new_talk is always false.
 - 5_2605 FriendAddReq {id} accepts and 5_2617 FriendCancelApplyReq {id}
   refuses an application (FriendsChatUI.lua:238-260); both are sent only for
   a row of apply_friends, which is always empty here. Their listeners re-ask
@@ -234,7 +240,6 @@ def handlers(
             conn.execute("DELETE FROM friends WHERE player_id = ? AND friend_id = ?", (pid, fid))
             conn.execute("DELETE FROM friend_talks WHERE player_id = ? AND friend_id = ?",
                          (pid, fid))
-            notify.friends_changed(registry, session, fid, delete=True)
 
         _write(session, step)
         log.info("5_2607 player %d: friend %d deleted with its talks", pid, fid)

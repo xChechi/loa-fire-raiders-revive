@@ -1,6 +1,7 @@
 """Friends with the arena bots (plan B2 Wave 6 B1, O-W6-1): 5_2605-5_2619."""
 
 import logging
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -188,11 +189,11 @@ def test_delete_removes_friend_and_talks(reg, cfg, world, caplog) -> None:
     assert [r["friend_id"] for r in _friend_rows(conn, pid)] == [bots.BOT_OBJ_BASE + 5]
     assert [r[0] for r in conn.execute("SELECT friend_id FROM friend_talks")] == [
         bots.BOT_OBJ_BASE + 5]
-    assert [(s, c) for s, c, _ in session.outbox] == [(5, 2008)]
-    push = session.outbox[0][2]
-    assert (push.refer, push.flags, list(push.data)) == (fid, 0b10, [1.0])
+    # No ident-20 push (run 20 row 2): the 5_2608 listener re-asks 5_2611 and a
+    # `del` push would make the open window re-ask it again before the answer,
+    # which leaves MMNetManager:cacheSend's 6 s timer armed (c00160).
+    assert session.outbox == []
     # Not a friend (any more): a WARNING, nothing changes, no push.
-    session.outbox.clear()
     with caplog.at_level(logging.WARNING, logger="loa.friends"):
         res = handlers[(5, 2607)](session, _req(reg, "FriendDelReq", id=fid))
     assert res.SerializeToString() == b"" and session.outbox == []
@@ -236,15 +237,17 @@ def test_failed_apply_rolls_back_row_and_push(reg, cfg, world, monkeypatch) -> N
     assert session.outbox == []
 
 
-def test_failed_delete_rolls_back_rows_and_push(reg, world, monkeypatch) -> None:
+def test_failed_delete_rolls_back_rows(reg, world) -> None:
     conn, pid, handlers, session = world
     _add_rows(conn, pid, [4])
     conn.execute("INSERT INTO friend_talks (player_id, friend_id, speaker, content, created)"
                  " VALUES (?, ?, ?, 'hi', ?)", (pid, bots.BOT_OBJ_BASE + 4, pid, T0))
+    # The talks' DELETE fails after the friend row's DELETE has run.
+    conn.execute("CREATE TRIGGER forced BEFORE DELETE ON friend_talks"
+                 " BEGIN SELECT RAISE(ABORT, 'forced'); END")
     conn.commit()
     before = list(conn.iterdump())
-    _then_raise(monkeypatch, notify, "friends_changed")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(sqlite3.IntegrityError):
         handlers[(5, 2607)](session, _req(reg, "FriendDelReq", id=bots.BOT_OBJ_BASE + 4))
     conn.commit()
     assert list(conn.iterdump()) == before
