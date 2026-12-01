@@ -677,6 +677,18 @@ PATCHES: tuple[Patch, ...] = (
           "                            fun(socketEvent, msg)\n"
           "                        else\n"
           '                            self:autoHandleErrMsg(msg["status"])\n'),
+    # 33. ChallengeRoleDetailInfo: the 5_2034 listener closes the panel and
+    #     goes back to the challenge UI on a non-zero status (:557-568, else
+    #     branch :563-566). Since the header status (patch 32's flag 2 at
+    #     offset 16), the server's 335093 目标对手不存在 refusal reaches the
+    #     dispatcher natively, which skips a listener without isRecError, so
+    #     that branch never ran and the panel stayed half open (Wave 6 C1).
+    #     Registered with isRecError = true, the listener runs on the refusal
+    #     and closes the panel itself; the dispatcher then floats nothing for
+    #     it (MMMsgDispatcher.lua:107-115).
+    Patch("scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua",
+          'g_socketListener:addEventListener("5_2034", self.getSimplePlayerInfoHdr, self);',
+          'g_socketListener:addEventListener("5_2034", self.getSimplePlayerInfoHdr, self, true);'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

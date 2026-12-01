@@ -31,6 +31,7 @@ TOUCHED = (
     "scripts/app/game/framework/MMAwardDropItem.lua",
     "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
     "scripts/app/game/net/MMMsgDispatcher.lua",
+    "scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua",
 )
 
 
@@ -620,3 +621,19 @@ def test_patch32_native_error_float_does_not_raise(assets: Path) -> None:
     # the float itself and the skipped success branch stay stock
     assert disp.count("g_alertManager:floatMsg(errMsg, g_colorManager.C3_YELLOW);") == 1
     assert disp.count("fun(target, socketEvent, msg)") == 2
+
+
+def test_patch33_simple_player_refusal_closes_the_panel(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua"
+    patch33 = [p for p in PATCHES if p.relpath == rel]
+    assert len(patch33) == 1
+    stock = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert stock.count(patch33[0].old) == 1
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    info = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the 5_2034 listener now runs on a native refusal too (isRecError), so
+    # its else branch closes the panel and goes back (:563-566)
+    assert ('g_socketListener:addEventListener("5_2034", self.getSimplePlayerInfoHdr, '
+            "self, true);") in info
+    assert 'addEventListener("5_2034", self.getSimplePlayerInfoHdr, self);' not in info
+    assert "g_class.FunctionType:backChallengeUI();" in info
