@@ -602,6 +602,14 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/MyApp.lua",
           "MAX_CREATE_GUILD_VIP_LEVEL = 13\n",
           "MAX_CREATE_GUILD_VIP_LEVEL = 0\n"),
+    # 30. Chat: ChatRoom's send refuses below MAX_CHAT_VIP_LEVEL (13) with
+    #     "世界频道需要VIP13才能发言" and never sends 11_2001
+    #     (ChatRoom.lua:578-581); the owner decided on 01-12-2026 (O-W6-3)
+    #     that chat needs no VIP. The server checks the level (40) only. The
+    #     constant is read nowhere else. The stock line has two spaces before =.
+    Patch("scripts/app/MyApp.lua",
+          "MAX_CHAT_VIP_LEVEL  = 13\n",
+          "MAX_CHAT_VIP_LEVEL  = 0\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
