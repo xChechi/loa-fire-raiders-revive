@@ -2104,6 +2104,82 @@ Copies (all in `C:/tmp/loa-run22a/`, never served from `data/`): `prep-c72.db` (
 `mkmerchant.py` and `srv/probe_22a.py`. Frames: `C:/tmp/loa-run22a/frames/` (19 frames, JPEG q85; not
 copied into `docs/screens/`).
 
+### Run 22 (01-12-2026): Wave 7 guild rename, mass mail, search add and the ancient-arena offer
+
+Plan B2 Wave 7 C2 and ACC-W7. Server: `master` HEAD **`5cbfbde`** (A2 `b53f342`, B3 patch 34
+`e34a86e`, B4 `a1a07f9`, B1 `d04fe7b`/`bf50e92`, fixes `905b94c` and `5cbfbde`; C1 a no-op, 309
+handlers), exported with `git archive HEAD` into `C:/tmp/loa-run22/srv/` (`settings.toml` copied from
+run 20's `C:/tmp/loa-w6acc/srv/`, no junctions, no reparse point under `C:/tmp/loa-run22`), served by
+run 8's `throwaway_server.py`. No repo code changed. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `15:45:48` and the same at `16:09:44`;
+`data/player.db.pre-w7-acc` copied at `15:45` (same SHA-1). The rows ran from `15:54` to `16:09`.
+AVD `LOA_API30` still running from run 20 (emulator pid 18804), left running. Single deliberate taps
+with a screenshot each, except typing sequences (field, text, keyboard enter) and back-navigation
+chains; no tap loop. **B2 (client error upload) and B5 (guide 11700) were dropped after run 22a**, so
+the plan's rows 6 and 7 were not run.
+
+**Step 0 (C2), patch 34 in the APK.** No reparse point under `client/android/app/src/main/assets`
+(checked before the rebuild). `py -3.14 -m client.build_assets` (`15:46:06`-`15:47:02`): **44
+`patched` lines**, `.../friendsChatUI/FriendFindPanel.lua` three times (31, 34a, 34b).
+`JAVA_HOME="C:/Program Files/Java/jdk-21.0.10" ./gradlew.bat --no-daemon :app:assembleRelease`
+**BUILD SUCCESSFUL in 3 m 40 s**, APK 364,216,834 bytes (SHA-1 `dc67cacc...`), copied to
+`~/Downloads/LOA-private-release.apk`. `adb install -r`: Success (`15:51:07`-`15:51:38`),
+`firstInstallTime` 27-11-2026 11:25:39, **`lastUpdateTime` 01-12-2026 15:51:33**. The installed
+`base.apk` (pulled back, same SHA-1) reads, with `zipfile` (`apkcheck.py`): `FriendFindPanel.lua:88`
+`self.inputTfd:setMaxLength(27);`, `:140` `if len > 27 then`, `:141`
+`g_alertManager:popupMsg(g_dataManager:getErrorMessage(327964));`, `len > 6` 0 and `setMaxLength(12)` 0
+left (`c00062` survives only in the comment at `:139`); patches 30-33 as run 20 (`MyApp.lua:4-5`,
+`FriendFindPanel.lua:199`, `MMMsgDispatcher.lua:127, 139`, `ChallengeRoleDetailInfo.lua:381`).
+
+The copy: `prep-c72.db` = run 20's (SHA-1 `ddcb915a...`, level 72, VIP 0, 50,389 diamonds, guild 1
+`QADELETE`, ancient-arena rank 1900, no friends, no mails), **unchanged** (nothing raised; the diamonds
+cover the rename and the banquet; `QA-DELETE-ME-prep-c72.txt`), served as `throwaway-r22.db` for every
+row (server pid 47520, `server-r22`; after the restart pid 8688, `server-r22b`). What the client changed
+is in `QA-DELETE-ME-client-actions.txt`.
+
+**Outcome: the Wave 7 changes work in the client. The friends search adds `Medusa 2` with one
+`5_2611`, the rename charges 6000 and shows everywhere without relogin (`5_2474`), the mass mail
+arrives as "QADELRNGuild Mail", and the ancient arena keeps its offer across refresh, reopen, a fight
+and a server restart. One cosmetic gap: a refused (spaces-only) mass mail floats the client's own
+"Guild mail sent!" and no refusal float. Server `Traceback|ERROR` 0 in all 4 logs, logcat `LUA ERROR`
+0 and `FATAL` 0 in all 17 captures, no unanswered id.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | APK: patch 34 read back; city with no Lua error | **PASS** | Step 0 above. Login on `throwaway-r22` `15:55:32`, city at level 72, 50,389 diamonds, `LUA ERROR` 0 (11,460 lines). | `r0-02-city`, `logcat-r1-city.txt`, `build-assets.log`, `gradle.log`, `install.log`, `apkcheck-installed.txt` |
+| 2 | Friends search: add a bot by its full name; `abc` | **PASS** | Friends (0/50) → Add Friend (field placeholder still "Up to 6 characters") → `Medusa 2` → enter → OK → `15:56:59 INFO loa.friends 5_2613 player 1: bot 'Medusa 2' (rank 2, id 2000000002) is a friend now`; float "Player found, waiting for their response....", list: Medusa 2, **Offline**, Lv 72, "Guild : No Guild", Friends 1/50. Logcat: `id_5_2613`, `key=5_2614 len=0`, **one** `id_5_2611`, `key=5_2612 len=34`, cache counter `aaaaaaaaaaaaa  0` on both sends, no `5_2008`; at 9 s no "Please wait...", no dialog (run 21 row 2 was NOT REACHABLE). Add Friend → `abc` → OK → `15:57:43 WARNING ... no player named 'abc', refused 327960`, float **"Unknown player nickname"** (patch 31). | `r2-01` to `r2-08`, `logcat-r2-open.txt`, `logcat-r2-search-add.txt`, `logcat-r2-abc.txt` |
+| 3 | Guild rename; the same name again | **PASS** | Guild → Lobby (QADELETE) → Rename → "Spend 6000 Diamonds to rename the Guild?" → `QADELRN` → OK → `15:59:24 INFO loa.guild player 1 renamed guild 1 'QADELETE' -> 'QADELRN' for 6000 diamonds`; logcat `id_5_2699`, `key=5_2700 len=0`, then the push `key=5_2474 len=9`; float **"Guild renamed"** (gh000001), the hall banner reads QADELRN. DB: diamond 50,389 → **44,389**, `guilds` `(1, 'QADELRN')`. Rename → `QADELRN` → OK → `16:00:08 WARNING loa.guild ChangeGuildNameRes refused 333603: name 'QADELRN'`, float **"Guild name already taken"**, diamond still 44,389. After the relaunch and restart (row 9) the hall still reads QADELRN. | `r3-01` to `r3-07`, `r9-03-lobby`, `logcat-r3-rename.txt`, `logcat-r3-same.txt`, `db-after-r3-rename.db`, `db-after-r3-same.db` |
+| 3b | Profile panel (所属公会, `MyGroupInfoUI.lua:201`) after the rename, no relogin (`905b94c`) | **PASS** | Before: city avatar → "Guild: QADELETE" (`15:58`). After the rename, back to the city with no relogin → avatar → **"Guild: QADELRN"**, top bar 44,389 diamonds (`16:00`). `LUA ERROR` 0. | `r3b-01-profile-before`, `r3b-02-city`, `r3b-03-profile-after`, `logcat-r3b-profile.txt` |
+| 4 | Mass mail; a spaces-only mail | **PASS** (refusal float: none seen) | Lobby → own row → Mass Mail → Compose Mail → `QADELETEmail` → Send → `16:01:58 INFO loa.mail mail 3 (template 101300) delivered to player 1: []`, `INFO loa.guild player 1 mailed guild 1 (1 members): 'QADELETEmail'`; float **"Guild mail sent!"** (h12042). Mailbox: Unread 3, "Subject: **QADELRNGuild Mail**", "From: stefan"; opened: title "QADELRNGuild Mail", "All Members: QADELETEmail", signed stefan. `mails` row `(3, 1, 101300, 'stefan', 'QADELRN', 'QADELETEmail', '[]', ...)`. Mass Mail → three spaces → Send → `16:02:30 WARNING loa.guild PresidentMassMailRes refused 327681: empty content` (`5cbfbde`); logcat `id_5_2817`, `key=5_2818 len=0`. Floats, in order: "Guild mail sent!" at about 0 s and 1 s (the client's own, before the answer), nothing at 3 s; no 327681 "Internal system error" float in any frame. No mail stored (still 3 rows). | `r4-01` to `r4-11`, `logcat-r4-mail.txt`, `logcat-r4-spaces.txt`, `logcat-r4-mailbox.txt`, `db-after-r4-mail.db`, `db-after-r4-spaces.db` |
+| 5 | Ancient arena: open, refresh, reopen, fight, reopen | **PASS** | Arena → Ancient Arena, rank 1900: **1805, 1710, 1520, 1330**; `top_arena.offered` `'1805,1710,1520,1330'`. Refresh (Free) → **1744, 1423, 1374, 1351**, `offered` `'1744,1423,1374,1351'`, `refresh_count` 1, next refresh 10 diamonds. Close and reopen: **the same four**. Challenge Dark Knight 1351 → `16:04:50 INFO loa.toparena 7_3035 player 1 vs rank 1351: [1, 1, 1], rank 1900 -> 1351, coins 2196`; "Best Rank" 1351 (↑549), 2196 coins by mail. Back: rank 1351, **1283, 1215, 1080, 945**, challenges 4/5, cooldown 02:27; `offered` `'1283,1215,1080,945'`. Reopen: the same four. After the restart (row 9): the same four. | `r5-01` to `r5-09`, `r9-04-ancient`, `logcat-r5-*.txt` (5), `db-after-r5-open1.db`, `db-after-r5-refresh.db`, `db-after-r5-fight.db` |
+| 6 | (B2) Error upload | **DROPPED** | Run 22a row (a): the client never sends `134_2001`. Not run. | — |
+| 7 | (B5) Guide 11700 at 25 | **DROPPED** | Run 22a row (b): node 11710 is never registered. Not run. | — |
+| 8 | Atomic prizes regression: Common banquet | **PASS** | Guild → Banquet Hall → Common (Cost 1000) → Host → OK → `16:06:39 INFO loa.picnic player 1 opened a mode-1 banquet at grill 2 for 1000 diamonds; treasure [(20, 204000, 2), (1, 0, 120000), (20, 1120, 40)]` (guild exploit [100] not kept); float "Banquet Chest sent to your Bag.", Effect +20, ends in 15:00. `dbdiff.py` before/after: diamond 44,389 → 43,389, gold +120,000, Large EXP Potion 76 → 116, soul stone 204000 ×2 new, `picnics` new row, **`picnic_daily` `(1, '2026-12-01', 1, 0)`** (created_count 1). | `r8-01` to `r8-03`, `logcat-r8-banquet.txt`, `db-before-r8-banquet.db`, `db-after-r8-banquet.db` |
+| 9 | Relaunch and server restart | **PASS** | Force-stop, server stopped (pid 47520), `db-before-restart.db`, restarted (`server-r22b`, pid 8688, `16:07:08`), relaunch → login with no `created character`; the hall reads QADELRN, the ancient arena the stored four. `dbdiff.py`: `guilds`, `mails`, `top_arena`, `friends`, `picnics`, `picnic_daily` identical; moved: `players.energy_at` only (regen). | `r9-01` to `r9-04`, `logcat-r9-relaunch.txt`, `db-before-restart.db`, `db-after-r9-relaunch.db` |
+| 10 | Greps and the unanswered ids | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in `server-r22.{err,out}.log` and `server-r22b.{err,out}.log`. "no handler" / "undecodable": 0. Logcat `LUA ERROR` 0 and `FATAL` 0 in all 17 captures. WARNINGs: `5_2613 ... 'abc', refused 327960`, `ChangeGuildNameRes refused 333603`, `PresidentMassMailRes refused 327681: empty content`, one each. Unanswered ids: none (run 21: none). | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **Run 21's finding 2 is closed**: patch 34 lets a 7-27 character name through, and the search
+   add of a bot takes one `5_2611` like the ladder add.
+2. **A refused mass mail shows "Guild mail sent!" only.** The client floats h12042 before any answer
+   (`SociatyMainEmailDetailedPanel.lua:64-67`) and the 327681 header refusal floated in no frame.
+   Nothing is stored, so the only cost is the false float. Reachable only with a whitespace-only
+   content (the client refuses an empty one itself, and 70 characters is its own cap).
+3. **The Add Friend placeholder still reads "Up to 6 characters"** after patch 34. Cosmetic.
+4. The rename float is gh000001 "Guild renamed", the same-name float 333603 "Guild name already
+   taken"; the `5_2474` push (len 9) updates the profile panel without a relogin.
+
+Copies (all in `C:/tmp/loa-run22/`, never served from `data/`): `prep-c72.db` (run 20's, unchanged),
+`throwaway-r22.db` (ends with guild `QADELRN`, 43,389 diamonds, friend Medusa 2, mail 3 read, an open
+banquet at grill 2, ancient-arena rank 1351), `db-after-*.db`, `db-before-r8-banquet.db`,
+`db-before-restart.db`; `QA-DELETE-ME-prep-c72.txt`, `QA-DELETE-ME-client-actions.txt`. Logs:
+`server-r22`, `server-r22b` (`.err.log`/`.out.log`), `logcat-*.txt` (17), `build-assets.log`,
+`gradle.log`, `install.log`, `apkcheck-installed.txt`, `sha1-before.txt`, `sha1-after.txt`;
+`base-installed.apk` (the pulled-back APK). Helpers as run 21 with paths changed, plus `apkcheck.py`
+(patch 34 checks). Frames: `C:/tmp/loa-run22/frames/` (45 frames, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

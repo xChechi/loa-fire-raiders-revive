@@ -326,18 +326,21 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **Ancient arena mails 1170 (best rank) / 1171 (daily rank at 21:00) are never sent**
             and the plan has no rule for them (`plan:90` ties 1171 to store 10, likely misplaced).
             Mirror the arena's daily 1110? Owner's call.
-      - [ ] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
+      - [x] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
             any rank in `[0.7·rank, rank)`, not only the four offered (`toparena.py:457-460`).
+            Closed by `a1a07f9` (`top_arena.offered`); run 22 row 5 on the emulator.
       - [ ] **Guild vault: a refused chapter pick floats success.** `GuildlevelChangeChapterRes` has
             no status; `GuildChapterSelectedUI.lua:137-144` floats d00151 on every answer
             (`gve.py:725-742` refuses 338007 / 327681 silently). Needs a client patch to show it.
             The training dummy (chapter type 10) and the join-day rule 338008 are not built.
       - [ ] **`5_2437` PicnicCreateReq** gets the zero stub: the client shows a created banquet,
             no row exists, `5_2445` is unhandled too. Wave 6 (picnics 5_2431-5_2456).
-      - [ ] Guide 11700 stays in `guide.REPORTED_AS_FINISHED` (`guide.py:37`) until node 11710 is
-            reached (Trial carousel, level 25); runs 18-19 did not retest it.
-      - [ ] `grant_prizes(commit=False)` still commits through `mail.deliver` on item overflow and
+      - [x] Guide 11700 stays in `guide.REPORTED_AS_FINISHED` (`guide.py:37`) until node 11710 is
+            reached (Trial carousel, level 25); runs 18-19 did not retest it. Closed by run 22a: no
+            shipped panel registers node 11710, so `{11700: 11750}` stays at every level (B5 dropped).
+      - [x] `grant_prizes(commit=False)` still commits through `mail.deliver` on item overflow and
             through `db.add_player_xp` for an xp prize; unreachable for the arena (diamonds only).
+            Closed by `b53f342` (helpers and `mail.deliver` honour `commit=False`).
       **Status 01-12-2026 (run 20a = Wave 6 A1 in `docs/dev-loop.md` section 7; export of `3afa901`,
       `data/player.db` SHA-1 unchanged):** a body status does not float (`ArenaResetCdRes` 331010 →
       "Cooldown cleared", success branch), so "Status" stands; the ident-20 push re-asks `5_2611` and
@@ -362,16 +365,18 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             player's heroes for gold; the hire list is empty in a guild of one (`mercenary.py`).
       - [ ] **Category 60 (公会功勋, guild merit) is skipped with a log** in the banquet treasure
             (`picnic.py` docstring "Treasure") until the island war is built.
-      - [ ] **Picnic create's `grant_prizes` is not fully atomic**: `db.grant_item` and `add_energy`
-            commit on their own, so a failure after them leaves the grant written.
-      - [ ] **The `5_2130` merchant-timer float is UNSURE**: needs an emulator check (`mystery.py:130`).
+      - [x] **Picnic create's `grant_prizes` is not fully atomic**: `db.grant_item` and `add_energy`
+            commit on their own, so a failure after them leaves the grant written. Closed by `b53f342`;
+            run 22 row 8 (Common banquet, treasure and `picnic_daily` +1) unchanged in the client.
+      - [x] **The `5_2130` merchant-timer float is UNSURE**: needs an emulator check (`mystery.py:130`).
+            Closed by run 22a row (c): 329986 in the header, the merchant walks out, no float, no Lua error.
       - [ ] **`5_2140` is safe only while the client's unlock matches `function_unlock(10040)`**; a
             change on either side reopens it.
       - [ ] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
       - [ ] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
             level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
-      - [ ] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
-            added; `PATCHES` has 42 entries).
+      - [x] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
+            added; `PATCHES` has 42 entries). Since patch 34 (`e34a86e`) the count is **44** (run 22).
       - **Run 20 (01-12-2026, `d340f6d`, `docs/dev-loop.md` §7):** C2 built and installed (42 `patched`,
         `lastUpdateTime` 01-12-2026 10:27:42); rows 1, 3, 4, 5, 6, 8-13 PASS, 2 and 7 PARTIAL, 14 and
         5_2130 not reached; server `Traceback|ERROR` 0, `LUA ERROR` 0, no unanswered id. Ready for
@@ -396,8 +401,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             can reach the float, so the stock game showed the same empty selector. The
             `mercenary.py` docstring said the opposite and is corrected.
       - [ ] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still
-            open: no merchant appeared on any copy (run 20 row 15).
-      - [ ] **Small run-20 notes**: a friend's detail reads "Rank: None"; the banquet chest float comes
+            open: no merchant appeared on any copy (run 20 row 15). The `5_2130` half is closed by run
+            22a row (c).
+      - [ ] **Small run-20 notes**: ~~a friend's detail reads "Rank: None"~~ (closed: the client's own
+            literal, the friends row opens the panel with `rank = "无"`, `FriendsChatUI.lua:207-209`; not
+            server-fixable, Wave 7 Triage); the banquet chest float comes
             with the treasure's contents instead of a chest item; `mercenary.py` logs as
             `server.modules.mercenary`.
       **Status 01-12-2026 (run 22a = Wave 7 A1 in `docs/dev-loop.md` section 7; export of `e69b5c6`,
@@ -410,6 +418,26 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       the Wave 4 "restore guides" line for 11700). The merchant timer: `5_2129 {type 2}` → 329986 in
       the header, `5_2022`, the merchant walks out, no float seen, `LUA ERROR` 0 (closes the `5_2130`
       UNSURE item). Wave 7 registers 309 handlers.
+      **Run 22 (01-12-2026, Wave 7 C2 and ACC-W7, export of `5cbfbde`, `docs/dev-loop.md` §7;
+      `data/player.db` SHA-1 unchanged):** APK with patch 34 built and installed (44 `patched`,
+      `lastUpdateTime` 01-12-2026 15:51:33). Search add of `Medusa 2`, guild rename (6000 diamonds,
+      333603 on the same name, the profile panel updated by `5_2474` without relogin), mass mail
+      ("QADELRNGuild Mail"), the ancient-arena offer (open, refresh, reopen, fight, restart), the banquet
+      after `b53f342`, relaunch and restart: all PASS. Server `Traceback|ERROR` 0, `LUA ERROR` 0. Ready
+      for Stefan's emulator pass. **Open from run 22:**
+      - [ ] **A refused mass mail floats "Guild mail sent!"** and no refusal float: the client floats
+            h12042 before the answer (`SociatyMainEmailDetailedPanel.lua:64-67`) and the header 327681
+            ("Internal system error", spaces-only content, `5cbfbde`) showed in no frame at about 0 s,
+            1 s and 3 s. Nothing is stored. Needs a client patch if it matters.
+      - [ ] **A mass mail containing `|` shows only its part before the first `|`**: `MMTools:getResultTxt`
+            (`utils/MMTools.lua:2437-2470`) splits template and fill on `|` (the body template has one
+            slot). Client behaviour, no fix (Wave 7 B1 render note).
+      - [ ] **The Add Friend field still reads "Up to 6 characters"** after patch 34 (field placeholder,
+            not the check); a bot name of up to 27 is accepted. Cosmetic; a text patch if wanted.
+      - [ ] **`151_2037` (cross-server shop tabs, stores 15-18) gets the zero stub**: sent when such a tab
+            opens in the all-shops window (`view/ui/AllShopUI.lua:597-615`), functions 10700/10710 unlock at
+            level 75; the stub hands `max_point_rank = now_master_rank = 0` to
+            `StoreDataHelp:getCrossShopData`, which marks rows by `min_rank`. Not traced (Wave 7 Triage).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -459,7 +487,8 @@ because `git worktree remove` deletes through them. Tests:
       (`RunePanel.lua:485-488`). `hero_rune_develop_info` has 51 rows (levels 0-50) on a full scan; `count(*)`
       says 0 because of the broken autoindex (`docs/protocol-coverage-2026-11-25.md`).
 - [ ] **Wave 4: restore guides 11700/14202** when arena/guild land: delete `guide.REPORTED_AS_FINISHED`
-      (reports them as 11750/14204 at login, Board f-216389).
+      (reports them as 11750/14204 at login, Board f-216389). 11700 stays reported as 11750 for good
+      (run 22a: no shipped panel registers node 11710).
 - [ ] Later: `.gitattributes`, `Registry.message_class` error type, `fake_client` docstring, commit-trailer
       uniformity (history rewrite is Stefan's call), DecodeError handling is done.
 
