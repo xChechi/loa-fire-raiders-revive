@@ -610,6 +610,36 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/MyApp.lua",
           "MAX_CHAT_VIP_LEVEL  = 13\n",
           "MAX_CHAT_VIP_LEVEL  = 0\n"),
+    # 31. Friends search: FriendFindPanel's 5_2614 listener floated h05010
+    #     "已找到玩家，正在等待对方回复...." on any answer, and FriendApplyRes
+    #     has no status, so a name nobody has also read "found" (O-W6-2,
+    #     01-12-2026). The fresh friend list tells the truth: the listener
+    #     still closes the panel and re-asks 5_2611 (FriendFindPanel.lua:194),
+    #     and the next 5_2612 floats h05010 only when the searched name is in
+    #     `friends`, else 327960 未知的玩家昵称 the way MMMsgDispatcher.lua:112-113
+    #     floats an error. closePanel removes the panel (FriendsChatUI.lua:
+    #     263-266, 555-559) and MMNode:onExit drops every socket listener whose
+    #     target is the panel (MMNode.lua:136-151), so the one-shot 5_2612
+    #     listener is bound to a table of its own and removes itself, as
+    #     BattleFactoryBase:clearListen does (BattleFactoryBase.lua:852-858).
+    Patch("scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
+          '    local txt = g_lan:getTxt("h05010")\n'
+          "    g_alertManager:floatMsg2(txt)\n"
+          "    self:closePanel()\n",
+          "    local name = string.trim(tostring(self.inputTfd:getStringValue()))\n"
+          "    local once = {}\n"
+          '    g_socketListener:addEventListener("5_2612", function(target, event, list)\n'
+          '        g_socketListener:removeEventListener("5_2612", once)\n'
+          "        for _, f in pairs(list.friends or {}) do\n"
+          "            if f.name == name then\n"
+          '                g_alertManager:floatMsg2(g_lan:getTxt("h05010"))\n'
+          "                return\n"
+          "            end\n"
+          "        end\n"
+          "        g_alertManager:floatMsg(g_dataManager:getErrorMessage(327960), "
+          "g_colorManager.C3_YELLOW)\n"
+          "    end, once)\n"
+          "    self:closePanel()\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

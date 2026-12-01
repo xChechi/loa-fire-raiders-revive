@@ -29,6 +29,7 @@ TOUCHED = (
     "scripts/app/game/utils/MMTools.lua",
     "scripts/app/game/view/ui/normalShop/NormalShopRender.lua",
     "scripts/app/game/framework/MMAwardDropItem.lua",
+    "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
 )
 
 
@@ -579,3 +580,27 @@ def test_patch30_lifts_the_chat_vip_gate(assets: Path) -> None:
     assert "MAX_CHAT_VIP_LEVEL  = 13" not in app
     # the guild gate on the line below keeps patch 29's value
     assert "MAX_CREATE_GUILD_VIP_LEVEL = 0\n" in app
+
+
+def test_patch31_search_float_waits_for_the_list(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua"
+    patch31 = [p for p in PATCHES if p.relpath == rel]
+    assert len(patch31) == 1
+    stock = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert stock.count(patch31[0].old) == 1
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the 5_2614 listener no longer floats h05010 on any answer ...
+    assert 'local txt = g_lan:getTxt("h05010")' not in panel
+    # ... it binds a one-shot 5_2612 listener to a table of its own (which
+    # removeEventTargetAll(panel) at closePanel does not drop), then closes
+    # the panel and re-asks 5_2611 as stock did
+    listen = panel.index(
+        'g_socketListener:addEventListener("5_2612", function(target, event, list)')
+    assert (listen < panel.index("    self:closePanel()\n")
+            < panel.index('g_socketListener:sendMsg("5_2611",{})'))
+    assert 'g_socketListener:removeEventListener("5_2612", once)' in panel
+    assert "if f.name == name then" in panel
+    assert 'g_alertManager:floatMsg2(g_lan:getTxt("h05010"))' in panel
+    assert ("g_alertManager:floatMsg(g_dataManager:getErrorMessage(327960), "
+            "g_colorManager.C3_YELLOW)") in panel
