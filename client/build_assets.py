@@ -640,6 +640,43 @@ PATCHES: tuple[Patch, ...] = (
           "g_colorManager.C3_YELLOW)\n"
           "    end, once)\n"
           "    self:closePanel()\n"),
+    # 32. MMMsgDispatcher:onNetMessage: with a non-zero native status (header
+    #     flag 2 at offset 16, status at offset 20; docs/protocol.md open
+    #     question 1, A1b 01-12-2026) the error is floated once (:107-115) and a
+    #     listener without isRecError skips its success branch, calling
+    #     autoHandleErrMsg(msg[status]) instead (:127, :139). `status` is an
+    #     undefined global, so that indexes the protobuf message with nil and
+    #     asserts (protobuf.lua:215 `assert(_reader[t],key)`), which also
+    #     stops the loop over that id's other listeners. The intent is the
+    #     message's own field; autoHandleErrMsg itself does nothing (:154-158).
+    #     One anchor spans both identical lines so the patch stays one entry.
+    Patch("scripts/app/game/net/MMMsgDispatcher.lua",
+          "                            self:autoHandleErrMsg(msg[status])\n"
+          "                        end\n"
+          "                    else\n"
+          "                        fun(target, socketEvent, msg)\n"
+          "                    end\n"
+          "\n"
+          "                elseif fun ~= nil then\n"
+          "                    \n"
+          '                    if toint(msg["status"])~=0 then\n'
+          "                        if isRecError == true then\n"
+          "                            fun(socketEvent, msg)\n"
+          "                        else\n"
+          "                            self:autoHandleErrMsg(msg[status])\n",
+          '                            self:autoHandleErrMsg(msg["status"])\n'
+          "                        end\n"
+          "                    else\n"
+          "                        fun(target, socketEvent, msg)\n"
+          "                    end\n"
+          "\n"
+          "                elseif fun ~= nil then\n"
+          "                    \n"
+          '                    if toint(msg["status"])~=0 then\n'
+          "                        if isRecError == true then\n"
+          "                            fun(socketEvent, msg)\n"
+          "                        else\n"
+          '                            self:autoHandleErrMsg(msg["status"])\n'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

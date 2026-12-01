@@ -30,6 +30,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/normalShop/NormalShopRender.lua",
     "scripts/app/game/framework/MMAwardDropItem.lua",
     "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
+    "scripts/app/game/net/MMMsgDispatcher.lua",
 )
 
 
@@ -604,3 +605,18 @@ def test_patch31_search_float_waits_for_the_list(assets: Path) -> None:
     assert 'g_alertManager:floatMsg2(g_lan:getTxt("h05010"))' in panel
     assert ("g_alertManager:floatMsg(g_dataManager:getErrorMessage(327960), "
             "g_colorManager.C3_YELLOW)") in panel
+
+
+def test_patch32_native_error_float_does_not_raise(assets: Path) -> None:
+    rel = "scripts/app/game/net/MMMsgDispatcher.lua"
+    stock = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert stock.count("self:autoHandleErrMsg(msg[status])") == 2
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    disp = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # msg[status] indexed the protobuf table with the undefined global (nil)
+    # and asserted in protobuf.lua; both error branches now pass the code
+    assert "msg[status]" not in disp
+    assert disp.count('self:autoHandleErrMsg(msg["status"])') == 2
+    # the float itself and the skipped success branch stay stock
+    assert disp.count("g_alertManager:floatMsg(errMsg, g_colorManager.C3_YELLOW);") == 1
+    assert disp.count("fun(target, socketEvent, msg)") == 2
