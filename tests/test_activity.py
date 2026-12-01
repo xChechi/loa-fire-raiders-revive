@@ -1,5 +1,6 @@
 """Server-run activities answer "closed", and the LoginRes function blacklist."""
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -10,8 +11,9 @@ from server.db import connect, create_player
 from server.modules import activity
 from server.net import msgmap
 from server.net.registry import Registry
-from server.net.server import Session, fill_required
+from server.net.server import Server, Session, fill_required
 from server.settings import Settings
+from tests.test_server_core import Client, _run_server, _stop
 
 STOCK = Path(".stock")
 
@@ -54,7 +56,7 @@ def _answer(reg, handlers, session, key):
     return handlers[key](session, reg.class_for(*key)())
 
 
-def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> None:
+def test_every_closed_id_refuses_327974(reg, world, caplog) -> None:
     _, _, handlers, session = world
     assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059)}
     # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
@@ -64,6 +66,7 @@ def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> 
         for key in activity.CLOSED_IDS:
             assert reg.name_for(*key) is not None, key
             res_key = msgmap.res_key(reg.ids, *key)
+            session.reply_status = 0  # no dispatcher clears it in this test
             res = _answer(reg, handlers, session, key)
             assert type(res) is reg.class_for(*res_key)
             if _has_status(res):
@@ -73,12 +76,52 @@ def test_every_closed_id_answers_327974_or_has_no_status(reg, world, caplog) -> 
                 empty = reg.class_for(*res_key)()
                 fill_required(empty)
                 assert res == empty
+                expected = 0 if key in activity.EMPTY_ANSWER_IDS else 327974
+                assert session.reply_status == expected, key
+            session.reply_status = 0
             # Asked twice, logged once.
             _answer(reg, handlers, session, key)
     assert with_status == {(5, 2319), (5, 2321), (5, 2037)}
     logged = [r for r in caplog.records if r.name == "loa.activity"]
     assert len(logged) == len(activity.CLOSED_IDS)
     assert session.outbox == []
+
+
+def test_status_less_closed_answer_carries_327974_in_the_header(reg, settings, cfg) -> None:
+    """OpenActivityQueryRes has no status field: the refusal rides in the header
+    (flag 2 at offset 16, the code at 20), so MMMsgDispatcher floats 327974
+    instead of running the success branch on an empty answer."""
+    key = (5, 2581)
+    res_key = msgmap.res_key(reg.ids, *key)
+    assert not _has_status(reg.class_for(*res_key)())
+    assert key not in activity.EMPTY_ANSWER_IDS
+    conn = connect(settings.db_path)
+    handlers = activity.handlers(reg, settings, conn, cfg)
+
+    async def scenario() -> list[bytes]:
+        server = Server(reg, settings, handlers, bind_host="127.0.0.1")
+        task, port = await _run_server(server)
+        client = await Client.connect(port)
+        await client.send(*key)
+        await client.send(5, 2319)  # a closed id whose Res has a status
+        raws = []
+        for _ in range(2):
+            header = await asyncio.wait_for(client.reader.readexactly(24), 5)
+            length = int.from_bytes(header[0:4], "little")
+            raws.append(header + await client.reader.readexactly(length))
+        await client.close()
+        await _stop(task)
+        return raws
+
+    first, second = asyncio.run(scenario())
+    conn.close()
+    assert int.from_bytes(first[8:10], "little") == res_key[0]
+    assert int.from_bytes(first[10:12], "little") == res_key[1]
+    assert int.from_bytes(first[16:20], "little") == 2
+    assert int.from_bytes(first[20:24], "little") == 327974  # 活动尚未开启或已结束
+    # the body-status Res keeps its own path into the header
+    assert int.from_bytes(second[16:20], "little") == 2
+    assert int.from_bytes(second[20:24], "little") == 327974
 
 
 def test_closed_responses_serialise(reg, world) -> None:

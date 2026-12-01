@@ -8,8 +8,12 @@ when the player taps an icon or a button (FunctionType.lua:1428-1437,
 1661-1669; AnniversaryCtr.lua:46,189; DiscountShopUI.lua:250,578;
 ExchangePanel.lua:100). A Res with a `status` answers 327974
 活动尚未开启或已结束, which MMMsgDispatcher floats as text and does not pass
-to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` cannot
-refuse, so it goes out empty, exactly like the zero stub it replaces.
+to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` goes
+out empty with session.reply_status = 327974, so the dispatcher puts the code
+in the header (flag 2 at offset 16, the code at 20) and Lua reads it as
+msg.status: the client floats 活动尚未开启或已结束 instead of running its
+success branch on an empty answer (O-W8-6). Run 23a row (c2): 5_2581 under the
+header refusal floats it, opens no window and leaves the city usable.
 
 One Wave 6 request the client sends gets its empty state here, not a closed
 answer (it has no Res); the system is not built:
@@ -42,6 +46,12 @@ from server.settings import Settings
 log = logging.getLogger("loa.activity")
 
 STATUS_CLOSED = 327974  # language.db 活动尚未开启或已结束
+
+# Status-less closed ids that must still go out with a clean header (A1's
+# exceptions). Empty: run 23a row (c) found no city button that reaches a
+# closed id except 5_2581, and row (c2) saw it float 327974 with no breakage
+# under the header refusal (docs/dev-loop.md, "Run 23a").
+EMPTY_ANSWER_IDS: frozenset[tuple[int, int]] = frozenset()
 
 CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
     (5, cmd) for cmd in (
@@ -92,7 +102,11 @@ def handlers(
                 )
             # stub_response sets status only where the Res has one, and runs
             # fill_required.
-            return stub_response(registry, *key, status=STATUS_CLOSED)
+            res = stub_response(registry, *key, status=STATUS_CLOSED)
+            has_status = any(fd.name == "status" for fd in res.DESCRIPTOR.fields)
+            if not has_status and key not in EMPTY_ANSWER_IDS:
+                session.reply_status = STATUS_CLOSED
+            return res
 
         return closed
 
