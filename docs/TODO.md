@@ -382,6 +382,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             The `5_2608` listener already re-asks and closes that chat (`FriendsChatUI.lua:319-330`), and
             the `del` mark-read (`FriendsMsgManager.lua:63-71`) has nothing to clear (bots never speak,
             `has_new_talk` is always false). Needs an emulator re-check.
+            The same rule takes the `reply` push off a successful `5_2613`: the search's `5_2614`
+            listener re-asks `5_2611` inside the open window (`FriendFindPanel.lua:186-195`), so the
+            push's re-ask would hit the same lock (read from the client, not seen in run 20, whose
+            search was the `abc` refusal). Cost: no dot on the city Friends button after an add from a
+            player's panel. `notify.friends_changed` stays, with no caller.
       - [ ] **The Divine Ruins hire tile floats no x04020**: `5_2348` without `rents` opens an empty
             selector silently. Read `SociatyRentLineUI` before any change (run 20 row 7).
       - [ ] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still

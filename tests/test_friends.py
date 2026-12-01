@@ -8,7 +8,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, grant_hero
-from server.modules import bots, friends, notify
+from server.modules import bots, friends
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -106,7 +106,7 @@ def test_query_lists_friends_offline_and_no_applications(reg, cfg, world) -> Non
     assert type(res).FromString(res.SerializeToString()) == res
 
 
-def test_apply_bot_name_adds_friend_and_pushes_reply(reg, cfg, world) -> None:
+def test_apply_bot_name_adds_friend_and_pushes_nothing(reg, cfg, world) -> None:
     conn, pid, _, session = world
     b = _bot(reg, cfg, conn, pid, 4)
     res = _apply(reg, world, b.nickname)
@@ -115,10 +115,10 @@ def test_apply_bot_name_adds_friend_and_pushes_reply(reg, cfg, world) -> None:
     rows = _friend_rows(conn, pid)
     assert [(r["friend_id"], r["name"], r["level"], r["avatar"], r["avatar_type"], r["added"])
             for r in rows] == [(b.player_id, b.nickname, b.level, b.avatar, b.avatar_type, T0)]
-    assert [(s, c) for s, c, _ in session.outbox] == [(5, 2008)]
-    push = session.outbox[0][2]
-    assert (push.ident, push.refer, list(push.data)) == (notify.IDENT_FRIENDS, b.player_id, [1.0])
-    assert push.flags == 0b100                       # the reply bit only
+    # No ident-20 `reply` push: from the search the 5_2614 listener re-asks
+    # 5_2611 (FriendFindPanel.lua:186-195) and the push would make the open
+    # window re-ask it again (FriendsChatUI.lua:343-356), as in run 20 row 2.
+    assert session.outbox == []
 
 
 @pytest.mark.parametrize("case", ["unknown", "own", "held_rank", "no_arena", "not_a_number"])
@@ -216,21 +216,13 @@ def test_accept_without_application_changes_nothing(reg, world, caplog, key, req
     assert [r.levelno for r in caplog.records if "338073" in r.getMessage()] == [logging.WARNING]
 
 
-def _then_raise(monkeypatch, module, name):
-    real = getattr(module, name)
-
-    def wrapped(*args, **kwargs):
-        real(*args, **kwargs)
-        raise RuntimeError("forced")
-
-    monkeypatch.setattr(module, name, wrapped)
-
-
-def test_failed_apply_rolls_back_row_and_push(reg, cfg, world, monkeypatch) -> None:
+def test_failed_apply_rolls_back_row(reg, cfg, world) -> None:
     conn, pid, _, session = world
     b = _bot(reg, cfg, conn, pid, 4)
-    _then_raise(monkeypatch, notify, "friends_changed")
-    with pytest.raises(RuntimeError):
+    conn.execute("CREATE TRIGGER forced AFTER INSERT ON friends"
+                 " BEGIN SELECT RAISE(ABORT, 'forced'); END")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
         _apply(reg, world, b.nickname)
     conn.commit()                                   # any later commit on the connection
     assert _friend_rows(conn, pid) == []

@@ -31,11 +31,14 @@ ids at 267-273):
   "<npc name> <rank>" (bots.py:259): the trailing integer is the rank, the
   bot at that rank is built and its nickname must match exactly. A match
   accepts at once (O-W6-1): the friend row is a snapshot of the bot as it is
-  now, and an ident-20 push with the `reply` bit (notify.friends_changed)
-  lights the friends button (manager/FriendsMsgManager.lua:47-86) and makes an
-  open window re-ask 5_2611 (run 20a row b). No `apply` push is ever sent:
-  the window turns its dot off on close unless the list holds an
-  application (run 20a outcome rule 2), and bots never apply.
+  now. No ident-20 push is sent. A `reply` push lights the friends button
+  (manager/FriendsMsgManager.lua:47-86) and makes an open window re-ask
+  5_2611 (run 20a row b), but the search lives in that window and its 5_2614
+  listener re-asks 5_2611 too, so the two re-asks would leave the send lock's
+  6 s timer armed and end in c00160, as the delete did (run 20 row 2). The
+  cost is the button's dot after an add from a player's panel; the window
+  turns it off on close anyway (run 20a outcome rule 2). Bots never apply,
+  so no `apply` push either.
 - 5_2619 FriendVerifyReq {id} when the action panel opens
   (AddFriendPanel.lua:223). FriendVerifyRes.friend_status: 0 好友, 1 I
   applied, 2 they applied, 3 陌生关系; the 5_2620 listener greys "Add" unless
@@ -95,7 +98,7 @@ import time
 from typing import Callable
 
 from server.config import Config
-from server.modules import bots, notify
+from server.modules import bots
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -215,7 +218,6 @@ def handlers(
                 " added) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (pid, b.player_id, b.nickname, b.level, b.avatar, b.avatar_type, int(clock())),
             )
-            notify.friends_changed(registry, session, b.player_id, reply=True)
 
         _write(session, step)
         log.info("5_2613 player %d: bot %r (rank %d, id %d) is a friend now",
