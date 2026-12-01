@@ -586,7 +586,8 @@ def test_patch30_lifts_the_chat_vip_gate(assets: Path) -> None:
 
 def test_patch31_search_float_waits_for_the_list(assets: Path) -> None:
     rel = "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua"
-    patch31 = [p for p in PATCHES if p.relpath == rel]
+    patch31 = [p for p in PATCHES
+               if p.relpath == rel and 'local txt = g_lan:getTxt("h05010")' in p.old]
     assert len(patch31) == 1
     stock = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
     assert stock.count(patch31[0].old) == 1
@@ -606,6 +607,23 @@ def test_patch31_search_float_waits_for_the_list(assets: Path) -> None:
     assert 'g_alertManager:floatMsg2(g_lan:getTxt("h05010"))' in panel
     assert ("g_alertManager:floatMsg(g_dataManager:getErrorMessage(327960), "
             "g_colorManager.C3_YELLOW)") in panel
+
+
+def test_patch34_search_takes_27_characters(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the text field and the OK check both take the longest bot name,
+    # "Silver Dragon Princess 2000" (27 characters)
+    assert "self.inputTfd:setMaxLength(27);" in panel
+    assert "setMaxLength(12)" not in panel
+    assert ("        if len > 27 then\n"
+            "            g_alertManager:popupMsg(g_dataManager:getErrorMessage(327964));\n"
+            ) in panel
+    assert "len > 6" not in panel
+    assert 'g_lan:getTxt("c00062")' not in panel
+    # patch 31's listener on the same file is still applied
+    assert 'g_socketListener:addEventListener("5_2612", function(target, event, list)' in panel
 
 
 def test_patch32_native_error_float_does_not_raise(assets: Path) -> None:

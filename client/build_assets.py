@@ -689,6 +689,26 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua",
           'g_socketListener:addEventListener("5_2034", self.getSimplePlayerInfoHdr, self);',
           'g_socketListener:addEventListener("5_2034", self.getSimplePlayerInfoHdr, self, true);'),
+    # 34. Friends search: FriendFindPanel capped the text field at 12
+    #     (:87-88) and its OK handler popped c00062 名字不能超过6个字 above 6
+    #     UTF-8 characters (:138-143) before sendMsg("5_2613") (:152), so a
+    #     bot's name ("<npc name> <rank>", server/modules/bots.py:259) never
+    #     reached the server, which matches a bot by its exact name since
+    #     O-W6-1 (run 21 row 2; O-W7-1, 01-12-2026). BOT_NAME_MAX = 27, the
+    #     longest bot name in the English config: 22 for "Silver Dragon
+    #     Princess" (cfg.stock_heroes() x hero_qualities() -> npc(), data/en,
+    #     01-12-2026) plus " 2000". The popup now reads 327964 名字过长, the
+    #     lookup MMMsgDispatcher.lua:112 and patch 31 use; c00062's "6" would
+    #     be wrong at the new limit. Player nicknames stay at 6
+    #     (server/modules/player.py:43).
+    Patch("scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
+          "    self.inputTfd:setMaxLength(12);\n",
+          "    self.inputTfd:setMaxLength(27);\n"),
+    Patch("scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
+          "        if len > 6 then\n"
+          '            g_alertManager:popupMsg(g_lan:getTxt("c00062"));\n',
+          "        if len > 27 then\n"
+          "            g_alertManager:popupMsg(g_dataManager:getErrorMessage(327964));\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
