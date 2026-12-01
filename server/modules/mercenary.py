@@ -4,8 +4,10 @@ QueryAllHeroMarketNewReq, 5_2433 QueryPlayerTeamReq (plan B2 Wave 6, task B5;
 O-W6-8, which closes O-W5-10).
 
 A guild of one has no other members whose heroes could be hired. So the
-player stations owned heroes for gold, the hire list is empty and nobody
-hires the player's heroes (rent_count 0, rent_incoming 0, renter 0).
+player stations owned heroes for gold and nobody hires the player's heroes
+(rent_count 0, rent_incoming 0, renter 0). The hire list offers arena bots'
+heroes instead (plan B2 Wave 8 B5, O-W8-9, hire_bots), still empty without
+a guild.
 
 What the client reads (Step 1, read-only; paths under
 .stock/assets/scripts/app/game/ unless noted):
@@ -110,6 +112,40 @@ STATUS_CALLBACK_CD = 333611   # 雇佣兵召回cd中
 
 MAIL_CALLBACK = 100130        # 佣兵召回通知
 GOLD_CATEGORY = 1
+
+# O-W8-9 (closes O-W6-8 alternative B): the hire list offers the bots of the
+# six arena ranks just above the player's (ranks 1..6 without an arena row).
+HIRE_BOTS = 6
+
+
+def hire_ranks(conn: sqlite3.Connection, pid: int) -> list[int]:
+    """The bot ranks of the hire list, nearest above the player first. Fewer
+    than six above (the top of the ladder) are filled with the nearest ranks
+    below; the player's own rank holds no bot (otherplayer._bot_at)."""
+    row = conn.execute("SELECT rank FROM arena WHERE player_id = ?", (int(pid),)).fetchone()
+    if row is None:
+        return list(range(1, HIRE_BOTS + 1))
+    own = int(row["rank"])
+    above = [r for r in range(own - 1, own - 1 - HIRE_BOTS, -1) if r >= 1]
+    below = [r for r in range(own + 1, own + 1 + HIRE_BOTS - len(above)) if r <= bots.LADDER]
+    return above + below
+
+
+def hire_bots(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int) -> list:
+    """(bot, its strongest hero's ClientFightUnit) for each hire rank; empty
+    without a guild (O-W8-9). Strongest is by bots.power at the bot's level,
+    which bots.bot stores as the unit's ability."""
+    player = conn.execute("SELECT guild_id FROM players WHERE id = ?", (int(pid),)).fetchone()
+    if player is None:
+        raise KeyError(f"players has no row {pid}")
+    if not int(player["guild_id"]):
+        return []
+    out = []
+    for rank in hire_ranks(conn, pid):
+        b = bots.bot(registry, cfg, conn, pid, rank)
+        heroes = [u for u in b.units if int(u.type) == bots.UNIT_TYPE_HERO]
+        out.append((b, max(heroes, key=lambda u: int(u.ability))))
+    return out
 
 
 def _var(cfg: Config, key: str) -> float:
@@ -297,18 +333,57 @@ def handlers(
         return None
 
     def hire_list(session: Session, req):
-        """5_2347 {op}: nobody to hire in a guild of one (an empty selector in the client)."""
+        """5_2347 {op}: one rent per hire bot, its strongest hero (O-W8-9);
+        empty without a guild. Free: no Lua reads a hire cost (the only
+        MERCENARIES_RENT_ARGS_0/1 are 出租收益, the lender's income)."""
+        pid = int(_player(session)["id"])
         res = M("QueryAllHeroMarketNewRes")(tech_mercenaries_strengthen_lvl=0)
+        for b, unit in hire_bots(registry, cfg, conn, pid):
+            res.rents.add(
+                entry=int(unit.refer), incoming=0, rent_incoming=0, rent_time=0,
+                rent_count=0, pos=0, hero_level=int(unit.level),
+                hero_quality=int(unit.quality), hero_star=int(unit.star),
+                hero_ability=int(unit.ability), renter_id=b.player_id,
+                renter_name=b.nickname, ifUsed=False, rent_day_count=0,
+                model=int(unit.model),
+            )
         fill_required(res)
         return res
 
+    def _bot_client_hero(unit):
+        """The ClientHero of a hire bot's fight unit (5_2433)."""
+        entry = int(unit.refer)
+        prototype = int(hero.quality_row_for(cfg, entry, int(unit.quality))["prototype"])
+        npc_row = cfg.npc(prototype)
+        if npc_row is None:
+            raise KeyError(f"npc_info has no row for prototype {prototype} (hero {entry})")
+        msg = M("ClientHero")(
+            id=0, entry=entry, prototype=prototype, quality=int(unit.quality),
+            star=int(unit.star), xp=0, level=int(unit.level),
+            ability=int(npc_row["ability"] or 0), max_level=int(unit.level),
+            model=int(unit.model),
+        )
+        msg.unit.CopyFrom(unit.unit)
+        msg.base_unit.CopyFrom(unit.unit)
+        msg.spells.extend(unit.spells)
+        fill_required(msg)
+        return msg
+
     def query_team(session: Session, req):
-        """5_2433 {player_id, heroes}: the player's own listed heroes; any other
-        id is empty."""
+        """5_2433 {player_id, heroes}: the player's own listed heroes, or the
+        rented hero of a hire bot (O-W8-9); any other id is empty."""
         player = _player(session)
         pid = int(player["id"])
         res = M("QueryPlayerTeamRes")()
         if int(req.player_id) != pid:
+            offer = next((u for b, u in hire_bots(registry, cfg, conn, pid)
+                          if b.player_id == int(req.player_id)), None)
+            for entry in req.heroes:
+                if offer is None or int(entry) != int(offer.refer):
+                    _warn("5_2433", pid, STATUS_NO_MERCENARY,
+                          f"player {int(req.player_id)} rents out no hero {int(entry)}")
+                    continue
+                res.heroes.add().CopyFrom(_bot_client_hero(offer))
             fill_required(res)
             return res
         for entry in req.heroes:

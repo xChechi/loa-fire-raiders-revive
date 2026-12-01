@@ -159,6 +159,40 @@ def support_hero_for(
     return int(float(raw))
 
 
+def _add_hired_units(registry, cfg, conn, player_id: int, req, res) -> None:
+    """The hired hero of a hire bot (plan B2 Wave 8 B5, O-W8-9) joins
+    team_base.units at position = its index in renter_units: the client looks
+    a hired unit up there (BattleFactoryBase.lua:171-224) and raises
+    BattleUnit.lua:3703 without it (run 23a rows d/d2). Any other renter or
+    hero is left out with a WARNING (Risk 9). The hired hero is not added to
+    fightAbility, the player's own power."""
+    # Imported here: mercenary imports this module.
+    from server.modules import mercenary
+
+    renter = int(req.renter)
+    offer = next((unit for b, unit in mercenary.hire_bots(registry, cfg, conn, player_id)
+                  if b.player_id == renter), None)
+    taken = {int(unit.position) for unit in res.team_base.units}
+    for slot, entry in enumerate(req.renter_units):
+        entry = int(entry)
+        if entry == 0:
+            continue
+        if offer is None or entry != int(offer.refer) or slot not in HERO_PLACES or slot in taken:
+            log.warning(
+                "5_2327 asks for hired hero %d in slot %d from renter %d, which is "
+                "not a hire bot's rented hero on a free place; it is left out",
+                entry, slot, renter,
+            )
+            continue
+        unit = res.team_base.units.add()
+        unit.CopyFrom(offer)
+        unit.position = slot
+        taken.add(slot)
+        log.info("5_2327 hired hero %d of bot %d joins at position %d", entry, renter, slot)
+    if offer is None and not any(int(v) for v in req.renter_units):
+        log.warning("5_2327 names renter %d with no hired unit; nothing is added", renter)
+
+
 def build_self_team_res(
     registry: Registry,
     cfg: Config,
@@ -235,11 +269,7 @@ def build_self_team_res(
             )
 
     if any(int(value) for value in req.renter_units) or int(req.renter):
-        log.warning(
-            "5_2327 asks for hired units (renter %d, renter_units %s); hiring is "
-            "not in Plan B1 and they are left out",
-            int(req.renter), [int(v) for v in req.renter_units],
-        )
+        _add_hired_units(registry, cfg, conn, player_id, req, res)
 
     base.id = player_id
     base.source = 0

@@ -217,6 +217,64 @@ def test_a_hired_unit_is_refused_and_logged(reg, cfg, world, caplog) -> None:
     assert "renter" in caplog.text.lower() or "hire" in caplog.text.lower()
 
 
+def _join_guild(conn, pid) -> None:
+    cur = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', 0)", (pid,))
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (cur.lastrowid, pid))
+    conn.commit()
+
+
+def test_query_self_team_builds_the_hired_bot_unit(reg, cfg, world, caplog) -> None:
+    """Run 23a rows d/d2: the client looks the hired unit up in team_base.units
+    by position == its index in renter_units (BattleFactoryBase.lua:171-224);
+    without it BattleUnit.lua:3703 raises and the fight never starts."""
+    from server.modules import bots, mercenary
+
+    conn, pid, _row_id, handlers, session = world
+    _join_guild(conn, pid)
+    b, offer = mercenary.hire_bots(reg, cfg, conn, pid)[3]
+    req = _req(reg, [0, HERO, 0, 0, 0, 0, 0], fight_type=17)
+    req.renter = b.player_id
+    req.renter_units[6] = int(offer.refer)
+    with caplog.at_level("WARNING"):
+        res = handlers[(5, 2327)](session, req)
+    assert [(u.position, u.refer) for u in res.team_base.units] == [
+        (1, HERO), (6, int(offer.refer))]
+    hired = res.team_base.units[1]
+    assert hired.type == bots.UNIT_TYPE_HERO
+    assert (hired.level, hired.star, hired.quality, hired.ability) == (
+        offer.level, offer.star, offer.quality, offer.ability)
+    assert hired.unit.max_hp == offer.unit.max_hp
+    # the hired hero is not the player's power
+    assert res.team_base.fightAbility == 1000
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+    res.SerializeToString()
+
+
+def test_unknown_renter_is_ignored_with_a_warning(reg, cfg, world, caplog) -> None:
+    """Risk 9: a bot outside the six (or a hero it does not rent out) keeps
+    the WARNING and the hired units are left out."""
+    from server.modules import bots, mercenary
+
+    conn, pid, _row_id, handlers, session = world
+    _join_guild(conn, pid)
+    b, offer = mercenary.hire_bots(reg, cfg, conn, pid)[0]
+    req = _req(reg, [0, HERO, 0, 0, 0, 0, 0])
+    req.renter = bots.BOT_OBJ_BASE + 7      # ranks 1..6 without an arena row
+    req.renter_units[6] = int(offer.refer)
+    with caplog.at_level("WARNING"):
+        res = handlers[(5, 2327)](session, req)
+    assert [u.refer for u in res.team_base.units] == [HERO]
+    assert str(bots.BOT_OBJ_BASE + 7) in caplog.text
+    caplog.clear()
+    req.renter = b.player_id
+    req.renter_units[6] = 303000 if int(offer.refer) != 303000 else 300000
+    with caplog.at_level("WARNING"):
+        res = handlers[(5, 2327)](session, req)
+    assert [u.refer for u in res.team_base.units] == [HERO]
+    assert str(int(req.renter_units[6])) in caplog.text
+
+
 # ---------------------------------------------------------------------------
 # The stock support hero of the newbie fights (variables.NEW_FIGHT_HELP_HERO).
 # npc_info 1103009 冰雪女皇, level 6, and the memo of the variable says

@@ -226,13 +226,76 @@ def test_callback_mails_100130_with_gold(reg, cfg, world):
                         (pid,)).fetchone()[0] == gold_before
 
 
-def test_hire_list_empty(reg, world):
+def _arena_rank(conn, pid, rank):
+    conn.execute("INSERT INTO arena (player_id, rank, best_rank) VALUES (?, ?, ?)",
+                 (pid, rank, rank))
+    conn.commit()
+
+
+def _hire_list(reg, world, op=1):
     _, _, h, session, _ = world
+    return h[(5, 2347)](session, _req(reg, "QueryAllHeroMarketNewReq", op=op))
+
+
+def test_hire_list_holds_six_bots_above_the_player(reg, world):
+    """O-W8-9: one rent per bot of the six arena ranks just above the player's."""
+    conn, pid, _, _, _ = world
+    _arena_rank(conn, pid, 1805)
     for op in (0, 1):
-        res = h[(5, 2347)](session, _req(reg, "QueryAllHeroMarketNewReq", op=op))
-        assert len(res.rents) == 0
+        res = _hire_list(reg, world, op)
+        assert [r.renter_id for r in res.rents] == [
+            bots.BOT_OBJ_BASE + rank for rank in range(1804, 1798, -1)]
         assert res.tech_mercenaries_strengthen_lvl == 0
         assert res.SerializeToString() is not None
+
+
+def test_hire_list_without_arena_row_uses_ranks_1_to_6(reg, world):
+    res = _hire_list(reg, world)
+    assert [r.renter_id for r in res.rents] == [
+        bots.BOT_OBJ_BASE + rank for rank in range(1, 7)]
+
+
+def test_hire_list_near_the_top_fills_from_below(reg, world):
+    """Fewer than six ranks above the player: the nearest ranks below fill
+    the list, the player's own rank is never a bot."""
+    conn, pid, _, _, _ = world
+    _arena_rank(conn, pid, 3)
+    assert [r.renter_id - bots.BOT_OBJ_BASE for r in _hire_list(reg, world).rents] == [
+        2, 1, 4, 5, 6, 7]
+
+
+def test_rent_hero_is_the_bots_strongest(reg, cfg, world):
+    conn, pid, _, _, _ = world
+    res = _hire_list(reg, world)
+    assert len(res.rents) == 6
+    for rent in res.rents:
+        b = bots.bot(reg, cfg, conn, pid, rent.renter_id - bots.BOT_OBJ_BASE)
+        heroes = [u for u in b.units if u.type == bots.UNIT_TYPE_HERO]
+        best = max(heroes, key=lambda u: u.ability)
+        assert rent.entry == best.refer
+        assert rent.hero_ability == best.ability == max(u.ability for u in heroes)
+        assert (rent.hero_level, rent.hero_quality, rent.hero_star) == (
+            best.level, best.quality, best.star)
+        assert rent.hero_level == 40
+        assert rent.model == best.model
+        assert rent.renter_name == b.nickname
+
+
+def test_bot_hero_view_answers_client_hero(reg, world):
+    _, _, h, session, _ = world
+    rent = _hire_list(reg, world).rents[2]
+    res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=rent.renter_id,
+                                     heroes=[rent.entry]))
+    assert [x.entry for x in res.heroes] == [rent.entry]
+    view = res.heroes[0]
+    assert (view.level, view.quality, view.star) == (
+        rent.hero_level, rent.hero_quality, rent.hero_star)
+    assert view.unit.max_hp > 0
+    assert res.SerializeToString() is not None
+    # a hero the bot does not rent out answers nothing
+    res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=rent.renter_id,
+                                     heroes=[NOT_OWNED]))
+    assert len(res.heroes) == 0
 
 
 def test_query_team_own_heroes_only(reg, world):
@@ -240,7 +303,8 @@ def test_query_team_own_heroes_only(reg, world):
     res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=pid,
                                      heroes=[HERO_B, NOT_OWNED]))
     assert [x.entry for x in res.heroes] == [HERO_B]
-    res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=2000000004,
+    # rank 7 is outside the six bots of a player without an arena row (1..6)
+    res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=2000000007,
                                      heroes=[HERO_B]))
     assert len(res.heroes) == 0
 
