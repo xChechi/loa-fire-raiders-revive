@@ -1844,6 +1844,66 @@ Copies (all in `C:/tmp/loa-run19/`, never served from `data/`): `prep-c72.db` (r
 Helpers as run 18 with paths changed. Frames: `C:/tmp/loa-run19/frames/` (43 frames, JPEG q85; not
 copied into `docs/screens/`).
 
+### Run 20a (01-12-2026): what the client does with a body status and with social pushes (Plan B2 Wave 6 A1)
+
+Same AVD `LOA_API30` (still up from run 19, qemu pid 40888, no reboot), same APK (patch-29 build,
+no rebuild). Server: `master` HEAD **`3afa901`**, exported with `git archive HEAD` into
+`C:/tmp/loa-w6a1/srv/` (`settings.toml` copied from run 19, no junctions). The launcher is
+`srv/probe_a1.py`, run 8's `throwaway_server.py` plus four temporary handlers wrapped over
+`build_handlers`, **in the export only**: `7_3017` answers `ArenaResetCdRes {status 331010}` and
+changes nothing; `5_2611` answers the empty `5_2612` and, on the session's first ask only, queues a
+`5_2008` ident 20 (`refer` 2000000004, flags `0x4` = the `reply` bit, `data [1]`) and a `5_2458`
+`TalkSpeakNotify {channel 2}`; `11_2009 {channel 0}` answers one `TalkSpeakNotify` of the player's.
+The once-per-session guard on `5_2611` is there because the ident-20 push makes the client re-ask
+`5_2611`, which would loop. Two launches: **launch 1** as the plan says (words `"QA-DELETE-ME"`, the
+friend line spoken by the player to 2000000004); **launch 2** (`PROBE_VARIANT=xml`) with the words
+wrapped the way the client wraps its own (`ChatRoom:getXMLFormatStr`, `ChatRoom.lua:1297-1303`) and
+the friend line spoken by bot 2000000004 ("Cerberus 4") to the player. Launch 1 served
+`throwaway-c72.db`, launch 2 `throwaway-c72-xml.db`, both copies of run 19's `prep-c72.db` (SHA-1
+`ddcb915a...`, level 72, arena rank 1805, guild 1; no row inserted). `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `08:37:19` and the same at `08:48:50`. The rows ran
+from `08:40` to `08:48`. Single deliberate taps, each followed by a screenshot.
+
+**Outcome: the "Status" claim holds. `ArenaResetCdRes` arrives with `status = 331010` in its body
+and the client floats "Cooldown cleared" (its success text d00088) and clears its own cooldown,
+while the server kept the cooldown and the diamonds. The ident-20 push works: the client logs the
+`reply` change, lights the friends button (23 → 1) and re-asks `5_2611`. A friend line arrives as
+`friend_chat_msg`, but one spoken by the player with no friend open raises a Lua error. The history
+line raises a Lua error with plain words and shows in the city strip and the World tab once the
+words are wrapped as the client wraps them.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | Arena: one fight, then Reset → a body status | **NO error float** (the success branch runs) | `08:42:04 7_3011 player 1 (power 39084) vs bot 1714 (power 28091): win, rank 1805 -> 1714, report 12, 1592 diamonds`; Victory, Best Rank 1805 → 1714; cooldown 01:43 with "重置 100". Reset → "Spend 100 Diamonds to clear the cooldown?" → OK: `08:43:42 WARNING loa.probe PROBE 7_3017 player 1: answering ArenaResetCdRes status 331010, nothing changed`. Logcat: `id_7_3018` / `ArenaResetCdRes` unpacked as `"status" = 331010`, then `[MMMsgDispatcher:onNetMessage] key=7_3018, ... len=4`. On screen: **"Cooldown cleared"** floats in yellow and the panel drops the cooldown; diamonds stay 51,981 on screen. No 331010 text (没有战斗冷却). The copy after launch 1: `arena.cd_until` 1796107503 (still running), diamonds 51,981 (no 100 taken). `LUA ERROR` 0. | `r1-02-arena`, `r1-06-after`, `r1-07-reset-dialog`, `r1-08-reset-ok`, `r1-09-reset-after`, `logcat-r1-reset.txt`, `db-after-launch1.db` |
+| (b) | Friends: the ident-20 push | **PASS** (re-ask and red point) | City → Friends: `08:44:33 PROBE 5_2611 #1 ... queued 5_2008 ident 20 flags 0x4 refer 2000000004 data [1] and 5_2458 ...`, then `PROBE 5_2611 #2 player 1: empty 5_2612 only`, the client's re-ask. Logcat: `key=5_2008 ... len=26`, `好友有变化>>>>`, `reply->changed :>>.................. > 1`, `收到好友变化消息：` (both listeners), `id_5_2611` sent again, `tempId is << 23<<<<1`, `--好友聊天的小红点 1`. The window reads "No friends yet", Friends 0/50. On close `FriendsChatUI:onBackHandler` sets 23 back to 0 (`隐藏小红点`, `--好友聊天的小红点 0`), because the list holds no application and no unread line (`FriendsChatUI.lua:589-600`), so the city button shows no dot after launch 1. Launch 2 (same push plus a bot's line): the dot stays on the city Friends button after close. | `r2-02-friends`, `r2-03-city-after-friends`, `r4-04-city-after-friends-xml`, `logcat-r2-friends.txt`, `logcat-r2-close.txt` |
+| (c) | Friends: the `5_2458` friend line | **PARTIAL**: `friend_chat_msg` is dispatched; the player's own line raises | Launch 1 (speaker = the player, target 2000000004): `key=5_2458 ... len=47`, `隐藏小红点`, then `FriendsChatUI.lua:178` runs (the `friend_chat_msg` listener: the speaker is the player, so it calls `addOneMsg` → `选中好友获取数据失败`, and dispatches `update_unread_friendid` with `id = self.curFriendID`, which is nil with no friend open) → **`LUA ERROR: FriendsMsgManager.lua:101: table index is nil`** in `readMsgByFriendID`. Nothing drawn. Launch 2 (speaker bot 2000000004, target the player, XML words): `显示小红点`, `--好友聊天的小红点 1`, `LUA ERROR` 0; nothing drawn (2000000004 is not in the list), the dot stays after close. | `logcat-r2-friends.txt`, `logcat-r4-friends-xml.txt`, `logcat-r4-close-xml.txt` |
+| (d) | City chat: one history line on channel 0 | **FAIL** with plain words / **PASS** with the client's XML | Launch 1: `08:40:20 PROBE 11_2009 channel 0 ... 'QA-DELETE-ME'`; logcat `key=11_2010, ... len=46` → **`LUA ERROR: StringLib.lua:647: attempt to perform arithmetic on local 'index' (a nil value)`** in `insert` ← `GameMainChatPanel.lua:282 dealWithTalkSpeakNotify` (it looks for `>` in the words, `:279-282`) ← `dealWithQueryHistoryTalkRes`. City strip empty; Chat → World tab empty. Launch 2: words `<content> <text value='QA-DELETE-ME' color ='16770048' tag='1'/> </content>` → `LUA ERROR` 0, the city strip reads **"stefan: QA-DELETE-ME"** and Chat → World shows the line as the player's own green bubble. | `r0-01-city`, `r3-01-chat`, `r4-01-city-xml`, `r4-02-chat-xml`, `logcat-r0-login.txt`, `logcat-r4-login-xml.txt`, `logcat-r4-chat-xml.txt` |
+| greps | Server and logcat | server 0 / logcat 3, all from the probe | `grep -cE "Traceback\|ERROR"` = **0** in `server-c72.err.log` (44 lines), `server-c72-xml.err.log` (28 lines) and both `.out.log`. No "no handler" line. `FATAL` 0 in all 10 captures. `LUA ERROR`: `logcat-r0-login.txt` 1 (the (d) history line), `logcat-r2-friends.txt` 1 (the (c) own line; `logcat-r2-close.txt` is the same window, 1), every other capture 0, launch 2 all 0. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) does not float**: the "Status" design stands as written. A refusal of a Res that carries
+   only `status` is worse than silent: the client runs its success branch (here it floats "Cooldown
+   cleared" and drops a cooldown the server still holds). Each refusal must give the client the
+   true state in another way (a push, or the next query's answer).
+2. **(b) holds**: B1 keeps the ident-20 push; it re-asks `5_2611` and lights button 23. The
+   friends window turns the dot off on close unless the fresh list holds an application or an
+   unread line, so an `apply` push must come with a list whose `apply_friends` holds the sender.
+3. **(d) holds with the client's own markup**: B2 keeps the history, stores and echoes `words`
+   exactly as the client sent them (already wrapped by `getXMLFormatStr`), and never sends a bare
+   string; a line without `>` raises in `GameMainChatPanel.lua:282`.
+4. **(c), for B1's friend talk**: push a `5_2458 {channel 2}` whose `speakerId` is the player only
+   in answer to the player's own `5_2609` (a friend is open then); an unsolicited one with the
+   player as speaker and no friend open raises `FriendsMsgManager.lua:101`. Lines from the other
+   player are safe at any time and light the dot.
+
+Copies (all in `C:/tmp/loa-w6a1/`, never served from `data/`): `prep-c72.db` (run 19's, SHA-1
+`ddcb915a...`, unchanged), `throwaway-c72.db`, `throwaway-c72-xml.db`, `db-after-launch1.db`,
+`db-after-launch2.db`; `QA-DELETE-ME-prep-c72.txt`. Logs: `server-c72`, `server-c72-xml`
+(`.err.log`/`.out.log`), `logcat-*.txt` (10), `sha1-before.txt`, `sha1-after.txt`. Helpers as run
+19 with paths changed. Frames: `C:/tmp/loa-w6a1/frames/` (17 frames, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

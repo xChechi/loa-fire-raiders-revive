@@ -338,6 +338,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             reached (Trial carousel, level 25); runs 18-19 did not retest it.
       - [ ] `grant_prizes(commit=False)` still commits through `mail.deliver` on item overflow and
             through `db.add_player_xp` for an xp prize; unreachable for the arena (diamonds only).
+      **Status 01-12-2026 (run 20a = Wave 6 A1 in `docs/dev-loop.md` section 7; export of `3afa901`,
+      `data/player.db` SHA-1 unchanged):** a body status does not float (`ArenaResetCdRes` 331010 →
+      "Cooldown cleared", success branch), so "Status" stands; the ident-20 push re-asks `5_2611` and
+      lights button 23 (B1 keeps it); history lines show only with the client's XML-wrapped `words`
+      (B2 echoes them verbatim); a `5_2458` friend line spoken by the player with no friend open
+      raises `FriendsMsgManager.lua:101`.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
