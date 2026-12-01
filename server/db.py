@@ -411,6 +411,59 @@ CREATE TABLE IF NOT EXISTS gve_chapter_prizes (
     entry     INTEGER NOT NULL,
     PRIMARY KEY (player_id, chapter, position)
 );
+-- Wave 6 A2 (plan B2 Wave 6, "Schema changes"). B1: the bots the player has
+-- befriended, a snapshot of each row as FriendQueryRes.Player shows it, and
+-- the friend-talk lines (speaker is a player id, created epoch seconds).
+CREATE TABLE IF NOT EXISTS friends (
+    player_id   INTEGER NOT NULL,
+    friend_id   INTEGER NOT NULL,
+    name        TEXT    NOT NULL,
+    level       INTEGER NOT NULL,
+    avatar      INTEGER NOT NULL,
+    avatar_type INTEGER NOT NULL,
+    added       INTEGER NOT NULL,
+    PRIMARY KEY (player_id, friend_id)
+);
+CREATE TABLE IF NOT EXISTS friend_talks (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    friend_id INTEGER NOT NULL,
+    speaker   INTEGER NOT NULL,
+    content   TEXT    NOT NULL,
+    created   INTEGER NOT NULL
+);
+-- B2: world and guild lines, body = the serialized TalkSpeakNotify.
+CREATE TABLE IF NOT EXISTS chat_lines (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    channel   INTEGER NOT NULL,
+    body      BLOB    NOT NULL,
+    created   INTEGER NOT NULL
+);
+-- B4: one live banquet per player (deleted when it settles) and the day's
+-- create/join counts (day = day_key(5)).
+CREATE TABLE IF NOT EXISTS picnics (
+    player_id  INTEGER PRIMARY KEY,
+    guild_id   INTEGER NOT NULL,
+    idx        INTEGER NOT NULL,
+    mode       INTEGER NOT NULL,
+    created    INTEGER NOT NULL,
+    cook_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS picnic_daily (
+    player_id     INTEGER PRIMARY KEY,
+    day           TEXT    NOT NULL DEFAULT '',
+    created_count INTEGER NOT NULL DEFAULT 0,
+    join_count    INTEGER NOT NULL DEFAULT 0
+);
+-- B5: the heroes stationed in the guild camp, one per mercenarise_info slot.
+CREATE TABLE IF NOT EXISTS camp (
+    player_id  INTEGER NOT NULL,
+    pos        INTEGER NOT NULL,
+    hero_entry INTEGER NOT NULL,
+    since      INTEGER NOT NULL,
+    PRIMARY KEY (player_id, pos)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -640,6 +693,18 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("players", "guild_money", "INTEGER NOT NULL DEFAULT 0"),
     ("players", "guild_level_time", "INTEGER NOT NULL DEFAULT 0"),
     ("players", "toparena_money", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 6 A2, the Phase B groundwork. B3 spar: spars used and their
+    # day_key(5) (ClientDailyStats.pk_num, O-W6-5). B2 chat: the
+    # TalkIgnoreLevelReq settings and the world lines sent on world_talk_day.
+    ("players", "spar_used", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "spar_day", "TEXT NOT NULL DEFAULT ''"),
+    ("players", "talk_ignore_level", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "talk_lang_closed", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "world_talks", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "world_talk_day", "TEXT NOT NULL DEFAULT ''"),
+    # A3, O-W6-7: the part of guild_daily.activity that came from spent
+    # energy (USE_ENERGY_CALC_ACTIVITY); the arena cap applies to the rest.
+    ("guild_daily", "energy_activity", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

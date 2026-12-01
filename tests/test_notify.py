@@ -252,3 +252,19 @@ def test_hero_mask_fits_fixed64(reg) -> None:
     (_, _, msg) = session.outbox[0]
     assert len(msg.data) == 60
     msg.SerializeToString()
+
+
+def test_friends_changed_notify_shape(reg) -> None:
+    """Ident 20 NOTIFICATION_FRIENDS_CHANGE (RoleData.lua:37, 350-353):
+    refer is the other player's id, flag bits 1-4 are apply, del, reply,
+    linestate (RoleData.lua:373) and each set bit takes one data value."""
+    session = Session(writer=None, peer="t", bound_port=0)
+    notify.friends_changed(reg, session, 2000000004, reply=True)
+    (service, cmd, msg) = session.outbox[0]
+    assert (service, cmd) == (5, 2008)
+    assert (msg.ident, msg.refer, msg.flags) == (20, 2000000004, 0b100)
+    assert list(msg.data) == [1.0]
+    msg.SerializeToString()
+    notify.friends_changed(reg, session, 2000000005, apply=True, delete=True)
+    (_, _, both) = session.outbox[1]
+    assert (both.refer, both.flags, list(both.data)) == (2000000005, 0b11, [1.0, 1.0])

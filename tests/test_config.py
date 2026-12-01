@@ -745,3 +745,24 @@ def test_stock_heroes_and_angels_read_once(monkeypatch) -> None:
         assert len(c.hero_qualities(100000)) == len(qualities) > 0
     finally:
         c.close()
+
+
+# --- Wave 6 A2 (plan B2 Wave 6) ------------------------------------------------
+def test_config_picnic_mode_is_text_cast(cfg: Config) -> None:
+    """guild_picnic_info.mode is TEXT ('1', '2'); the lookup casts it and a
+    mode the table does not hold raises KeyError."""
+    row = cfg.picnic_mode(1)
+    assert (int(row["capacity"]), int(row["price_arg0"]), int(row["treasure"])) == (
+        4, 1000, 1100000)
+    assert int(cfg.picnic_mode(2)["capacity"]) == 6
+    with pytest.raises(KeyError, match="guild_picnic_info"):
+        cfg.picnic_mode(3)
+
+
+def test_config_mercenary_slots_four_rows(cfg: Config) -> None:
+    """mercenarise_info, keyed on entry, in idx order: slots 1-2 open
+    (open_type 1), 3-4 need VIP 5 / 8 and level 50 (open_type 2)."""
+    rows = cfg.mercenary_slots()
+    assert [int(r["idx"]) for r in rows] == [1, 2, 3, 4]
+    assert [(int(r["vip_need"]), int(r["level_need"]), int(r["open_type"])) for r in rows] == [
+        (0, 0, 1), (0, 0, 1), (5, 50, 2), (8, 50, 2)]

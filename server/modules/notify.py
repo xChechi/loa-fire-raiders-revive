@@ -2,7 +2,7 @@
 
 5_2008 ClientNotification idents (RoleData.lua:21-38): 1 player, 2 hero,
 3 angel, 4 item, 6 task, 7 mail, 9 hero base unit, 10 red points, 11 arena
-rank (RoleData.lua:29). Idents 1, 2, 3, 9, 10 and 11 share the byte-indexed
+rank (RoleData.lua:29), 20 friends (RoleData.lua:37). Idents 1, 2, 3, 9, 10 and 11 share the byte-indexed
 flag mask of flags_for, each over its own field order.
 
 These are notify ids with no paired Req, so they are queued on the session and
@@ -27,6 +27,10 @@ IDENT_MAIL = 7
 IDENT_BASE = 9
 IDENT_RED_POINT = 10
 IDENT_ARENA = 11
+IDENT_FRIENDS = 20      # NOTIFICATION_FRIENDS_CHANGE, RoleData.lua:37
+
+# RoleData:onFriendDataChange keyList, RoleData.lua:373, verbatim and in order.
+FRIEND_FIELDS = ("apply", "del", "reply", "linestate")
 
 # ClientPlayer.PLAYER_FIELD_DIC, verbatim and in order. The 1-based index into
 # this tuple is the bit RoleData:onPlayerInfoChange tests.
@@ -221,6 +225,24 @@ def arena_rank_changed(registry: Registry, session: Session, rank: int) -> None:
         ident=IDENT_ARENA, flags=flags_for(["rank"], ("rank",))
     )
     msg.data.append(float(rank))
+    fill_required(msg)
+    session.queue(5, 2008, msg)
+
+
+def friends_changed(
+    registry: Registry, session: Session, friend_id: int, *,
+    apply: bool = False, delete: bool = False, reply: bool = False,
+) -> None:
+    """Ident 20 NOTIFICATION_FRIENDS_CHANGE (RoleData.lua:37, 350-353):
+    RoleData:onFriendDataChange (RoleData.lua:366-390) walks the bits of
+    keyList {"apply","del","reply","linestate"} (:373) in order and takes one
+    data value per set bit. `refer` is the other player's id."""
+    names = [n for n, on in (("apply", apply), ("del", delete), ("reply", reply)) if on]
+    msg = registry.message_class("ClientNotification")(
+        ident=IDENT_FRIENDS, flags=flags_for(names, FRIEND_FIELDS), refer=int(friend_id)
+    )
+    for _ in names:
+        msg.data.append(1.0)
     fill_required(msg)
     session.queue(5, 2008, msg)
 

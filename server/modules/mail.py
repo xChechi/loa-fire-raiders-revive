@@ -49,10 +49,11 @@ def attachments_of(row: sqlite3.Row) -> list[tuple[int, int, int]]:
 
 def deliver(
     conn: sqlite3.Connection, cfg: Config, pid: int, entry: int, attachments,
-    now: int, body: str = "",
+    now: int, body: str = "", commit: bool = True,
 ) -> int:
     """Store one mail built on mail_info(entry) and return its id. The caller
-    queues notify.mail_arrived when a session is at hand."""
+    queues notify.mail_arrived when a session is at hand. commit=False only
+    inserts, so the caller's own commit (or rollback) covers it (3ec30f8)."""
     template = cfg.mail_template(entry)
     if template is None:
         raise KeyError(f"mail_info has no row for mail {entry}")
@@ -66,7 +67,8 @@ def deliver(
             int(now) + int(template["expires"] or 0) * DAY,
         ),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     log.info("mail %d (template %d) delivered to player %d: %s",
              cur.lastrowid, entry, pid, triples)
     return int(cur.lastrowid)

@@ -866,3 +866,31 @@ def test_arena_rank_changed_notify_shape(reg) -> None:
     assert (service, cmd) == (5, 2008)
     assert (msg.ident, msg.flags, list(msg.data)) == (11, 1, [1873.0])
     msg.SerializeToString()
+
+
+# --- Wave 6 A2: pk_num, the spars left today (O-W6-5) -------------------------
+
+def test_daily_stats_pk_num_full_on_a_new_day(reg, cfg, row) -> None:
+    """ClientDailyStats.pk_num (field 21) is ChallengeRoleDetailInfo's
+    challengeNum. A spar_day that is not today's 05:00 key reads SPAR_DAILY;
+    nothing is written."""
+    conn, r = row
+    pid = int(r["id"])
+    assert _query(reg, cfg, conn).stats.pk_num == player.SPAR_DAILY == 10
+    conn.execute(
+        "UPDATE players SET spar_used = 4, spar_day = '2000-01-01' WHERE id = ?", (pid,))
+    conn.commit()
+    assert _query(reg, cfg, conn).stats.pk_num == player.SPAR_DAILY
+    assert int(find_player(conn, "stefan")["spar_used"]) == 4
+
+
+def test_daily_stats_pk_num_after_two_spars(reg, cfg, row) -> None:
+    from server import db
+
+    conn, r = row
+    conn.execute(
+        "UPDATE players SET spar_used = 2, spar_day = ? WHERE id = ?",
+        (db.day_key(5), int(r["id"])))
+    conn.commit()
+    assert _query(reg, cfg, conn).stats.pk_num == player.SPAR_DAILY - 2 == 8
+    assert player.SPAR_CD == 60

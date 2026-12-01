@@ -615,6 +615,21 @@ class Config:
             raise ValueError(f"guildlevel rank prize kind {kind!r} is not 'one' or 'all'")
         return self._tier(tables[kind], "drops", rank)
 
+    # --- Wave 6 (plan B2 Wave 6, A2) ------------------------------------------
+    def picnic_mode(self, mode: int):
+        """guild_picnic_info by mode (2 rows). Every column is TEXT, mode
+        too ('1', '2'), so it is cast; the caller casts the values it reads."""
+        return self._row_or_raise(
+            "guild_picnic_info", "WHERE CAST(mode AS INTEGER) = ?", (int(mode),))
+
+    def mercenary_slots(self) -> list:
+        """mercenarise_info (4 rows keyed on entry: idx, vip_need, level_need,
+        open_type) in idx order."""
+        rows = self._all("mercenarise_info", "mercenarise_info", "ORDER BY idx", ())
+        if not rows:
+            raise KeyError("mercenarise_info has no rows")
+        return rows
+
     def stock_heroes(self) -> list:
         """hero_info rows (by entry) whose every hero_quality prototype has an
         npc_info row with all its spells in spell_info, the heroes a bot can

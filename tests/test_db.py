@@ -916,8 +916,9 @@ WAVE5_TABLES = {
     "guilds": {"id", "owner", "name", "level", "exp", "announcement", "is_review",
                "review_lv", "created"},
     "guild_techs": {"guild_id", "building", "effect_type", "level", "exp"},
+    # energy_activity joined in Wave 6 A2 (O-W6-7).
     "guild_daily": {"player_id", "day", "gold_donations", "diamond_donations",
-                    "activity", "active_rewards"},
+                    "activity", "active_rewards", "energy_activity"},
     "gve": {"player_id", "chapter", "used", "bought", "day", "best_score", "total_score"},
     "gve_levels": {"player_id", "level", "progress", "prize_status"},
     "gve_chapter_prizes": {"player_id", "chapter", "position", "entry"},
@@ -1006,5 +1007,109 @@ def test_wave4_world_migrates_without_loss(tmp_path) -> None:
     for player in conn.execute("SELECT * FROM players"):
         assert [int(player[n]) for n in WAVE5_PLAYER_COLUMNS] == [0, 0, 0, 0, 0]
     for table in WAVE5_TABLES:
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
+    conn.close()
+
+
+# --- Wave 6 A2, the schema groundwork (plan B2 Wave 6, "Schema changes") --------
+WAVE6_PLAYER_COLUMNS = {
+    # B3 spar (O-W6-5) and B2 chat (TalkIgnoreLevelReq, the world-line count).
+    "spar_used": ("INTEGER", "0"), "spar_day": ("TEXT", "''"),
+    "talk_ignore_level": ("INTEGER", "0"), "talk_lang_closed": ("INTEGER", "0"),
+    "world_talks": ("INTEGER", "0"), "world_talk_day": ("TEXT", "''"),
+}
+WAVE6_TABLES = {
+    "friends": {"player_id", "friend_id", "name", "level", "avatar", "avatar_type",
+                "added"},
+    "friend_talks": {"id", "player_id", "friend_id", "speaker", "content", "created"},
+    "chat_lines": {"id", "player_id", "channel", "body", "created"},
+    "picnics": {"player_id", "guild_id", "idx", "mode", "created", "cook_count"},
+    "picnic_daily": {"player_id", "day", "created_count", "join_count"},
+    "camp": {"player_id", "pos", "hero_entry", "since"},
+}
+
+
+def test_wave6_tables_and_columns_exist(tmp_path) -> None:
+    import pytest
+
+    conn = connect(tmp_path / "player.db")
+    cols = _columns(conn, "players")
+    for name, (kind, default) in WAVE6_PLAYER_COLUMNS.items():
+        assert name in cols, name
+        assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+            kind, 1, default), name
+    daily = _columns(conn, "guild_daily")["energy_activity"]
+    assert (daily["type"], daily["notnull"], daily["dflt_value"]) == ("INTEGER", 1, "0")
+    for table, names in WAVE6_TABLES.items():
+        assert set(_columns(conn, table)) == names, table
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    row = conn.execute("SELECT * FROM players").fetchone()
+    assert [row[n] for n in WAVE6_PLAYER_COLUMNS] == [0, "", 0, 0, 0, ""]
+    conn.execute("INSERT INTO guild_daily (player_id) VALUES (?)", (pid,))
+    assert conn.execute("SELECT energy_activity FROM guild_daily").fetchone()[0] == 0
+    conn.execute(
+        "INSERT INTO friends (player_id, friend_id, name, level, avatar, avatar_type, added)"
+        " VALUES (?, 2000000004, 'bot', 50, 1, 1, 1)", (pid,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO friends (player_id, friend_id, name, level, avatar, avatar_type,"
+            " added) VALUES (?, 2000000004, 'bot', 50, 1, 1, 2)", (pid,))
+    line = conn.execute(
+        "INSERT INTO chat_lines (player_id, channel, body, created) VALUES (?, 0, ?, 1)",
+        (pid, b"\x08\x00")).lastrowid
+    stored = conn.execute("SELECT body FROM chat_lines WHERE id = ?", (line,)).fetchone()
+    assert bytes(stored["body"]) == b"\x08\x00"
+    conn.execute(
+        "INSERT INTO picnics (player_id, guild_id, idx, mode, created) VALUES (?, 1, 1, 1, 1)",
+        (pid,))
+    assert conn.execute("SELECT cook_count FROM picnics").fetchone()[0] == 0
+    conn.execute("INSERT INTO picnic_daily (player_id) VALUES (?)", (pid,))
+    assert tuple(conn.execute(
+        "SELECT day, created_count, join_count FROM picnic_daily").fetchone()) == ("", 0, 0)
+    conn.execute("INSERT INTO camp (player_id, pos, hero_entry, since) VALUES (?, 1, 5, 1)",
+                 (pid,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO camp (player_id, pos, hero_entry, since)"
+                     " VALUES (?, 1, 6, 1)", (pid,))
+    conn.close()
+
+
+def test_wave5_world_migrates_without_loss(tmp_path) -> None:
+    """The newest kept world opens in a COPY, keeps every row of every table,
+    and reads the Wave 6 defaults. Skips where the file is not in the tree (a
+    worktree without the data junction), like the Wave 4 test above."""
+    import shutil
+
+    import pytest
+
+    src = Path("data") / "player.db.pre-w3-acc2"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w3-acc2 is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert not set(WAVE6_TABLES) & set(tables)
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    for player in conn.execute("SELECT * FROM players"):
+        assert [player[n] for n in WAVE6_PLAYER_COLUMNS] == [0, "", 0, 0, 0, ""]
+    assert "energy_activity" in _columns(conn, "guild_daily")
+    for table in WAVE6_TABLES:
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
     conn.close()

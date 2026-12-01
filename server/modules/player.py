@@ -22,6 +22,14 @@ MAGIC_STATE_OFF_SEASON = 99
 
 SIGNET_DAY_HOUR = 5     # signet buys reset at 05:00 (O-W3-9)
 
+# O-W6-5 (owner default; the client is silent on both numbers): spars a day
+# and the cooldown seconds PkRes.cd carries. They live here, not in arena.py,
+# because arena -> bots -> signet -> player is already an import chain, so
+# player importing arena would be a cycle. B3's arena.py imports them.
+SPAR_DAILY = 10
+SPAR_CD = 60
+SPAR_DAY_HOUR = 5       # the spar count rolls at 05:00 (O-W3-9 carried over)
+
 # Profile (plan B2 Wave 4, A7). ChangeAvatarRes and ChangeNicknameRes carry a
 # `status`: a non-zero one is floated by MMMsgDispatcher.lua:106-130 and the
 # listener (GruopInfoCtr.lua:107-130) does not run.
@@ -146,6 +154,10 @@ def build_daily_stats(
         # Signet buys roll at 05:00 (O-W3-9), not with `today`.
         if row["signet_day"] == db.day_key(SIGNET_DAY_HOUR):
             msg.signet_buy_cnt = int(row["signet_buy_cnt"])
+        # Wave 6 A2: pk_num (field 21) is the spar button's challengeNum
+        # (ClientDailyStats.lua:101, ChallengeRoleDetailInfo.lua:205-212).
+        used = int(row["spar_used"]) if row["spar_day"] == db.day_key(SPAR_DAY_HOUR) else 0
+        msg.pk_num = max(0, SPAR_DAILY - used)
     fill_required(msg)
     return msg
 

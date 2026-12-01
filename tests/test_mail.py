@@ -159,3 +159,23 @@ def test_an_attachment_that_overflows_queues_the_new_mail_notify(reg, cfg, world
     mail_id = mail.deliver(conn, cfg, pid, 99999, [(20, 10000, 3)], int(time.time()))
     handlers[(5, 2225)](session, reg.message_class("MailCheckReq")(id=mail_id))
     assert 7 in [m.ident for (_s, c, m) in session.outbox if c == 2008]
+
+
+# --- Wave 6 A2: deliver(commit=False) joins the caller's transaction ----------
+
+def test_deliver_without_commit_rolls_back_with_the_caller(cfg, world) -> None:
+    conn, pid, _, _ = world
+    conn.execute("UPDATE players SET gold = 999 WHERE id = ?", (pid,))
+    mail.deliver(conn, cfg, pid, 99999, [(20, 10000, 3)], 1_700_000_000, commit=False)
+    assert conn.in_transaction
+    conn.rollback()
+    assert conn.execute("SELECT * FROM mails").fetchall() == []
+    assert int(conn.execute("SELECT gold FROM players WHERE id = ?", (pid,)).fetchone()[0]) == 100
+
+
+def test_deliver_commits_by_default(cfg, world) -> None:
+    conn, pid, _, _ = world
+    mail_id = mail.deliver(conn, cfg, pid, 99999, [(20, 10000, 3)], 1_700_000_000)
+    assert not conn.in_transaction
+    conn.rollback()
+    assert [int(r["id"]) for r in conn.execute("SELECT id FROM mails")] == [mail_id]
