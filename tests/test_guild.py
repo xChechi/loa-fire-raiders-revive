@@ -706,3 +706,71 @@ def test_failed_rename_rolls_back_charge_and_name(reg, settings, cfg, world) -> 
     assert int(_player(conn, pid)["diamond"]) == 10_000
     assert conn.execute("SELECT name FROM guilds").fetchone()["name"] == "Lions"
     assert session.outbox == []
+
+
+# --- Wave 7 B1: 5_2817 mass mail (O-W7-4) ------------------------------------
+
+def _mass_mail(reg, h, session, content):
+    return h[(5, 2817)](session, reg.message_class("PresidentMassMailReq")(content=content))
+
+
+def _mail_notes(reg, session):
+    from server.modules.notify import IDENT_MAIL
+
+    cls = reg.message_class("ClientNotification")
+    return [m for s, c, m in session.outbox
+            if (s, c) == (5, 2008) and (m if isinstance(m, cls) else cls.FromString(m)).ident
+            == IDENT_MAIL]
+
+
+def test_mass_mail_reaches_the_player_with_sender_and_subject(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    session.outbox.clear()
+    res = _mass_mail(reg, h, session, "Fight at 20:00")
+    assert session.reply_status == 0
+    rows = conn.execute("SELECT * FROM mails WHERE player_id = ?", (pid,)).fetchall()
+    assert [(r["entry"], r["sender"], r["subject"], r["body"], r["attachments"])
+            for r in rows] == [(101300, "Stefan", "Lions", "Fight at 20:00", "[]")]
+    assert int(rows[0]["expires"]) == int(rows[0]["created"]) + 7 * 86400
+    assert len(_mail_notes(reg, session)) == 1
+    assert res.SerializeToString() == b""
+
+
+def test_mass_mail_over_70_refused_327681(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    session.outbox.clear()
+    _mass_mail(reg, h, session, "字" * 70)
+    assert session.reply_status == 0
+    for content in ("字" * 71, ""):
+        session.reply_status = 0
+        with caplog.at_level(logging.WARNING, logger="loa.guild"):
+            _mass_mail(reg, h, session, content)
+        assert session.reply_status == 327681, content
+    assert "327681" in caplog.text
+    assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 1
+
+
+def test_mass_mail_without_guild_refused(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    res = _mass_mail(reg, _h(reg, settings, conn, cfg), session, "hello")
+    assert session.reply_status == 333569
+    assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 0
+    assert session.outbox == []
+    res.SerializeToString()
+
+
+def test_failed_mass_mail_leaves_no_mail_and_no_push(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _fail_inserts_into(conn, "mails")
+    session.outbox.clear()
+    with pytest.raises(sqlite3.DatabaseError):
+        _mass_mail(reg, h, session, "hello")
+    conn.commit()                                  # the next handler's commit
+    assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 0
+    assert session.outbox == []

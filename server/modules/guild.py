@@ -4,7 +4,7 @@ GuildReviewReq; 5_2417 QueryGuildMallReq, 5_2461 QueryGuildTechReq, 5_2463
 DonateGuildTechReq, 5_2475 ActiveRewardReq; and the answered ids 5_2405,
 5_2407, 5_2411, 5_2413, 5_2415, 5_2421, 5_2423, 5_2425, 5_2429 (plan B2 Wave
 5, task B3; O-W5-6, O-W5-7); 5_2699 ChangeGuildNameReq (plan B2 Wave 7, task
-B1; O-W7-3).
+B1; O-W7-3) and 5_2817 PresidentMassMailReq (O-W7-4).
 
 What the client reads (Step 1, read-only; paths under
 .stock/assets/scripts/app/game/ unless noted):
@@ -151,6 +151,19 @@ Rename (5_2699 ChangeGuildNameReq, plan B2 Wave 7 B1, O-W7-3):
   (SociatyMain, SociatyList, SociatySelectedBox, SociatyRightCell), which
   _base fills from guilds.name, so the next 5_2409 / 5_2417 carries it.
 
+Mass mail (5_2817 PresidentMassMailReq, Wave 7 B1, O-W7-4):
+
+- The president taps the own member row (sociatyMain/SociatyMainSelectedBox.
+  lua:167-172) -> 群发邮件 -> SociatyMainEditEmailPanel (MAX_LENGTH 70,
+  :20, 123-124). SociatyMainEmailDetailedPanel:sendEmail floats h12015 for
+  an empty content (:51-55), sends 5_2817 {content} (:64) and floats h12042
+  公会邮件已发送！ right away (:66-67). Nothing listens to 5_2818 and
+  PresidentMassMailRes is empty, so a refusal's header float shows after
+  the "sent" one.
+- Mail 101300 (mail_info): sender_nickname |, subject |公会邮件, body
+  "全体会员：\n       |", expires 7. The client fills each | from the mail's
+  own sender / subject / body (mail.py docstring, "Text").
+
 Status codes (language.db, table language, verified 30-11-2026):
   327681 系统内部错误, 327937 金币不足, 327938 钻石不足,
   327957 未满足此玩法的等级, 330245 未满足领取该奖励的条件, 332034 奖励已领取,
@@ -173,7 +186,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, item, notify, picnic
+from server.modules import drops, events, item, mail, notify, picnic
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -184,6 +197,8 @@ FUNCTION = 10250                     # 公会, unlock_level 30 (functions.db)
 ROLE_PRESIDENT = 1                   # SociatyList.lua:184
 NAME_MAX = 12                        # SociatyCreateAlertPanel.lua:121
 ANNOUNCEMENT_MAX = 50                # SociatyMainAnnouncementPanel.lua:123
+MASS_MAIL_MAX = 70                   # O-W7-4: SociatyMainEditEmailPanel.MAX_LENGTH (:20)
+MASS_MAIL_ENTRY = 101300             # mail_info: sender |, subject |公会邮件, expires 7
 DAY_HOUR = 5                         # the 05:00 day boundary (O-W3-9)
 DONATE_GOLD = 1                      # SociatyResearchDonatePopup.lua:342
 DONATE_DIAMOND = 2                   # SociatyResearchDonatePopup.lua:350
@@ -853,6 +868,46 @@ def handlers(
                  pid, guild_id, str(guild["name"]), new_name, cost)
         return _empty(name)
 
+    def mass_mail(session: Session, req):
+        """5_2817 {content} (O-W7-4): mail 101300 to every member (the guild
+        of one: the player), sender the president's nickname, subject the
+        guild name, body the content, no attachments."""
+        name = "PresidentMassMailRes"
+        player = _player(session)
+        guild = _guild_of(player)
+        content = str(req.content)
+        refusal = None
+        if guild is None:
+            refusal = (STATUS_NO_GUILD, "no guild")
+        elif int(guild["owner"]) != int(player["id"]):
+            refusal = (STATUS_NO_PERMISSION, f"player {player['id']} is not the president")
+        # O-W7-4: no language.db code fits an empty or long mail (333607 公告过长
+        # is the announcement's), so both answer 327681 系统内部错误.
+        elif not content:
+            refusal = (STATUS_INTERNAL, "empty content")
+        elif len(content) > MASS_MAIL_MAX:
+            refusal = (STATUS_INTERNAL, f"{len(content)} characters > {MASS_MAIL_MAX}")
+        if refusal is not None:
+            return _refuse(session, name, *refusal)
+        pid, guild_id, now = int(player["id"]), int(guild["id"]), int(now_of())
+        members = [int(r["id"]) for r in conn.execute(
+            "SELECT id FROM players WHERE guild_id = ? ORDER BY id", (guild_id,))]
+        queued = len(session.outbox)
+        try:
+            for member in members:
+                mail.deliver(conn, cfg, member, MASS_MAIL_ENTRY, [], now, body=content,
+                             commit=False, sender=str(player["nickname"]),
+                             subject=str(guild["name"]))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[queued:]
+            raise
+        if pid in members:
+            notify.mail_arrived(registry, session)
+        log.info("player %d mailed guild %d (%d members): %r", pid, guild_id, len(members), content)
+        return _empty(name)
+
     return {
         (5, 2401): create,
         (5, 2403): search,
@@ -874,4 +929,5 @@ def handlers(
         (5, 2471): review,
         (5, 2475): active_reward,
         (5, 2699): rename,
+        (5, 2817): mass_mail,
     }
