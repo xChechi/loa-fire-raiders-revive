@@ -857,3 +857,56 @@ def test_1171_not_sent_twice_after_a_crash(reg, world, monkeypatch) -> None:
     conn.commit()
     _join(reg, world)
     assert [e for e, _, _ in _mails(conn, pid)] == [1171]
+
+
+# --- an arena join keeps a settlement the ancient arena already owed ----------
+
+def test_arena_join_pays_the_settlement_the_ancient_arena_owed(reg, cfg, world) -> None:
+    conn, pid, _, _, clock = world
+    _top_arena(conn, pid, 300, mail_day="2026-11-29")
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 20, 0))    # login: nothing due
+    assert _mails(conn, pid) == []
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    _join(reg, world)                            # enters the arena at 2001
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1171, "300")]
+    assert _arena_row(conn, pid)["rank_mail_day"] == "2026-11-30"
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 22, 0))
+    _join(reg, world)
+    assert len(_mails(conn, pid)) == 1
+
+
+def test_arena_join_catches_up_an_owed_settlement_as_1110(reg, cfg, world) -> None:
+    conn, pid, _, _, clock = world
+    _top_arena(conn, pid, 2001, mail_day="2026-11-26")
+    clock.now = datetime(2026, 12, 1, 10, 0).timestamp()   # 27-11 .. 30-11 missed
+    _join(reg, world)                            # arena 2001 ties the ancient arena
+    _join(reg, world)
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1110, "2001")]
+
+
+def test_arena_only_player_joining_the_ancient_arena_gets_no_extra_mail(
+        reg, cfg, world, settings) -> None:
+    from server.modules import toparena
+    conn, pid, _, session, clock = world
+    _join(reg, world)                            # 10:00 30-11: 30-11 21:00 still due
+    conn.execute("UPDATE players SET level = 60 WHERE id = ?", (pid,))
+    conn.commit()
+    clock.now = datetime(2026, 11, 30, 21, 30).timestamp()
+    top = toparena.handlers(reg, settings, conn, cfg, rng=random.Random(5), clock=clock)
+    top[(7, 3029)](session, _req(reg, "TopArenaJoinReq"))
+    _join(reg, world)
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 23, 0))
+    assert [(e, b) for e, b, _ in _mails(conn, pid)] == [(1110, "2001")]
+
+
+def test_1171_on_the_top_arena_marker_not_sent_twice_after_a_crash(
+        reg, cfg, world, monkeypatch) -> None:
+    conn, pid, _, _, _ = world
+    _top_arena(conn, pid, 300, mail_day="2026-11-29")
+    _deliver_then_crash(monkeypatch)
+    with pytest.raises(RuntimeError):
+        _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 21, 30))
+    conn.commit()
+    _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 21, 40))
+    assert [e for e, _, _ in _mails(conn, pid)] == [1171]
+    assert _arena_row(conn, pid) is None

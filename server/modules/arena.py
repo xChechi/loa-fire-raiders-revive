@@ -411,14 +411,23 @@ def handlers(
                 (rng.randrange(1, 2**31), pid),
             )
         rank = bots.LADDER + 1
+        # The 21:00 settlement's marker moves here from top_arena: a day the
+        # ancient arena already owed stays owed and is paid by roll_day below.
+        top = conn.execute(
+            "SELECT rank_mail_day FROM top_arena WHERE player_id = ?", (pid,)
+        ).fetchone()
+        mail_day = (top["rank_mail_day"] if top is not None else "") or db.day_key(
+            RANK_MAIL_HOUR, now)
         conn.execute(
             "INSERT INTO arena (player_id, rank, best_rank, defence, day, rank_mail_day)"
             " VALUES (?, ?, ?, ?, ?, ?)",
             (pid, rank, rank, json.dumps(_default_defence(pid)),
-             db.day_key(DAY_HOUR, now), db.day_key(RANK_MAIL_HOUR, now)),
+             db.day_key(DAY_HOUR, now), mail_day),
         )
         conn.commit()
         log.info("player %d joins the arena at rank %d", pid, rank)
+        if top is not None:
+            roll_day(registry, cfg, conn, session, pid, now, rng)
         return _arena(pid)
 
     def _enter(session: Session, name: str, cmd: str):
