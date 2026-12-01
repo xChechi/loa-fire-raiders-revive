@@ -156,7 +156,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, item, notify
+from server.modules import drops, events, item, notify, picnic
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -386,8 +386,10 @@ def handlers(
         msg.active_reward = counters["active_rewards"]
         fill_required(msg)
 
-    def _base(msg, guild, player) -> None:
-        """Fill a ClientGuildBase with the guild of one."""
+    def _base(msg, guild, player, session: Session) -> None:
+        """Fill a ClientGuildBase with the guild of one. The player's banquet
+        settles first when it is due (B4), so picnics shows the grills as they
+        are."""
         level = int(guild["level"])
         msg.guild_id = int(guild["id"])
         msg.level = level
@@ -409,6 +411,10 @@ def handlers(
                     location_y=int(building["location_y"]),
                 )
         _member(msg.member.add(), player)
+        now = now_of()
+        picnic.settle_due(conn, cfg, registry, session, int(player["id"]), now)
+        for grill in picnic.picnic_infos(conn, cfg, int(guild["id"]), now):
+            msg.picnics.add(**grill)
         fill_required(msg)
 
     def create(session: Session, req):
@@ -440,7 +446,7 @@ def handlers(
         if refusal is not None:
             _warn(name, *refusal)
             if current is not None:
-                _base(res.guild, current, player)
+                _base(res.guild, current, player, session)
             fill_required(res)
             return res
         try:
@@ -458,7 +464,7 @@ def handlers(
         notify.player_changed(registry, session, {
             "guild_id": guild_id, "diamond": int(player["diamond"])})
         events.refresh(conn, cfg, registry, session, pid, now=now_of())
-        _base(res.guild, _guild_of(player), player)
+        _base(res.guild, _guild_of(player), player, session)
         log.info("player %d created guild %d %r for %d diamonds", pid, guild_id, guild_name, cost)
         fill_required(res)
         return res
@@ -470,7 +476,7 @@ def handlers(
         guild = _guild_of(player)
         key = str(req.search_key)
         if guild is not None and key in str(guild["name"]):
-            _base(res.guilds.add(), guild, player)
+            _base(res.guilds.add(), guild, player, session)
         fill_required(res)
         return res
 
@@ -482,7 +488,7 @@ def handlers(
         if guild is None:
             _warn(name, STATUS_NO_GUILD, "no guild")
         else:
-            _base(res.guild, guild, player)
+            _base(res.guild, guild, player, session)
             _member(res.member, player)
         fill_required(res)
         return res
@@ -550,7 +556,7 @@ def handlers(
         else:
             if req.HasField("guild_id") and int(req.guild_id) not in (0, int(guild["id"])):
                 _warn(name, STATUS_NO_SUCH_GUILD, f"guild {req.guild_id}; answering the own guild")
-            _base(res.guild, guild, player)
+            _base(res.guild, guild, player, session)
         fill_required(res)
         return res
 

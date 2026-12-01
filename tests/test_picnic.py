@@ -442,3 +442,26 @@ def test_handlers_answer_six_ids(reg, settings, cfg, world) -> None:
     conn, _, _ = world
     assert sorted(_h(reg, settings, conn, cfg)) == [
         (5, 2435), (5, 2437), (5, 2439), (5, 2441), (5, 2445), (5, 2601)]
+
+
+# --- the guild scene -------------------------------------------------------------
+
+def test_guild_view_lists_three_grills_with_the_live_picnic(reg, settings, cfg, world) -> None:
+    """ClientGuildBase.picnics always holds idx 0-2 (grills 13000/14000/15000,
+    read as partyData[idx + 1]); a free grill is onCancelParty's shape. At the
+    end the view settles first: three free grills and the end mail."""
+    conn, pid, session = world
+    _create(reg, _h(reg, settings, conn, cfg), session, idx=1)
+    view = guild.handlers(reg, settings, conn, cfg, clock=lambda: NOW)[(5, 2409)](
+        session, reg.message_class("QueryGuildInfoReq")())
+    shape = [(p.idx, p.mode, p.seat_free, p.created, p.creator, list(p.members))
+             for p in view.guild.picnics]
+    assert shape == [(0, 0, 0, 0, "", []), (1, 1, 3, NOW, "Stefan", [pid]),
+                     (2, 0, 0, 0, "", [])]
+    view.SerializeToString()
+    session.outbox.clear()
+    late = guild.handlers(reg, settings, conn, cfg, clock=lambda: NOW + DURATION)
+    view = late[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert [(p.idx, p.mode) for p in view.guild.picnics] == [(0, 0), (1, 0), (2, 0)]
+    assert [m["entry"] for m in _mails(conn, pid)] == [100060]
+    assert len(_notes(reg, session, IDENT_MAIL)) == 1

@@ -205,6 +205,28 @@ def settle_due(
     return True
 
 
+def picnic_infos(conn: sqlite3.Connection, cfg: Config, guild_id: int, now: float) -> list[dict]:
+    """ClientGuildBase.picnics as PicnicInfo fields: always three, idx 0-2 for
+    grills 13000/14000/15000. A free grill (or one past its end, which the
+    caller should have settled) is {idx, mode 0, seat_free 0, created 0,
+    creator "", members []}, ConsortiaScene:onCancelParty's own shape."""
+    live = {int(r["idx"]): r for r in conn.execute(
+        "SELECT p.*, pl.nickname FROM picnics p JOIN players pl ON pl.id = p.player_id"
+        " WHERE p.guild_id = ?", (int(guild_id),))}
+    out = []
+    for idx in range(len(GRILLS)):
+        row = live.get(idx)
+        model = _model(cfg, int(row["mode"])) if row is not None else None
+        if row is None or now >= int(row["created"]) + model["duration"]:
+            out.append({"idx": idx, "mode": 0, "seat_free": 0, "created": 0, "creator": "",
+                        "members": []})
+        else:
+            out.append({"idx": idx, "mode": int(row["mode"]),
+                        "seat_free": model["capacity"] - 1, "created": int(row["created"]),
+                        "creator": str(row["nickname"]), "members": [int(row["player_id"])]})
+    return out
+
+
 def handlers(
     registry: Registry,
     settings: Settings,
