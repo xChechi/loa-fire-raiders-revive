@@ -387,8 +387,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             push's re-ask would hit the same lock (read from the client, not seen in run 20, whose
             search was the `abc` refusal). Cost: no dot on the city Friends button after an add from a
             player's panel. `notify.friends_changed` stays, with no caller.
-      - [ ] **The Divine Ruins hire tile floats no x04020**: `5_2348` without `rents` opens an empty
-            selector silently. Read `SociatyRentLineUI` before any change (run 20 row 7).
+      - [x] **The Divine Ruins hire tile floats no x04020**: `5_2348` without `rents` opens an empty
+            selector silently (run 20 row 7). Closed with no code change: the listener is registered
+            before the `5_2347` send (`SociatyRentLineUI.lua:79-83`), but it floats only when
+            `msg.rents == nil` (:152-156), and pbc never hands nil for a repeated field. `decode` sets a
+            default table on every message (`scripts/protobuf.lua:482-505`), whose `rents` is read
+            through `_reader:message_repeated` (:122-135) and is `{}` for zero entries. No wire content
+            can reach the float, so the stock game showed the same empty selector. The
+            `mercenary.py` docstring said the opposite and is corrected.
       - [ ] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still
             open: no merchant appeared on any copy (run 20 row 15).
       - [ ] **Small run-20 notes**: a friend's detail reads "Rank: None"; the banquet chest float comes

@@ -50,9 +50,12 @@ What the client reads (Step 1, read-only; paths under
   line-up of Divine Ruins (LineFrameHireGuild:showHireList, view/ui/line/
   LineFrameHireGuild.lua:58-67; x04024 without a guild) opens
   SociatyRentLineUI, which sends 5_2347 {op = 1} (view/ui/sociaty/
-  SociatyRentLineUI.lua:83) and floats x04020 当前没有可以雇佣的佣兵 when
-  msg.rents is nil (:152-160). An empty repeated field decodes as nil, so
-  the empty list floats x04020 and `renter` stays 0
+  SociatyRentLineUI.lua:83) and floats x04020 当前没有可以雇佣的佣兵 only
+  when msg.rents is nil (:152-160). That never happens: pbc's decode
+  (scripts/protobuf.lua:482-505) backs every message with a default table
+  whose repeated fields read as {} (_reader:message_repeated, :122-135), so
+  the empty list opens an empty selector with no float (run 20 row 7), in
+  the stock game too. `renter` stays 0
   (view/ui/line/LineFrame.lua:951-970).
 - 5_2433 {player_id = renter_id, heroes = {entry}} comes only from a hire-list
   row (SociatyCampHeroRender.lua:103); the 5_2434 listener opens the hero
@@ -294,7 +297,7 @@ def handlers(
         return None
 
     def hire_list(session: Session, req):
-        """5_2347 {op}: nobody to hire in a guild of one (x04020 in the client)."""
+        """5_2347 {op}: nobody to hire in a guild of one (an empty selector in the client)."""
         res = M("QueryAllHeroMarketNewRes")(tech_mercenaries_strengthen_lvl=0)
         fill_required(res)
         return res
