@@ -11,8 +11,8 @@ ExchangePanel.lua:100). A Res with a `status` answers 327974
 to the listener (MMMsgDispatcher.lua:107-131). A Res without `status` cannot
 refuse, so it goes out empty, exactly like the zero stub it replaces.
 
-Four Wave 6 requests the client sends get their empty state here, not a
-closed answer (none has a Res with a `status`); none of the systems is built:
+One Wave 6 request the client sends gets its empty state here, not a closed
+answer (it has no Res); the system is not built:
 
 - 150_2059 SpardaRedPointReq (the new guild war's red point) has no Res. The
   city sends it on entering whenever player.guild_id > 0
@@ -22,26 +22,6 @@ closed answer (none has a Res with a `status`); none of the systems is built:
   49 slots of notifyAry (view/ui/mainUI/GameToolsBtnPanel.lua:39-91, 1120),
   and alertNum is 48 (GameBtnDataManager.lua:14). "Nothing to show" is what
   the client already has, so the handler sends nothing.
-- 5_2619 FriendVerifyReq {id} comes from the player's action panel
-  (framework/tips/AddFriendPanel.lua:223). The 5_2620 listener greys "Add"
-  unless friend_status is 3 and keeps it for the tap (:210-218, 162-190;
-  0 好友, 1/2 申请中, 3 陌生关系). A zero stub leaves the optional field out,
-  which the Lua reads as nil (the tap then floats c00160, a network error).
-  This server has no friends, so every player is a stranger: 3.
-- 5_2613 FriendApplyReq {nickname} is the panel's Add button
-  (AddFriendPanel.lua:175), which floats h05010 "已找到玩家，正在等待对方回复"
-  itself as it sends (:176-178); its 5_2614 listener is commented out
-  (:201-208). The friends window's search (friendsChatUI/FriendFindPanel.lua:
-  152) listens: any 5_2614 floats the same h05010 and re-asks 5_2611
-  (:186-194, "失败的话后端推错误"). FriendApplyRes has no `status`
-  (allProtos.proto 5738-5740), so no language.db refusal can be floated:
-  the answer is the empty Res, the bytes the zero stub sent, with a WARNING.
-- 5_2611 FriendQueryReq {} is sent when the friends window opens
-  (FriendsChatUI.lua:124) and after every add/delete/apply. The 5_2612
-  listener hands msg.friends / msg.apply_friends to dealWithData, which reads
-  nil as {} (:306-311, 480-482). FriendQueryRes has no `status`
-  (allProtos.proto 5713-5730); this server has no friends, so the answer is
-  the empty Res: no friends, no requests.
 
 blacklist_entries is plan open question O6: the payment-only and
 server-scheduled functions LoginRes.blacklist hides
@@ -56,13 +36,12 @@ import sqlite3
 
 from server.config import Config
 from server.net.registry import Registry
-from server.net.server import Handler, Session, fill_required, stub_response
+from server.net.server import Handler, Session, stub_response
 from server.settings import Settings
 
 log = logging.getLogger("loa.activity")
 
 STATUS_CLOSED = 327974  # language.db 活动尚未开启或已结束
-FRIEND_STRANGER = 3     # FriendVerifyRes.friend_status 陌生关系 (AddFriendPanel.lua:197)
 
 CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
     (5, cmd) for cmd in (
@@ -123,29 +102,6 @@ def handlers(
             log.info("150_2059 SpardaRedPointReq: no guild war, no red point, sending nothing")
         return None
 
-    def friend_verify(session: Session, req):
-        res = registry.message_class("FriendVerifyRes")(friend_status=FRIEND_STRANGER)
-        fill_required(res)
-        return res
-
-    def friend_apply(session: Session, req):
-        log.warning("5_2613 FriendApplyReq for %r: no friend system (Wave 6); FriendApplyRes"
-                    " has no status, answering it empty", req.nickname)
-        res = registry.message_class("FriendApplyRes")()
-        fill_required(res)
-        return res
-
-    def friend_query(session: Session, req):
-        if (5, 2611) not in logged:
-            logged.add((5, 2611))
-            log.info("5_2611 FriendQueryReq: no friend system (Wave 6), answering an empty list")
-        res = registry.message_class("FriendQueryRes")()
-        fill_required(res)
-        return res
-
     out: dict[tuple[int, int], Handler] = {key: make(key) for key in CLOSED_IDS}
     out[(150, 2059)] = sparda_red_point
-    out[(5, 2619)] = friend_verify
-    out[(5, 2613)] = friend_apply
-    out[(5, 2611)] = friend_query
     return out

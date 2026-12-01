@@ -695,13 +695,15 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     QueryAvatarListRes with 0 Lua errors, so it is answered empty now.
     Wave 5 C1 moved the total to 282; run 17's three unanswered ids
     (5_2435 in guild, 150_2059 and 5_2619 in activity) to 285; run 18's
-    5_2613 (activity) to 286; run 19's 5_2611 (activity) to 287."""
+    5_2613 (activity) to 286; run 19's 5_2611 (activity) to 287; Wave 6 B1
+    moved 5_2611, 5_2613 and 5_2619 out of activity (friends, wired in C1),
+    284."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 287
+    assert len(handlers) == 284
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -734,9 +736,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
         module = importlib.import_module(f"server.modules.{name}")
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
     # No Wave 5 key overwrites an earlier one: 222 + 61 distinct keys, plus
-    # activity's 150_2059 and 5_2619 (run 17), 5_2613 (run 18) and 5_2611
-    # (run 19).
-    assert len(handlers) == 222 + 61 + 4 == 287
+    # activity's 150_2059 (run 17); its 5_2619, 5_2613 and 5_2611 moved to
+    # friends (Wave 6 B1, registered in C1).
+    assert len(handlers) == 222 + 61 + 1 == 284
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:
