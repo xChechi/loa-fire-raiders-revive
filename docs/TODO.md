@@ -372,6 +372,20 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
       - [ ] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
             added; `PATCHES` has 42 entries).
+      - **Run 20 (01-12-2026, `d340f6d`, `docs/dev-loop.md` §7):** C2 built and installed (42 `patched`,
+        `lastUpdateTime` 01-12-2026 10:27:42); rows 1, 3, 4, 5, 6, 8-13 PASS, 2 and 7 PARTIAL, 14 and
+        5_2130 not reached; server `Traceback|ERROR` 0, `LUA ERROR` 0, no unanswered id. Ready for
+        Stefan's emulator pass.
+      - [ ] **Friend delete with the window open ends in c00160** ("The network's acting up"): `5_2608`
+            and the ident-20 `del` push each make the window send `5_2611`, and the client's send lock
+            (`MMNetManager.lua:493-571`) loses its timer. Proposed: `5_2607` queues no push (run 20 row 2).
+      - [ ] **The Divine Ruins hire tile floats no x04020**: `5_2348` without `rents` opens an empty
+            selector silently. Read `SociatyRentLineUI` before any change (run 20 row 7).
+      - [ ] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still
+            open: no merchant appeared on any copy (run 20 row 15).
+      - [ ] **Small run-20 notes**: a friend's detail reads "Rank: None"; the banquet chest float comes
+            with the treasure's contents instead of a chest item; `mercenary.py` logs as
+            `server.modules.mercenary`.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

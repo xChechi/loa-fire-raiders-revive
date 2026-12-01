@@ -1904,6 +1904,108 @@ Copies (all in `C:/tmp/loa-w6a1/`, never served from `data/`): `prep-c72.db` (ru
 19 with paths changed. Frames: `C:/tmp/loa-w6a1/frames/` (17 frames, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 20 (01-12-2026): Wave 6 social systems
+
+Plan B2 Wave 6 C2 and ACC-W6. Server: `master` HEAD **`d340f6d`** (Wave 6 registered, header-status
+refusals `aeb680e`, patches 30-33), exported with `git archive HEAD` into `C:/tmp/loa-w6acc/srv/`
+(`settings.toml` copied from run 19, no junctions), served by run 8's `throwaway_server.py`. No repo
+code changed. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `10:22:13` and the
+same at `11:15:15`; `data/player.db.pre-w6-acc` copied at `10:22`. The rows ran from `10:29` to `11:14`.
+Single deliberate taps with a screenshot each, except typing sequences (field, text, keyboard enter,
+send) and a few back-navigation chains; no tap loop.
+
+**Step 0 (C2), patches 30-33 in the APK.** The assets folder held no junction (no reparse point under
+`client/android/app/src/main/assets`, checked before the rebuild). `py -3.14 -m client.build_assets`
+(`10:22:22`-`10:23:42`): **42 `patched` lines**, the new four `scripts/app/MyApp.lua` (30),
+`.../friendsChatUI/FriendFindPanel.lua` (31), `scripts/app/game/net/MMMsgDispatcher.lua` (32),
+`.../challenge/ChallengeRoleDetailInfo.lua` (33). `JAVA_HOME="C:/Program Files/Java/jdk-21.0.10"
+./gradlew.bat --no-daemon :app:assembleRelease` **BUILD SUCCESSFUL in 3 m 30 s**, APK 364,216,820
+bytes (SHA-1 `b670bdcc...`), copied to `~/Downloads/LOA-private-release.apk`. `adb install -r`: Success,
+`firstInstallTime` 27-11-2026 11:25:39, **`lastUpdateTime` 01-12-2026 10:27:42**. The installed
+`base.apk` (pulled back, same SHA-1) reads, with `zipfile` (`apkcheck.py`): `MyApp.lua:4`
+`MAX_CHAT_VIP_LEVEL  = 0` and `:5` `MAX_CREATE_GUILD_VIP_LEVEL = 0`; `FriendFindPanel.lua:199`
+`getErrorMessage(327960)`; `MMMsgDispatcher.lua:127` and `:139` `self:autoHandleErrMsg(msg["status"])`
+(0 `msg[status]` left); `ChallengeRoleDetailInfo.lua:381` `addEventListener("5_2034",
+self.getSimplePlayerInfoHdr, self, true);`.
+
+AVD `LOA_API30`, cold boot `-no-snapshot-load` at `10:24:36` (emulator pid 18804), left running.
+
+The copies: `prep-c72.db` = run 19's (SHA-1 `ddcb915a...`, level 72, VIP 0, guild 1 `QADELETE`
+level 1, arena rank 1805), served as `throwaway-c72.db` for rows 1-3, 6-9; `prep-c72x.db` = that copy's
+end state with `picnics.created` 960 s back and `camp.since` 1860 s back (`QA-DELETE-ME-prep-c72x.txt`),
+served as `throwaway-c72x.db` for the banquet end and the callback; `prep-L40.db` = prep-c72 at level
+39, xp 6 short (row 4); `prep-L25.db` = prep-c72 at level 24, xp 6 short (rows 12, 13, 5, 10). What the
+client changed on each copy is in `QA-DELETE-ME-client-actions.txt`.
+
+**Outcome: friends, friend talk, chat, the spar, the banquet, the camp and the energy share of guild
+activity work in the client. Patch 31 floats "Unknown player nickname" for `abc`, patch 30 lets VIP 0
+speak, and patch 32's native float works on a header refusal ("Level too low for this mode" for a spar
+at 24, no `211_2251`, `LUA ERROR` 0). One new defect: deleting a friend with the window open ends in
+"Please wait..." and the c00160 "The network's acting up >_<!" dialog, because the client sends
+`5_2611` twice and its send lock (`MMNetManager:cacheSend`) loses track. The Divine Ruins hire tile
+opens an empty selector without the x04020 float. Server `Traceback|ERROR` 0 in all 10 logs, logcat
+`LUA ERROR` 0 in all 23 captures, no unanswered id (run 19: `5_2611`).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | APK: patched files read back; city with no Lua error | **PASS** | Step 0 above. Login on `throwaway-c72` `10:29:07`, city at level 72, `LUA ERROR` 0 (18,106 lines). | `r1-01-city`, `logcat-r1-city.txt`, `build-assets.log`, `gradle.log`, `install.log`, `apkcheck-installed.txt` |
+| 2 | Friends: add from the ladder, list, red point, verify, delete, search `abc` | **PARTIAL** (delete ends in a network dialog) | Arena → 排行 → head of row 4 → Add Friend → `10:33:02 5_2613 player 1: bot 'Cerberus 4' (rank 4, id 2000000004) is a friend now`. Popup again: `5_2620 "friend_status" = 0`, Add Friend grey; tap → **"Already friends"**. City Friends button shows the red point; window: Cerberus 4, **Offline**, Lv 72, "Guild: No Guild", Friends 1/50. Add Friend → `abc` → OK → `10:36:20 WARNING 5_2613 player 1: no player named 'abc', refused 327960`; client `key=5_2614, len=0`, re-ask `5_2612`, float **"Unknown player nickname"** (patch 31, not "Player found"). Delete → "Delete this friend?" → OK → `10:37:37 5_2607 player 1: friend 2000000004 deleted with its talks`; list empty, 0/50, then **"Please wait..."** and after 6 s the dialog **"The network's acting up >_<!"** (c00160); OK closes it, the window stays correct. Cause, from the logcat and `MMNetManager.lua:493-571`: `5_2608` → the window re-asks `5_2611` (cached, arms the 6 s timer); the ident-20 push `5_2008` (`del` bit) → a second `5_2611`; that send finds the cache full ("aaaaaaaaaaaaa  1") and empties it without clearing the timer, so neither `5_2612` unlocks it. | `r2-03` to `r2-18`, `logcat-r2-add.txt`, `logcat-r2-search.txt`, `logcat-r2-delete2.txt`, `db-before-delete.db`, `db-after-r2-end.db` |
+| 3 | Friend talk survives close and reopen | **PASS** | Cerberus 4's chat → `QADELETEhi` → send: `5_2609`, push `5_2458` (len 60), the line draws as the player's bubble at 10:34:55. Close the window, reopen, tap the row: `5_2615` → `5_2616` len 22, the line is back. `friend_talks` row `(1, 1, 2000000004, 1, 'QADELETEhi', 1796114096)`. `LUA ERROR` 0 (run 20a's `FriendsMsgManager.lua:101` did not fire). | `r3-01` to `r3-06`, `logcat-r3-talk.txt`, `logcat-r3-reopen.txt` |
+| 4 | Chat at 40 (VIP 0): world, city panel, history after relaunch, guild line, ignore level | **PASS** | L40 copy, one sweep: level 40, "Unlocks: Chat, Guild Vault", guide 14202 → 14204 followed. Chat → World "You have 999 messages left" → `QADELETEworld` → `11_2001`/`11_2002`, own bubble, **998 left** (patch 30: no VIP 13 refusal). 公会 tab → `QADELETEguild` → bubble. City strip: "stefan: QADELETEworld" and "(Guild)stefan: QADELETEguild". Settings → 2 → OK: `11_2019`/`11_2020`. `chat_lines` 2 rows, `talk_ignore_level` 2, `world_talks` 1. Force-stop and relaunch: `11_2006` `"ignoreLevel" = 2`, two `11_2010` (len 128), the strip shows both lines again. `LUA ERROR` 0. | `r4-02` to `r4-12`, `logcat-r4-chat.txt`, `logcat-r4-relaunch.txt`, `db-after-r4-chat.db` |
+| 5 | Spar at 25 from the ladder detail and a friend's detail: one loss, one win, count, cooldown, rank | **PASS** (no cooldown is shown; the server answers `cd` 0 by design) | L25 copy after rows 12-13, one sweep: level 25, "Unlocks: Gold Trial, Spar" (guide 11600 → 11640 followed). Ladder row 1 → Details (Rose Knight 1, Power 19213) → Spar(10) → OK, line-up cut to one hero (power 7797) → `11:07:43 5_2513 player 1 (power 7797) spars bot 1 (power 19216): loss, report 12, 9 left` → replay ends **Defeat**. Ladder row 4 → Add Friend; Friends → View (Cerberus 4, Power 19508) → **Spar(9)** → Auto Formation → `11:10:55 ... (power 38375) spars bot 4 (power 19511): win, report 13, 8 left` → **Victory**. View again: **Spar(8)**. `PkRes "cd" = 0`, so no cooldown appears. Arena rank 1805 → 1805 (`arena` row unchanged), `spar_used` 2. `LUA ERROR` 0. | `r5-01`, `r5-02`, `r5-05` to `r5-17`, `logcat-r5-spar1.txt`, `logcat-r5-spar2.txt`, `db-after-r5-spar2.db` |
+| 6 | Banquet: Common for 1000 diamonds, chest, one cook, grill, end mail 100060 with 23 energy | **PASS** | Guild → Banquet Hall: Common Cost 1000, Deluxe "Unlocks at VIP4". Host → OK → `10:42:00 player 1 opened a mode-1 banquet at grill 2 for 1000 diamonds; treasure [(20, 204000, 1), (1, 0, 120000), (20, 1120, 40)]` (guild exploit [100] not kept); **"Banquet Chest sent to your Bag."** (c00298); diamonds 50,389 → 49,389, gold +120,000; "Effect +20", ends in 14:58. Cook: "Spend 6000 Gold ... Stamina gained will increase by 3" → `10:42:27 cooked banquet 2 (1/5) for 6000 gold`, **Effect +23**. Scene: "stefan's Party" on the grill, 1/4 seats, timer. The bag holds the treasure's contents, no box item: Soul Stone (Vampire Scion) ×1, Large EXP Potion 76 → 116. On `prep-c72x` (`created` 960 s back), Guild → `10:49:35 mail 3 (template 100060) delivered: [[2, 0, 23]]`, grill cleared; Mailbox "Banquet Roast Chicken", 23 energy. | `r6-01` to `r6-15`, `server-c72`, `server-c72x`, `db-after-r8-lobby.db` |
+| 7 | Camp: station, income per minute, early callback refused, callback mail 100130, Divine Ruins hire x04020 | **PARTIAL** (x04020 not seen) | Mercenary Camp → slot 1 → Guardian → "Heroes must guard the camp for at least 30 min" → OK → `10:43:22 5_2341 player 1 stationed hero 206000 in camp slot 0`. Total income **44** after about 1 min, **176** after 4 min (44 a minute). Recall at once → **"Heroes can only be recalled after 30 min on duty."**, nothing sent. Guild Mercenaries tab: empty. On `prep-c72x` (`since` 1860 s back): Recall → "Camp Garrison Income 1628, Times Hired 0" → OK → `10:50:05 mail 4 (template 100130) delivered: [[1, 0, 1628]]`, slot empty; Mailbox "Mercenary Recall Notice" 1628 gold. Divine Ruins → Challenge → floor guard → 佣兵 + → `5_2347` → `5_2348` (len 2, only `tech_mercenaries_strengthen_lvl = 0`): an empty "Select Hero" panel, **no x04020 float** in frames at about 0.3 s and 1.2 s (twice). | `r7-01` to `r7-19`, `logcat-r7-camp.txt`, `logcat-r7-hire.txt`, `db-after-r7-end.db` |
+| 8 | Guild activity from one 6-energy sweep | **PASS** | Lobby before: 0/500, Daily Activity 0. Death Mine → Sweep: `10:46:24 guild player 1: 6 energy spent, +6 guild activity (6 today, 6 from energy); guild 1 level 1 exp 6`. Lobby: **6/500**, Daily Activity **6**; logcat `"level_activity_val" = 6`; `guild_daily` `(1, '2026-12-01', 0, 0, 6, 0, 6)`. | `r8-01` to `r8-05`, `logcat-r8-lobby.txt`, `db-after-r8-lobby.db` |
+| 9 | Wharf locked at guild level 1, nothing sent | **PASS** | Guild scene, left edge: Docks (grey). Tap → float "Warship under construction: Island Clash unlocks whe..." (x04001, cut by the screen), no send in the capture (`send_curID` 0), `LUA ERROR` 0. | `r9-03-scene-left`, `r9-04-docks`, `logcat-r9-docks.txt` |
+| 10 | Relaunch and server restart, `dbdiff.py` over the new tables | **PASS** | L25 copy: force-stop, server stopped (pid 27892), `db-before-restart.db`, restarted (`server-L25b`, pid 16416), relaunch → login with no `created character`; Friends shows Cerberus 4. `dbdiff.py`: `friends`, `friend_talks`, `chat_lines`, `picnics`, `picnic_daily`, `camp`, `arena`, `guilds`, `guild_daily`, `mails` identical; moved: `players.energy_at`, `trains.cal_time` (settlement), the level events 10430/41000 progress 24 → 25 (written at login). | `r10-01`, `r10-02`, `db-before-restart.db`, `db-after-restart.db`, `logcat-r10-relaunch.txt` |
+| 11 | Greps and the unanswered ids | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in all 10 server logs (`server-{c72,c72x,L40,L25,L25b}.{err,out}.log`). Logcat `LUA ERROR` 0 and `FATAL` 0 in all 23 captures. "no handler" lines: **none** (run 19: `5_2611`). WARNINGs: `5_2513 ... refused 327957: level 24` ×2, `5_2613 ... no player named 'abc', refused 327960` ×1. | the logs above |
+| 12 | A plain refusal floats natively, no Lua error after it (patch 32) | **PASS** (through 5_2513, the same refusal as row 13) | 7_3017 Reset is reachable only with a cooldown (the button is hidden without one), and "+" at 5/5 asks to buy, which succeeds. The spar refusal is a header refusal (`aeb680e`): `11:03:54 WARNING 5_2513 for player 1 refused 327957: level 24`, `key=5_2514` (PkRes, no body status), then the yellow float **"Level too low for this mode"** over the line-up, nothing more; `LUA ERROR` 0 (no `protobuf.lua:215` assert). | `r13-11-start2-fast`, `logcat-r13-start2.txt` |
+| 13 | Spar below 25: ladder → Details → 切磋 floats 327957, no `211_2251`, no Lua error | **PASS** | L25 copy at level 24: ladder row 4 → Details (Cerberus 4, Lv 24, Power 18981, "Spar(10)"; the client does not pre-check the level) → Spar → "Spar with Cerberus 4 Spar Once" → OK → line-up → Auto Formation → Start Battle → `11:02:31 refused 327957: level 24`. The 1.2 s frame missed the float. A second Start Battle → `11:03:54` same line, float caught at about 0.3 s. `id_211_2251` 0 in both captures, `LUA ERROR` 0, `PkRes {cd 0, fight_result 0, pk_num 10, report_id 0}`. | `r13-02` to `r13-11`, `logcat-r13-start.txt`, `logcat-r13-start2.txt` |
+| 14 | Patch 33: a refused player view (5_2034, 335093) closes its panel | **NOT REACHED** | Every player view by normal taps (ladder Details ×4, friend View ×4) answered: no 335093 line in any server log. | the logs above |
+| 15 | Open items: 5_2130 merchant timer, 5_2140 train poll | 5_2130 **NOT REACHED** / 5_2140 **no float** | No mystery merchant appeared on any copy (`mystery_appear` and `legends_appear` 0 throughout; the client's `神秘商人来了` at login is a generic trace), so `5_2129`/`5_2130` were never sent. `5_2139 QueryTrainInfoReq` was sent 82 times (about once a minute and on each line-up open); every `5_2140` answer carried `"status" = 0` and no float appeared in any frame. | `logcat-*.txt` |
+
+Findings (no repo code was changed in this run):
+
+1. **Deleting a friend with the window open ends in c00160.** The `5_2608` listener re-asks
+   `5_2611`, and the ident-20 push with the `del` bit makes the window re-ask it again (both
+   listeners in FriendsChatUI.lua:319-356; logcat `删除好友：>>>>>>>>>>2000000004`, then a second
+   `id_5_2611`). `MMNetManager:cacheSend` (MMNetManager.lua:531-571) keeps one pending
+   request with a 6 s timer; the second send finds it pending and `sendMsg` empties the cache
+   (:493-496) without `clearDelayHandle`, so the answers unlock nothing and the timer shows "Please
+   wait..." and then the c00160 alert. Proposed fix (server): `5_2607` does not queue the
+   `friends_changed` push. The `5_2608` re-ask already shows the true list, and the `del` bit's
+   mark-read has nothing to mark, since the talks go with the row. Rule for the other pushes:
+   never answer a request with a push that makes the client send a second request before the
+   first one's answer arrives.
+2. **The Divine Ruins hire tile shows no x04020.** `5_2348` carries no `rents` and the selector
+   opens empty without "No mercenaries available for hire" (`SociatyRentLineUI.lua:150-158` floats
+   only when `msg.rents == nil`). Either the decoder hands an empty table, or the listener is
+   registered after the answer arrives. The empty selector is the true state. Proposed: leave it,
+   or read `SociatyRentLineUI:ctor` for the order of `initListener` and the `5_2347` send before
+   any change.
+3. **The spar shows no cooldown**, as designed (B3: `cd` 0, the server no longer refuses a
+   cooldown). The count moves 10 → 9 → 8 and the replay agrees with the server on a loss (power
+   7797 vs 19216) and a win (38375 vs 19511).
+4. **Banquet treasure goes straight into the bag.** The c00298 float says "Banquet Chest sent to
+   your Bag", but no chest item appears: the server grants its contents (soul stone 204000 ×1,
+   120,000 gold, 40 Large EXP Potions). Cosmetic.
+5. **The header refusal floats natively** (rows 12 and 13): patch 32 removes the
+   `protobuf.lua:215` assert path and the float reads the `language.db` text.
+6. Small notes: a friend's detail reads "Rank: None" (the ladder's Details of the same bot reads
+   Rank 4); the mercenary module logs as `server.modules.mercenary`, not `loa.mercenary`; the
+   ladder prints a bot's power right after its name ("Rose Knight 119216" is "Rose Knight 1" +
+   19216); the banquet host dialog overlaps its own text ("Hosting a banquet will1000 Diamonds").
+
+Copies (all in `C:/tmp/loa-w6acc/`, never served from `data/`): `prep-c72.db` (run 19's, unchanged),
+`prep-c72x.db`, `prep-L40.db`, `prep-L25.db` and their `throwaway-*` copies, `db-after-*.db`,
+`db-before-delete.db`, `db-before-restart.db`, `db-after-restart.db`; `QA-DELETE-ME-prep-c72.txt`,
+`QA-DELETE-ME-prep-c72x.txt`, `QA-DELETE-ME-prep-L25.txt`, `QA-DELETE-ME-prep-L40.txt`,
+`QA-DELETE-ME-client-actions.txt`. Logs: `server-c72`, `server-c72x`, `server-L40`, `server-L25`,
+`server-L25b` (`.err.log`/`.out.log`), `logcat-*.txt` (23), `build-assets.log`, `gradle.log`,
+`install.log`, `apkcheck-installed.txt`, `sha1-before.txt`, `sha1-after.txt`, `emu-*.txt`. Helpers as
+run 19 with paths changed, plus `mk.py` (run 17) and `apkcheck.py`. Frames: `C:/tmp/loa-w6acc/frames/`
+(102 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
