@@ -33,9 +33,19 @@ What the client reads (Step 1, read-only; paths under
   up by msg.mode and reads .duration (view/ui/sociaty/SociatyPartyStart.lua:
   42-43), so a mode with no row (0) raises; SociatyPartyStartPanel:update takes
   #data.member_infos (sociatyPartyStart/SociatyPartyStartPanel.lua:42), which
-  raises on nil (an empty list). A banquet that is not there is therefore
-  answered as one that has ended: mode 1, created 0, the player alone. The
-  panel then shows x04011 宴会已结束, floats x04025 and goes back to the
+  raises on nil (an empty list). A 5_2445 for a banquet that is not there is
+  refused with 333582 in the header (session.reply_status; owner ruling,
+  Board card f-a98f45, 01-12-2026): the client floats 酒宴不存在 and skips
+  the 5_2446 listener, which opens the panel and dispatches GUILD_PARTY_CHANGE
+  only on success, so nothing is left half open. Its three senders either
+  close their own panel first (SociatyPartyCtr.lua:18-26,
+  SociatyPartyRenderBox.lua:133-137) or ask from the scene for a grill whose
+  own timer still runs (ConsortiaBuildParty.lua:235-247, getMyPartyBuild
+  needs getLeftSeconds() > 1, ConsortiaScene.lua:727-742); that grill clears
+  itself when its time runs out. The body is picnic_idx, mode 0 and no
+  members. A queued 5_2446 push (after a refused cook) goes out with status 0
+  and still carries an ended banquet as mode 1, created 0, the player alone:
+  the panel shows x04011 宴会已结束, floats x04025 and goes back to the
   creation panel of that grill (SociatyPartyStart.lua:390-401).
 - Cook currency: gold, the alert x04017 是否花费$金币对宴会进行加料 with
   cooking_cost (SociatyPartyStartPanel.lua:105-112). The client refuses after
@@ -417,8 +427,12 @@ def handlers(
             _settled(session, int(player["id"]), now_of())
         row = _live(int(player["id"])) if player is not None else None
         if row is None or int(row["idx"]) != idx:
-            _warn("QueryPicnicInfoRes", STATUS_NO_PICNIC,
-                  f"no banquet at grill {idx}; answered as ended")
+            log.warning("5_2445 refused %d (header status): no banquet at grill %d",
+                        STATUS_NO_PICNIC, idx)
+            session.reply_status = STATUS_NO_PICNIC
+            res = registry.message_class("QueryPicnicInfoRes")(picnic_idx=idx, mode=0)
+            fill_required(res)
+            return res
         return _info(player, idx)
 
     def invitees(session: Session, req):

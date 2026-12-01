@@ -279,18 +279,32 @@ def test_info_shows_host_alone(reg, settings, cfg, world) -> None:
     type(res).FromString(res.SerializeToString())
 
 
-def test_info_unknown_answers_an_ended_banquet_333582(reg, settings, cfg, world, caplog) -> None:
-    """SociatyPartyStart:ctor looks guild_picnic_info up by mode (a mode 0 has
-    no row and raises) and SociatyPartyStartPanel:update takes
-    #data.member_infos (nil when empty), so no banquet is answered as one that
-    has ended: mode 1, created 0, the player alone. The client shows x04011
-    and goes back to the creation panel of that grill."""
+def test_info_unknown_refused_333582_in_the_header(reg, settings, cfg, world, caplog) -> None:
+    """Owner ruling (Board card f-a98f45, 01-12-2026): an unknown 5_2445 is a
+    real refusal. QueryPicnicInfoRes has no status field, so 333582 goes out in
+    the header: the client floats 酒宴不存在 and skips the 5_2446 listener,
+    which opens UI_SOCIATY_PARTYSTART only on success (FunctionType.lua:805-
+    813), so no panel is left half open. The body is the picnic_idx, mode 0
+    and no members."""
     conn, pid, session = world
     with caplog.at_level(logging.WARNING, logger="loa.picnic"):
         res = _info(reg, _h(reg, settings, conn, cfg), session, idx=2)
     assert "333582" in caplog.text
-    assert (res.picnic_idx, res.mode, res.seat_free, res.created, res.cook_count) == (2, 1, 0, 0, 0)
-    assert [m.id for m in res.member_infos] == [pid]
+    assert session.reply_status == 333582
+    assert (res.picnic_idx, res.mode, res.seat_free, res.created, res.cook_count) == (2, 0, 0, 0, 0)
+    assert list(res.member_infos) == []
+    type(res).FromString(res.SerializeToString())
+
+
+def test_info_of_the_live_banquet_sets_no_header_status(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET diamond = 10000 WHERE id = ?", (pid,))
+    conn.commit()
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    session.reply_status = 0
+    res = _info(reg, h, session)
+    assert session.reply_status == 0 and res.mode > 0
 
 
 # --- 5_2441 cook ---------------------------------------------------------------
@@ -397,7 +411,8 @@ def test_fourth_settlement_today_pays_no_energy(reg, settings, cfg, world) -> No
     _create(reg, _h(reg, settings, conn, cfg), session)
     late = _h(reg, settings, conn, cfg, now=NOW + DURATION)
     res = _info(reg, late, session)
-    assert res.created == 0                       # settled first: answered as ended
+    assert res.created == 0                       # settled first: refused as unknown
+    assert session.reply_status == 333582
     assert [(m["entry"], m["attachments"]) for m in _mails(conn, pid)] == [(100060, "[]")]
     assert int(_daily(conn, pid)["join_count"]) == 3
 
