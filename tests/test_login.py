@@ -697,13 +697,13 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     (5_2435 in guild, 150_2059 and 5_2619 in activity) to 285; run 18's
     5_2613 (activity) to 286; run 19's 5_2611 (activity) to 287; Wave 6 B1
     moved 5_2611, 5_2613 and 5_2619 out of activity (friends, wired in C1),
-    284."""
+    284; Wave 6 B2's 11_2001 and 11_2019 (chat) to 286."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 284
+    assert len(handlers) == 286
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -737,8 +737,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
     # No Wave 5 key overwrites an earlier one: 222 + 61 distinct keys, plus
     # activity's 150_2059 (run 17); its 5_2619, 5_2613 and 5_2611 moved to
-    # friends (Wave 6 B1, registered in C1).
-    assert len(handlers) == 222 + 61 + 1 == 284
+    # friends (Wave 6 B1, registered in C1); Wave 6 B2's 11_2001 and 11_2019
+    # (chat).
+    assert len(handlers) == 222 + 61 + 1 + 2 == 286
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:
