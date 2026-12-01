@@ -52,16 +52,35 @@ def test_encode_reproduces_the_verified_response_frame() -> None:
     assert len(raw) == HEADER_SIZE + 17
 
 
-def test_encode_ignores_status() -> None:
-    # docs/protocol.md "Encode rule": the server writes nothing for status; status
-    # semantics live in the protobuf body. So status must not change the bytes.
-    body = bytes.fromhex("0a0131")
-    assert encode(194, 2001, 5, body) == encode(194, 2001, 0, body)
+def test_a_success_frame_carries_no_flag_and_no_status() -> None:
+    # docs/protocol.md "Encode rule": status 0 writes zeros at offsets 12 to 23,
+    # so a success frame is byte for byte what the server sent before the flag.
+    body = bytes.fromhex("0801120d31302e302e322e323a38313132")
+    assert encode(194, 2002, 0, body) == bytes.fromhex(CAPTURED_RESPONSE_HEX)
 
 
-def test_decode_always_reports_status_zero() -> None:
-    frame, _ = decode(encode(194, 2001, 5, bytes.fromhex("0a0131")))
-    assert frame.status == 0
+def test_a_refusal_frame_carries_flag_two_and_the_status_at_offset_twenty() -> None:
+    # docs/protocol.md open question 1: unSerializeMsg reads status = u32 @20 only
+    # when u32 @16 is 2. 331010 is the code the emulator floated for 7_3018.
+    body = bytes.fromhex("0801")
+    raw = encode(7, 3018, 331010, body)
+    assert raw == bytes.fromhex(
+        "02000000" "0000" "0100" "0700" "ca0b" "00000000" "02000000" "020d0500" "0801"
+    )
+    assert int.from_bytes(raw[16:20], "little") == 2
+    assert int.from_bytes(raw[20:24], "little") == 331010
+    # everything outside offsets 16 to 23 is what a success frame would carry
+    ok = encode(7, 3018, 0, body)
+    assert raw[:16] == ok[:16] and raw[24:] == ok[24:]
+
+
+def test_decode_reads_the_status_only_behind_flag_two() -> None:
+    frame, _ = decode(encode(7, 3018, 331010, bytes.fromhex("0801")))
+    assert frame.status == 331010
+    assert decode(encode(194, 2001, 0, bytes.fromhex("0a0131")))[0].status == 0
+    # a value at offset 20 without flag 2 is not a status (the earlier probes)
+    raw = bytes.fromhex("00000000" "0000" "0100" "0300" "df07" + "00" * 8 + "020d0500")
+    assert decode(raw)[0].status == 0
 
 
 def test_decode_exposes_the_district() -> None:

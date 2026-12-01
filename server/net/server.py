@@ -23,6 +23,11 @@ Handler = Callable[["Session", object], object | None]
 # a flood cannot fill the disk.
 _LOG_BODY_BYTES = 64
 
+# What the dispatcher answers when it cannot run a handler (undecodable body,
+# handler raised): language.db 系统内部错误. 1 has no language.db row, so the
+# client would float "no errcode 1".
+STATUS_INTERNAL_ERROR = 327681
+
 _DEFAULTS = {
     FieldDescriptor.TYPE_DOUBLE: 0.0, FieldDescriptor.TYPE_FLOAT: 0.0,
     FieldDescriptor.TYPE_INT64: 0, FieldDescriptor.TYPE_UINT64: 0,
@@ -100,6 +105,10 @@ class Session:
     # must reach the client before its reply (signet level-up); dispatch
     # clears it after every frame.
     reply_after: int = 0
+    # Set by a handler to refuse with a Res that has no status field: the
+    # reply goes out with this code in the header. A non-zero Res.status wins.
+    # Dispatch clears it after every frame.
+    reply_status: int = 0
 
     def queue(self, service: int, cmd: int, msg) -> None:
         self.outbox.append((service, cmd, msg))
@@ -190,9 +199,9 @@ class Server:
                 min(len(frame.body), _LOG_BODY_BYTES),
                 frame.body[:_LOG_BODY_BYTES].hex(),
             )
-            res = stub_response(self.registry, *key, status=1)
+            res = stub_response(self.registry, *key, status=STATUS_INTERNAL_ERROR)
             if res is not None:
-                await self._reply(session, key, res)
+                await self._reply(session, key, res, STATUS_INTERNAL_ERROR)
             return
 
         handler = self.handlers.get(key)
@@ -219,15 +228,19 @@ class Server:
             res = handler(session, req)
         except Exception:
             log.exception("handler %d_%d %s failed on %r", *key, name, str(req)[:500])
-            res = stub_response(self.registry, *key, status=1)
+            res = stub_response(self.registry, *key, status=STATUS_INTERNAL_ERROR)
+            status = STATUS_INTERNAL_ERROR
+        else:
+            status = (res is not None and _has_status(res) and res.status) or session.reply_status
         if res is not None:
             if session.reply_last:
                 await self._flush(session)
             elif session.reply_after:
                 await self._flush(session, session.reply_after)
-            await self._reply(session, key, res)
+            await self._reply(session, key, res, status)
         session.reply_last = False
         session.reply_after = 0
+        session.reply_status = 0
         await self._flush(session)
 
     async def _flush(self, session: Session, count: int | None = None) -> None:
@@ -241,10 +254,14 @@ class Server:
             fill_required(msg)
             await session.send(service, cmd, msg)
 
-    async def _reply(self, session: Session, key: tuple[int, int], res) -> None:
+    async def _reply(
+        self, session: Session, key: tuple[int, int], res, status: int = 0
+    ) -> None:
+        """Send the paired Res. A non-zero ``status`` is a refusal and goes into
+        the header, where the client reads it (docs/protocol.md "Encode rule")."""
         res_key = msgmap.res_key(self.registry.ids, *key)
         if res_key is None:
             log.warning("handler for %d_%d produced a response but no Res id exists", *key)
             return
         fill_required(res)
-        await session.send(res_key[0], res_key[1], res)
+        await session.send(res_key[0], res_key[1], res, status)

@@ -67,7 +67,9 @@ body length that counts the body alone.
 | 6 | 2 | uint16 | little | **unknown**, constant `1` | `1` in every frame seen in either direction |
 | 8 | 2 | uint16 | little | service | `194`, `3` |
 | 10 | 2 | uint16 | little | cmd | `2001`, `2002`, `2005`, `2015` |
-| 12 | 12 | bytes | — | **unknown**, always zero; ignored on the way in | twelve `00` in every frame |
+| 12 | 4 | bytes | — | **unknown**, always zero; ignored on the way in | four `00` in every frame |
+| 16 | 4 | uint32 | little | flag, read by the client's `unSerializeMsg`: `1` = zlib body (never sent), `2` = status at offset 20 | `0` in every frame, `2` in a server refusal (open question 1) |
+| 20 | 4 | uint32 | little | status, read only behind flag 2; a `language.db` code the client floats | `0`, or the refusal code (`331010`) |
 
 **Why offset 4 is the district and not a flag.** The client calls
 `MMMsgProcessHandler:getInstance():setCurDistrict(0)` before it opens the first
@@ -181,10 +183,24 @@ When the server sends a response it writes, in this order:
 - **offset 8, service** and **offset 10, cmd:** the `(service, cmd)` of the message being
   sent, little-endian uint16 each, as keyed in `msgIDMap.lua` — for a reply to a `Req`,
   the paired `Res`, which is `cmd + 1` (`msgmap.res_key`).
-- **offsets 12 to 23:** twelve zero bytes.
-- **no status field:** the server writes nothing for status. It cannot: no header byte it
-  is able to set reaches the client's `status`, see below. Every response the client
-  accepted came out as `status == 0`, which is what every success path needs.
+- **offsets 12 to 15:** four zero bytes.
+- **offsets 16 and 20, flag and status:** for a success (status 0) eight zero bytes, so a
+  success frame is byte for byte what the server sent before the flag existed. For a
+  refusal (non-zero status) flag `2` at offset 16 and the status at offset 20, both
+  little-endian uint32 (open question 1): the client floats that `language.db` code and
+  skips the listener's success branch. Flag `1` (zlib body) is never sent. The dispatcher
+  (`server/net/server.py`) takes the status for a reply to a request from the Res's own
+  `status` field when it is non-zero, else from `session.reply_status`, which is how a
+  handler refuses with a Res that has no `status` field; it clears that after every frame.
+  Queued pushes always go out with status 0. When the dispatcher cannot run a handler
+  (undecodable body, handler raised) it answers `327681` (系统内部错误) in the header,
+  and in the body when the Res has a `status` field, not `1`: `1` has no `language.db`
+  row, so the client would float "no errcode 1".
+  One refusal frame, `7_3018 ArenaResetCdRes{status 331010}` at district 1:
+  ```
+  before  04000000 0100 0100 0700 ca0b 00000000 00000000 00000000  08829a14
+  after   04000000 0100 0100 0700 ca0b 00000000 02000000 020d0500  08829a14
+  ```
 - **no sequence number, no magic, no checksum:** nothing in any captured frame varies in
   a way that would hold one, and the client accepted responses whose every byte outside
   length / service / cmd was either mirrored or deliberately wrong.
@@ -204,6 +220,11 @@ found. Verbatim:
 > district; offset 6 = constant 1; offsets 8/10 = service/cmd LE u16; 12 zero bytes).
 > Status semantics live in the protobuf body (`*Res.status`), which Task 13 sets.
 > HEADER_SIZE = 24.
+
+Superseded on the status point by open question 1's answer (01-12-2026): `encode` now
+writes a non-zero `status` at offset 20 behind flag 2 at offset 16, and `decode` reports
+the offset-20 value as `Frame.status` when offset 16 is 2, else 0. The rest of the
+contract stands.
 
 ## Open questions
 
@@ -248,8 +269,8 @@ found. Verbatim:
    protobuf table's `__index` asserts (`LUA ERROR: protobuf.lua:215: assertion failed!`).
    Non-fatal (the float is already up), but it fires on every native refusal to a
    listener registered without `isRecError`, and it stops the loop over that id's other
-   listeners. The header bullet "no status field" above describes what this server sends
-   today; the framing change and the client fix are a follow-up (`docs/TODO.md`).
+   listeners. The framing change is in: see "Encode rule", offsets 16 and 20. The client
+   fix is still a follow-up (`docs/TODO.md`).
 2. **The constant `1` at offset 6.** Present in every frame in both directions and
    accepted by the client in every response, but never sent as anything other than `1`,
    so what it means — protocol version, compression flag, connection kind — is unknown.

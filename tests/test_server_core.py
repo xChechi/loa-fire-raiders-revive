@@ -14,7 +14,9 @@ import pytest
 
 from server.net import framing
 from server.net.registry import Registry
-from server.net.server import Server, Session, fill_required, stub_response
+from server.net.server import (
+    STATUS_INTERNAL_ERROR, Server, Session, fill_required, stub_response,
+)
 from server.settings import Settings
 
 STOCK = Path(".stock")
@@ -290,7 +292,9 @@ def test_two_concurrent_sessions_are_independent(reg, settings) -> None:
     assert len(peers) == 2
 
 
-def test_handler_exception_answers_status_one_and_keeps_the_connection(reg, settings) -> None:
+def test_handler_exception_answers_internal_error_and_keeps_the_connection(reg, settings) -> None:
+    """327681 is language.db 系统内部错误; 1 has no language.db row, so the client
+    would float "no errcode 1". The code rides in the body and in the header."""
     def boom(session: Session, req):
         raise RuntimeError("deliberate")
 
@@ -301,9 +305,10 @@ def test_handler_exception_answers_status_one_and_keeps_the_connection(reg, sett
         await client.send(5, 2005)
         frame = await client.recv()
         assert (frame.service, frame.cmd) == (5, 2006)
+        assert frame.status == STATUS_INTERNAL_ERROR == 327681
         res = reg.message_class("QueryMyselfRes")()
         res.ParseFromString(frame.body)
-        assert res.status == 1
+        assert res.status == STATUS_INTERNAL_ERROR
         # still usable
         await client.send(151, 2041)
         assert (await client.recv()).cmd == 2042
@@ -311,6 +316,90 @@ def test_handler_exception_answers_status_one_and_keeps_the_connection(reg, sett
         await _stop(task)
 
     asyncio.run(scenario())
+
+
+def _exchange(reg, settings, handlers, sends) -> list[bytes]:
+    """Send each (service, cmd) and return the raw frames received, one per send
+    plus whatever the handlers queued, read until the fence 151_2042."""
+
+    async def scenario() -> list[bytes]:
+        server = Server(reg, settings, handlers, bind_host=BIND)
+        task, port = await _run_server(server)
+        client = await Client.connect(port)
+        for service, cmd in sends:
+            await client.send(service, cmd)
+        await client.send(151, 2041)  # fence
+        raws = []
+        while True:
+            # raw bytes straight off the socket, not through framing.decode
+            header = await asyncio.wait_for(
+                client.reader.readexactly(framing.HEADER_SIZE), 5
+            )
+            length = int.from_bytes(header[0:4], "little")
+            raws.append(header + await client.reader.readexactly(length))
+            if header[8:12] == bytes.fromhex("9700fa07"):  # 151_2042
+                break
+        await client.close()
+        await _stop(task)
+        return raws
+
+    return asyncio.run(scenario())
+
+
+def test_a_refusal_in_the_res_status_goes_into_the_header(reg, settings) -> None:
+    """The body status alone is overwritten by the client with the header's 0;
+    the dispatcher copies it to offset 20 behind flag 2 so the client floats it."""
+
+    def refuse(session: Session, req):
+        session.queue(5, 2008, reg.message_class("ClientNotification")(ident=6))
+        return reg.message_class("QueryMyselfRes")(status=331010)
+
+    raws = _exchange(reg, settings, {(5, 2005): refuse}, [(5, 2005)])
+    reply, push = raws[0], raws[1]
+    assert int.from_bytes(reply[8:10], "little") == 5
+    assert int.from_bytes(reply[16:20], "little") == 2
+    assert int.from_bytes(reply[20:24], "little") == 331010
+    # the queued push is not a reply and keeps a clean header
+    assert int.from_bytes(push[10:12], "little") == 2008
+    assert push[12:24] == b"\x00" * 12
+
+
+def test_a_success_reply_keeps_a_clean_header(reg, settings) -> None:
+    def ok(session: Session, req):
+        return reg.message_class("QueryMyselfRes")(status=0)
+
+    raws = _exchange(reg, settings, {(5, 2005): ok}, [(5, 2005)])
+    assert raws[0][12:24] == b"\x00" * 12
+
+
+def test_reply_status_refuses_a_res_without_a_status_field(reg, settings) -> None:
+    """session.reply_status = code: a status-less Res (ProtocolRes) goes out with
+    the code in the header, for that frame only."""
+    calls = []
+
+    def on_protocol(session: Session, req):
+        calls.append(1)
+        if len(calls) == 1:
+            session.reply_status = 331010
+        return reg.message_class("ProtocolRes")(issue_required="x")
+
+    raws = _exchange(reg, settings, {(3, 2005): on_protocol}, [(3, 2005), (3, 2005)])
+    first, second = raws[0], raws[1]
+    assert int.from_bytes(first[16:20], "little") == 2
+    assert int.from_bytes(first[20:24], "little") == 331010
+    assert second[12:24] == b"\x00" * 12, "reply_status must not outlive its frame"
+
+
+def test_a_handler_exception_on_a_status_less_res_still_floats(reg, settings) -> None:
+    """ProtocolRes has no status field: the exception path puts 327681 in the
+    header anyway, so the client floats it instead of running a zero success."""
+    def boom(session: Session, req):
+        session.reply_status = 999  # set before the raise: the dispatcher wins
+        raise RuntimeError("deliberate")
+
+    raws = _exchange(reg, settings, {(3, 2005): boom}, [(3, 2005), (151, 2041)])
+    assert int.from_bytes(raws[0][20:24], "little") == STATUS_INTERNAL_ERROR
+    assert raws[1][12:24] == b"\x00" * 12
 
 
 def test_malformed_body_answers_a_stub_and_keeps_the_connection(

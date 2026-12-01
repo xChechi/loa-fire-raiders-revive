@@ -347,10 +347,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       **Status 01-12-2026 (Wave 6 A1b, `docs/protocol.md` open question 1):** the native header status
       is `u32 @20`, read only when `u32 @16` = 2 (`libgame.so` `unSerializeMsg` `0x593cdc`); 331010 sent
       that way floats "No battle cooldown" and skips the success branch. **Follow-up:**
-      - [ ] **Refusals float natively**: `framing.encode` writes flag 2 at offset 16 and the status at
-            offset 20 when `status` is non-zero (plus one framing test), handlers' refusals pass it;
-            client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
-            every native float); B6 re-checks whether patch 31 can shrink.
+      - [x] **Refusals float natively** (server side, branch `w6-status`): `framing.encode` writes flag 2
+            at offset 16 and the status at offset 20 when `status` is non-zero; the dispatcher takes it
+            from a non-zero `Res.status`, else `session.reply_status` (status-less Res); its own
+            exception / undecodable-body path answers 327681 instead of 1. Not run on the emulator.
+      - [ ] Client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
+            every native float); B6 re-checks whether patch 31 can shrink. Every handler refusal now
+            floats natively, so this assertion fires on each one until the patch lands.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
