@@ -1,5 +1,5 @@
 """Friends with the arena bots (plan B2 Wave 6 B1, owner default O-W6-1):
-5_2605, 5_2607, 5_2611, 5_2613, 5_2617, 5_2619.
+5_2605, 5_2607, 5_2609, 5_2611, 5_2613, 5_2615, 5_2617, 5_2619.
 
 Every other player is an arena bot (bots.BOT_OBJ_BASE + rank). Bots are never
 online, never apply and never answer, so the list holds only the bots the
@@ -49,15 +49,36 @@ ids at 267-273):
   refuses an application (FriendsChatUI.lua:238-260); both are sent only for
   a row of apply_friends, which is always empty here. Their listeners re-ask
   5_2611 (:333-340), which answers the true state.
+- 5_2609 FriendTalkReq {id, content} (friendsChatUI/FriendsChatPanel.lua:299)
+  is sent from the open chat of a friend. The client escapes & and '
+  (:262-263), sends no markup (getXMLFormatStr is commented out, :291), and
+  pre-checks the length in UTF-8 characters against FRIEND_TALK_CONTENT_SIZE
+  (m00107), empty (h05026) and the FRIEND_TALK_CD cooldown (h05027)
+  (:265-290); the server does not enforce the cooldown. The 5_2610 listener
+  only clears the input (:55-58). The line reaches the window only as a
+  5_2458 TalkSpeakNotify push with channel 2 (manager/FriendsMsgManager.lua:
+  27-46 dispatches friend_chat_msg; FriendsChatUI.lua:171-188 draws it when
+  status == 0 and speakerId is the open friend or the player, and moves the
+  row of `target` up). msgIDMap maps 5_2458 to TalkSpeakNotify. The push has
+  the player as speaker, so it goes out only in answer to the player's own
+  5_2609, when that friend is open: unsolicited, with no friend open, it
+  raises FriendsMsgManager.lua:101 (run 20a row c, outcome rule 4). The words
+  are stored and echoed exactly as sent (outcome rule 3). Bots never answer.
+- 5_2615 FriendQueryTalkReq {id} when a friend's chat opens (FriendsChatUI.lua:
+  546, 551). FriendQueryTalkRes.talks[Talk{speaker, content, created}]; the
+  5_2616 listener draws them in order (:369-381), and FriendsChatPanel.lua:
+  412-423 compares `created` in seconds (10 * 60 between time stamps).
 
 No friend Res has a `status` (allProtos.proto 5713-5810), and a body status
 would not float anyway (plan "Status"; run 20a row a). So a refusal changes
 nothing, logs a WARNING with its language.db code, and answers the empty Res;
 the re-asked 5_2611 shows what really is. Codes (language.db, table
 `language`): 327960 未知的玩家昵称, 338096 不能加自己为好友, 338072 对方已是您的好友,
-338073 对方不是您的好友, 338074 好友数达到上限.
+338073 对方不是您的好友, 338074 好友数达到上限, 332294 聊天消息太长,
+338099 内容不能为空.
 
-Variables: FRIEND_SIZE 50 (the list cap).
+Variables: FRIEND_SIZE 50 (the list cap), FRIEND_TALK_SIZE 50 (lines kept per
+friend), FRIEND_TALK_CONTENT_SIZE 50 (characters per line).
 """
 
 from __future__ import annotations
@@ -80,6 +101,10 @@ STATUS_SELF = 338096               # 不能加自己为好友
 STATUS_ALREADY_FRIEND = 338072     # 对方已是您的好友
 STATUS_NOT_FRIEND = 338073         # 对方不是您的好友
 STATUS_FRIENDS_FULL = 338074       # 好友数达到上限
+STATUS_TALK_TOO_LONG = 332294      # 聊天消息太长
+STATUS_TALK_EMPTY = 338099         # 内容不能为空
+
+CHANNEL_FRIEND = 2                 # TalkSpeakNotify.channel 好友聊天 (FriendsChatUI.lua:171)
 
 FRIEND_STATUS_FRIEND = 0           # FriendVerifyRes.friend_status 好友 (AddFriendPanel.lua:197)
 FRIEND_STATUS_STRANGER = 3         # 陌生关系
@@ -98,6 +123,8 @@ def handlers(
 ) -> dict[tuple[int, int], Handler]:
     M = registry.message_class
     friend_size = _var_int(cfg, "FRIEND_SIZE")
+    talk_size = _var_int(cfg, "FRIEND_TALK_SIZE")
+    content_size = _var_int(cfg, "FRIEND_TALK_CONTENT_SIZE")
 
     def _empty(name: str):
         res = M(name)()
@@ -213,6 +240,57 @@ def handlers(
         log.info("5_2607 player %d: friend %d deleted with its talks", pid, fid)
         return _empty("FriendDelRes")
 
+    def talk(session: Session, req):
+        pid, fid, content = int(session.player_id), int(req.id), req.content
+        if not _is_friend(pid, fid):
+            log.warning("5_2609 player %d: %d is no friend, refused %d 对方不是您的好友",
+                        pid, fid, STATUS_NOT_FRIEND)
+            return _empty("FriendTalkRes")
+        if not content:
+            log.warning("5_2609 player %d: empty line to %d, refused %d 内容不能为空",
+                        pid, fid, STATUS_TALK_EMPTY)
+            return _empty("FriendTalkRes")
+        if len(content) > content_size:
+            log.warning("5_2609 player %d: %d characters to %d (FRIEND_TALK_CONTENT_SIZE %d),"
+                        " refused %d 聊天消息太长", pid, len(content), fid, content_size,
+                        STATUS_TALK_TOO_LONG)
+            return _empty("FriendTalkRes")
+        me = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+        line = M("TalkSpeakNotify")(
+            status=0, district=int(session.district), speakerId=pid, speaker=me["nickname"],
+            avatar=int(me["avatar"]), avatar_type=int(me["avatar_type"]), vip=int(me["vip"]),
+            level=int(me["level"]), flags=0, channel=CHANNEL_FRIEND, words=content,
+            guild=0, guild_position=0, honor=0, target=fid, type=0, data="", template="",
+        )
+        fill_required(line)
+
+        def step():
+            conn.execute(
+                "INSERT INTO friend_talks (player_id, friend_id, speaker, content, created)"
+                " VALUES (?, ?, ?, ?, ?)", (pid, fid, pid, content, int(clock())),
+            )
+            conn.execute(
+                "DELETE FROM friend_talks WHERE player_id = ? AND friend_id = ? AND id NOT IN"
+                " (SELECT id FROM friend_talks WHERE player_id = ? AND friend_id = ?"
+                " ORDER BY id DESC LIMIT ?)", (pid, fid, pid, fid, talk_size),
+            )
+            session.queue(5, 2458, line)
+
+        _write(session, step)
+        return _empty("FriendTalkRes")
+
+    def query_talk(session: Session, req):
+        pid, fid = int(session.player_id), int(req.id)
+        res = M("FriendQueryTalkRes")()
+        for row in conn.execute(
+            "SELECT speaker, content, created FROM friend_talks"
+            " WHERE player_id = ? AND friend_id = ? ORDER BY id", (pid, fid)
+        ):
+            res.talks.add(speaker=int(row["speaker"]), content=row["content"],
+                          created=int(row["created"]))
+        fill_required(res)
+        return res
+
     def no_application(key: tuple[int, int], res_name: str) -> Handler:
         def answer(session: Session, req):
             log.warning("%d_%d player %d: no application from %d (bots never apply),"
@@ -227,6 +305,8 @@ def handlers(
         (5, 2613): apply,
         (5, 2619): verify,
         (5, 2607): delete,
+        (5, 2609): talk,
+        (5, 2615): query_talk,
         (5, 2605): no_application((5, 2605), "FriendAddRes"),
         (5, 2617): no_application((5, 2617), "FriendCancelApplyRes"),
     }

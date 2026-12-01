@@ -81,7 +81,7 @@ def _add_rows(conn, pid, ranks):
 
 def test_handlers_are_the_friend_ids(reg, world) -> None:
     _, _, handlers, _ = world
-    assert set(handlers) == {(5, c) for c in (2605, 2607, 2611, 2613, 2617, 2619)}
+    assert set(handlers) == {(5, c) for c in (2605, 2607, 2609, 2611, 2613, 2615, 2617, 2619)}
 
 
 def test_query_lists_friends_offline_and_no_applications(reg, cfg, world) -> None:
@@ -246,6 +246,114 @@ def test_failed_delete_rolls_back_rows_and_push(reg, world, monkeypatch) -> None
     _then_raise(monkeypatch, notify, "friends_changed")
     with pytest.raises(RuntimeError):
         handlers[(5, 2607)](session, _req(reg, "FriendDelReq", id=bots.BOT_OBJ_BASE + 4))
+    conn.commit()
+    assert list(conn.iterdump()) == before
+    assert session.outbox == []
+
+
+def _talk(reg, world, fid, content):
+    _, _, handlers, session = world
+    return handlers[(5, 2609)](session, _req(reg, "FriendTalkReq", id=fid, content=content))
+
+
+def _talks(conn, pid, fid):
+    return [(r["speaker"], r["content"], r["created"]) for r in conn.execute(
+        "SELECT * FROM friend_talks WHERE player_id = ? AND friend_id = ? ORDER BY id",
+        (pid, fid))]
+
+
+def test_talk_stores_and_echoes_on_5_2458(reg, world) -> None:
+    conn, pid, _, session = world
+    conn.execute("UPDATE players SET avatar = 100001, avatar_type = 1, vip = 3 WHERE id = ?",
+                 (pid,))
+    conn.commit()
+    session.district = 7
+    _add_rows(conn, pid, [4])
+    fid = bots.BOT_OBJ_BASE + 4
+    # Stored and echoed exactly as sent (run 20a rule 3): the client escapes
+    # & and ' itself (FriendsChatPanel.lua:262-263) and sends no markup.
+    words = "hi &#38; &#180;bye"
+    res = _talk(reg, world, fid, words)
+    assert type(res) is reg.message_class("FriendTalkRes") and res.SerializeToString() == b""
+    assert _talks(conn, pid, fid) == [(pid, words, T0)]
+    assert [(s, c) for s, c, _ in session.outbox] == [(5, 2458)]
+    line = session.outbox[0][2]
+    assert type(line) is reg.message_class("TalkSpeakNotify")
+    assert line.HasField("status") and line.status == 0
+    assert (line.district, line.speakerId, line.speaker, line.avatar, line.avatar_type,
+            line.vip, line.level, line.flags) == (7, pid, "stefan", 100001, 1, 3, 30, 0)
+    assert (line.channel, line.words, line.target) == (2, words, fid)
+    assert (line.guild, line.guild_position, line.honor, line.type, line.data,
+            line.template) == (0, 0, 0, 0, "", "")
+    assert not line.HasField("voiceId")
+    assert type(line).FromString(line.SerializeToString()) == line
+
+
+@pytest.mark.parametrize("case,code", [("stranger", "338073"), ("too_long", "332294"),
+                                       ("empty", "338099")])
+def test_talk_to_non_friend_warns_338073(reg, cfg, world, caplog, case, code) -> None:
+    conn, pid, _, session = world
+    _add_rows(conn, pid, [4])
+    fid = bots.BOT_OBJ_BASE + (5 if case == "stranger" else 4)
+    size = int(cfg.variable("FRIEND_TALK_CONTENT_SIZE"))
+    assert size == 50
+    content = {"stranger": "hi", "too_long": "字" * (size + 1), "empty": ""}[case]
+    with caplog.at_level(logging.WARNING, logger="loa.friends"):
+        res = _talk(reg, world, fid, content)
+    assert res.SerializeToString() == b""
+    assert conn.execute("SELECT id FROM friend_talks").fetchall() == []
+    assert session.outbox == []
+    assert [r.levelno for r in caplog.records if code in r.getMessage()] == [logging.WARNING]
+    # 50 characters (not bytes) are allowed.
+    if case == "too_long":
+        _talk(reg, world, fid, "字" * size)
+        assert len(_talks(conn, pid, fid)) == 1
+
+
+def test_talk_keeps_newest_50(reg, cfg, world) -> None:
+    conn, pid, _, session = world
+    assert int(cfg.variable("FRIEND_TALK_SIZE")) == 50
+    _add_rows(conn, pid, [4, 5])
+    fid, other = bots.BOT_OBJ_BASE + 4, bots.BOT_OBJ_BASE + 5
+    _talk(reg, world, other, "kept")
+    for i in range(53):
+        _talk(reg, world, fid, f"line {i}")
+    assert [c for _, c, _ in _talks(conn, pid, fid)] == [f"line {i}" for i in range(3, 53)]
+    assert [c for _, c, _ in _talks(conn, pid, other)] == ["kept"]
+
+
+def test_query_talk_oldest_first(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _add_rows(conn, pid, [4, 5])
+    fid = bots.BOT_OBJ_BASE + 4
+    for i, content in enumerate(["one", "two", "three"]):
+        conn.execute("INSERT INTO friend_talks (player_id, friend_id, speaker, content, created)"
+                     " VALUES (?, ?, ?, ?, ?)", (pid, fid, pid, content, T0 + i))
+    conn.execute("INSERT INTO friend_talks (player_id, friend_id, speaker, content, created)"
+                 " VALUES (?, ?, ?, 'other', ?)", (pid, bots.BOT_OBJ_BASE + 5, pid, T0))
+    conn.commit()
+    res = handlers[(5, 2615)](session, _req(reg, "FriendQueryTalkReq", id=fid))
+    assert type(res) is reg.message_class("FriendQueryTalkRes")
+    assert [(t.speaker, t.content, t.created) for t in res.talks] == [
+        (pid, "one", T0), (pid, "two", T0 + 1), (pid, "three", T0 + 2)]
+    assert type(res).FromString(res.SerializeToString()) == res
+    empty = handlers[(5, 2615)](session, _req(reg, "FriendQueryTalkReq", id=bots.BOT_OBJ_BASE + 9))
+    assert list(empty.talks) == [] and session.outbox == []
+
+
+def test_failed_talk_rolls_back_line_and_push(reg, world, monkeypatch) -> None:
+    conn, pid, _, session = world
+    _add_rows(conn, pid, [4])
+    before = list(conn.iterdump())
+    real_queue = Session.queue
+
+    def queue_then_raise(self, *args):
+        real_queue(self, *args)
+        raise RuntimeError("forced")
+
+    monkeypatch.setattr(Session, "queue", queue_then_raise)
+    with pytest.raises(RuntimeError):
+        _talk(reg, world, bots.BOT_OBJ_BASE + 4, "hi")
     conn.commit()
     assert list(conn.iterdump()) == before
     assert session.outbox == []
