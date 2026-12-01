@@ -351,9 +351,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             at offset 16 and the status at offset 20 when `status` is non-zero; the dispatcher takes it
             from a non-zero `Res.status`, else `session.reply_status` (status-less Res); its own
             exception / undecodable-body path answers 327681 instead of 1. Not run on the emulator.
-      - [ ] Client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
-            every native float); B6 re-checks whether patch 31 can shrink. Every handler refusal now
-            floats natively, so this assertion fires on each one until the patch lands.
+      - [x] Client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
+            every native float): patch 32 (`669625e`), also the same typo at `:139`. Patch 31 kept:
+            its "found" half still needs the list; its refusal half is redundant once 5_2613 refuses.
       **Wave 6 status (01-12-2026, C1 on `master`; plan `docs/superpowers/plans/2026-11-30-plan-b2-wave6.md`;
       not run on the emulator yet):** friends, picnic and mercenary are registered (307 handlers);
       spar refusals (`5_2513`) and an unknown banquet (`5_2445`, 333582) refuse through the header
