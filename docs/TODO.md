@@ -438,6 +438,15 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             opens in the all-shops window (`view/ui/AllShopUI.lua:597-615`), functions 10700/10710 unlock at
             level 75; the stub hands `max_point_rank = now_master_rank = 0` to
             `StoreDataHelp:getCrossShopData`, which marks rows by `min_rank`. Not traced (Wave 7 Triage).
+      **Status 01-12-2026 (run 23a = Wave 8 A1 in `docs/dev-loop.md` section 7; export of `cad2002`,
+      `data/player.db` SHA-1 unchanged):** B1, B2, B4 (no exceptions) and B5 are built. The carnival
+      window draws a full `5_2581` answer and `5_2583` arrives as `{event_id}` (the popup shows the
+      row's own `drop`; a done task needs `progress >= num`); the goddess shop sells with type 52
+      mapped (the client refuses a short buy itself); no closed id but `5_2581` is reachable from the
+      level-72 city and its header refusal floats 327974 cleanly; a bot's rent shows, joins the
+      line-up and reaches `5_2327` as `renter` 2000001804 / `renter_units[6]`, but B5 must also put the
+      hired hero's fight unit at position 6 in `team_base.units` (without it `BattleUnit.lua:3703`
+      raises and the battle never starts; with it the fight runs to Victory).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

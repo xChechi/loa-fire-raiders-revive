@@ -2180,6 +2180,80 @@ banquet at grill 2, ancient-arena rank 1351), `db-after-*.db`, `db-before-r8-ban
 (patch 34 checks). Frames: `C:/tmp/loa-run22/frames/` (45 frames, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 23a (01-12-2026): the carnival window, the goddess shop, the city activity buttons and the hire selector (Plan B2 Wave 8 A1)
+
+Server: `master` HEAD **`cad2002`**, exported with `git archive HEAD` into `C:/tmp/loa-run23a/srv/`
+(`settings.toml` copied from run 22's `C:/tmp/loa-run22/srv/`, no junctions). The launcher is
+`srv/probe_23a.py`, run 8's `throwaway_server.py` plus temporary changes **in the export only**
+(`QA-DELETE-ME-probe_23a.txt`): every `ClientPlayer` gets `open_day = 3`; a `(5, 2581)` handler
+answering `open_day 3`, `end_time` now + 4 days and all 88 `open_activity_event` rows at `progress 0,
+status 0` except 10000 `status 1`, 10100 `progress 1, status 1`, 20170 `progress 1805, status 1` and
+10300 `status 1`; a `(5, 2583)` handler that logs the decoded body and answers `prizes [(9, 0, 10)]`;
+`shop.CURRENCY_FIELDS[52] = "angel_money"`, `SHORT_STATUS[52] = 327946`; a `(5, 2347)` handler
+answering one rent, the strongest hero of arena bot 1804 (`bots.bot`); `5_2327` and `5_2433` log
+their decoded bodies and answer as the real handlers; every `activity.CLOSED_IDS` call logs a `PROBE
+closed` line. Launch flags (argv 2): `refuse` = the status-less closed ids also set
+`session.reply_status = 327974`; `stockcarnival` = `5_2581`/`5_2583` go back to the closed stub;
+`hireunit` = `5_2327` adds the hired bot hero's fight unit to `team_base.units` at its
+`renter_units` slot (row d2, a deviation, below). No repo code changed, no APK rebuild (installed
+`lastUpdateTime` 01-12-2026 15:51:33, run 22's). AVD `LOA_API30` still running (app pid 12686 at the
+start; relaunched twice), left running. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `17:28:45` and the same at `17:52:15`. The rows ran
+from `17:35` to `17:51`. Single deliberate taps with a screenshot each, except back-navigation
+chains (shop → city → Trial → Divine Ruins → Challenge) and one auto-fight button.
+
+The copies, both from run 22's `prep-c72.db` (SHA-1 `ddcb915a...`, level 72, VIP 0, 50,389 diamonds,
+guild 1, arena rank 1805): `prep-c72-a.db` = `angel_money` 3000 (`QA-DELETE-ME-prep-c72-a.txt`),
+served as `throwaway-a.db` with no flag (server `server-a`, listener pid 29884) for rows (a), (b),
+(c), (d); `prep-c72-a0.db` = `angel_money` 0 (`QA-DELETE-ME-prep-c72-a0.txt`), served as
+`throwaway-a0.db` with `refuse,stockcarnival,hireunit` (`server-a0`, listener pid 37916) for the
+short buy, (c2) and (d2).
+
+**Outcome: (a) PASS, B1 is built. (b) PASS, B2 as planned; the short buy is refused by the client
+before sending. (c) no closed id is reachable from the level-72 city except `5_2581`; under the
+header refusal it floats 327974 and opens nothing, so B4 has no exception. (d) PASS on the outcome
+rule, B5 is built, with one requirement the plan did not have: the fight scene raises
+`BattleUnit.lua:3703` unless `QuerySelfTeamRes.team_base.units` holds the hired hero at position 6;
+with that unit (d2) the fight runs to Victory and `5_2531` is recorded. Server `Traceback|ERROR` 0 in
+all 4 logs, logcat `LUA ERROR` 1 (row d, the missing unit) in 23 captures, `FATAL` 0.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | Launch Carnival window and claim (gates B1) | **PASS** | City → Launch Carnival → `17:35:43 PROBE 5_2581 player 1: open_day 3, 88 events`; logcat `key=5_2582 ... len=1381`. The window **opens on day 3** ("Daily Login Gift (0/1)", Angel Trial, Angel Star Up, Half-Price tabs), red points on days 1 and 2, "Event Time Left: 3 Days 23 Hour 59". Day 1: Daily Login Gift **Claimable** (shown as `0/1`: the cell prints the `progress` the server sends, so a done task must carry `progress = num`). Main Story tab: 10100 "Clear Normal Dungeon: Chapter 1 - Death Mine" **Claimable**, the others "Go". Claim → `17:36:31 PROBE 5_2583 player 1: 3 bytes, body {'event_id': 10100}` (no `arg0`, as the Triage read); `key=5_2584 len=8`; a **Rewards** popup with **Soul Stone (Little Witch) ×5**, i.e. the row's own `drop`, not the answer's `prizes` (`SevenActivityListNode:getRewardBack` builds `MMDropRewardPanel.new(nil, cellData.drop)`, `:128-138`); OK → the row moves to the end of the list marked **已领取**, the tab's red point clears on the next redraw. Half-Price Deal (day 1): Rune Crystal (M) ×25, "Now 5000, Original 10000", **Flash Sale** button live; one tap → `17:37:51 PROBE 5_2583 ... {'event_id': 10300}`, Rewards popup Rune Crystal (M) ×25, the button turns grey. Day 5 → float **"Event not open yet"** (z00412) in the 0.4 s frame. Day 7 → the **"Launch Day 7 Free 3-Star Hero"** preview (Silver Dragon Princess, "Gifts 70 Soul Stones", "Event starts at 2 Days 23 Hour 57 until opening"). Close, back to the city. `LUA ERROR` 0. | `ra-01-carnival` to `ra-13-city`, `logcat-ra-carnival.txt`, `db-after-ra-carnival.db` |
+| (b) | Goddess-trial shop, type 52 (gates nothing; B2 is built either way) | **PASS** / short buy: **client refuses first** | `throwaway-a`: Shop → Angel Trial: header coin **3,000**, five soul stones (400-800). Idol Angel ×5 (400) → Confirm Purchase → `17:39:49 INFO loa.shop player 1 bought merchandise 400000 (store 4 slot 4) for 400 in 52`; float **"Purchase successful"**, slot **Sold**, header **2,600**; logcat `"angel_money" = 2600`, `key=5_2136 len=2`, two `5_2008` (len 20, 29); DB `angel_money` 2600, `items (500000, 5)` new. `throwaway-a0` (coins 0): the prices draw red; Idol Angel → Confirm Purchase → float **"Trial Coins Insufficient"** in the 0.4 s frame, **no `5_2135` sent** (capture: only `5_2139`, `3_2009`), no server line. | `rb-01` to `rb-08`, `logcat-rb-buy.txt`, `logcat-rb-open0.txt`, `logcat-rb-short.txt`, `db-after-rb-buy.db` |
+| (c) | City activity buttons, stock answers | **recorded**: none reaches a closed id | Top row and second row, one tap each: **Ranking** → Leaderboard (`5_2465`/`5_2466` len 42, the player alone); **VIP Pack** → float **"Feature locked"**, nothing sent (VIP 0); **Sign In** → December Sign-In (`5_2015`/`5_2016` len 641); **Assistant** → Angel Assistant (`5_2769`/`5_2770` len 710); **Packs** → 7-Day Login, nothing sent (client data); **Launch Carnival** = row (a); **Growth** (right column) → the development menu, nothing sent. `PROBE closed` lines in `server-a`: **0**. No Christmas tree, open fund, first recharge or turntable button in the city. `LUA ERROR` 0 in all 7 captures. | `rc-01-ranking` to `rc-06-growth`, `logcat-rc-*.txt` (7) |
+| (c2) | The same under the header refusal (`refuse,stockcarnival`) | **PASS**: floats, nothing breaks | Launch Carnival → `17:48:21 PROBE closed 5_2581 OpenActivityQueryReq (statusless True, refuse True)`; logcat `key=5_2582 len=4`; float **"Event not started or already ended"** (327974) in the 0.4 s frame, no window, the city stays usable; `LUA ERROR` 0. The other buttons send no closed id (row c), so they were not re-tapped. | `rc2-01-carnival-fast`, `rc2-02-carnival-2s`, `logcat-rc2-carnival.txt` |
+| (d) | Divine Ruins hire of a bot's hero (gates B5) | **PASS** on the rule; the fight **does not start** | Trial → Divine Ruins → Challenge → Floor 2 Guard (power 14643) → line-up (Power 2000, two heroes and the angel) → 佣兵 + → `17:44:29 PROBE 5_2347 player 1: body {'op': 1} -> rent hero 333000 (lv 72 q 53 star 6 power 5724) of bot 2000001804 'Lunar Priestess 1804'`, `key=5_2348 len=61`. **Select Hero** shows the card "Will of Frost", Lv 72, six stars, "Lunar Priestess 1804", "Power: 5724"; tap → check mark; OK → the card joins the line-up marked **R / Mercenary**, Power **7724**. Start Battle → "You have a new Hero available..." → OK → `5_2551` entered, then `17:45:16 PROBE 5_2327 player 1: body {'units': [500000, 0, 0, 0, 209000, 210000, 0], 'renter': 2000001804, 'renter_units': [0, 0, 0, 0, 0, 0, 333000], 'fight_type': 17}` and today's WARNING "hiring is not in Plan B1 and they are left out". The client: `雇佣类型ClientHero place=6 renter=2000001804`, then **`LUA ERROR: BattleUnit.lua:3703: attempt to index local 'heroData' (a number value)`** (`initByHeroData` ← `BattleFactoryBase:initUnitData:241` ← `getAttackers:370`). The battle scene stays empty (frames at 4 s and 9 s); the app was force-stopped. Cause, from the client: `initUnitData` builds a hired unit from `getServerAttackerInfo(side, place)`, the `team_base.units` entry whose `position` equals the place (`BattleFactoryBase.lua:171-186, 206-224`); with none, `info` stays the hero entry number. `5_2433` was not sent (the selector does not open the hero view). | `rd-01-trial` to `rd-11-after5s`, `logcat-rd-05-lineup.txt` to `logcat-rd-10-ok.txt`, `logcat-rd-fight-stuck.txt` |
+| (d2) | The same with the hired unit answered (`hireunit`, deviation) | **PASS** | Same path on `throwaway-a0`: the selector shows the same card, the line-up Power 7724. `17:50:29 PROBE 5_2327 hireunit: added bot 2000001804 hero 333000 at position 6 (ability 5724)`, `key=5_2328 len=1060` (row d: 779). The fight starts with **four** attackers (angel, two heroes, the Lunar Priestess with an "R" card), auto, `17:50:51 INFO loa.godtower 5_2531 floor 5000100 team 0 won by player 1`; **Victory**, the mercenary's card on the end screen; back → the guard reads 已击败, cooldown 04:12. The `GodFightReq` table carried `"renter" = 2000001804` and `renter_units` (all 0) and decoded on the server (no "undecodable"), as the plan expected. `LUA ERROR` 0. | `rd2-01-guards` to `rd2-09-back`, `logcat-rd2-hire.txt`, `logcat-rd2-start.txt`, `logcat-rd2-fight.txt`, `db-after-rd2-fight.db` |
+| greps | Server and logcat | server 0 / logcat 1 (row d, above) | `grep -cE "Traceback\|ERROR"` = **0** in `server-a.{err,out}.log` and `server-a0.{err,out}.log`; "undecodable" / "no handler" 0. WARNINGs other than `PROBE`: the `5_2327` hired-units line ×2 and, after the d2 Victory, five `5_2041 guide_id 10159/10330/10500/10540/10580 has no new_player_guide_info row, refused` (the client's post-fight guide reports; existing behaviour). Logcat `FATAL` 0 in all 23 captures, `LUA ERROR` 1 in `logcat-rd-10-ok.txt`, 0 in the other 22. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) passes** → **B1 is built** as O-W8-1..3. Two notes for B1 from this run: the list cell
+   prints the `progress` it is sent (a done daily-login task sent with `progress 0` reads `0/1`), so
+   a done task carries at least `num`; and the claim popup draws the row's own `drop`, never
+   `OpenActivityEventRes.prizes`, so the server must grant exactly the rolled `drop` of that row (a
+   different roll would show one thing and grant another; `drops.roll` of a fixed drop is safe).
+2. **(b) passes** → B2 as planned. The client checks the balance itself (red prices, "Trial Coins
+   Insufficient", no send); the server's 327946 stays as the real check.
+3. **(c)**: at level 72, VIP 0, no city button sends a status-less `CLOSED_IDS` id except `5_2581`,
+   which under the header refusal floats 327974 with no breakage. **B4's exception list is empty.**
+4. **(d) passes** (the rent shows, joins the line-up, `5_2327` carries `renter` 2000001804 and
+   `renter_units[6]` = 333000) → **B5 is built** as O-W8-9, **plus**: `5_2327` must add the hired
+   hero's `ClientFightUnit` to `team_base.units` with `position` = its index in `renter_units` (6
+   here); without it the battle raises `BattleUnit.lua:3703` and never starts (row d). Row d2 shows
+   that one unit is enough for the fight to run and end. `5_2433` is not sent by the hire selector.
+
+Copies (all in `C:/tmp/loa-run23a/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-c72-a.db`, `prep-c72-a0.db`, `throwaway-a.db` (ends with `angel_money` 2600, soul stone 500000
+×5, carnival claims only in the probe's memory, a Divine Ruins floor entered and never finished),
+`throwaway-a0.db` (ends with floor 2 guard 1 beaten), `db-after-{ra-carnival,rb-buy,rd-fight-stuck,rd2-fight}.db`;
+`QA-DELETE-ME-prep-c72-a.txt`, `QA-DELETE-ME-prep-c72-a0.txt`, `QA-DELETE-ME-probe_23a.txt`. Logs:
+`server-a`, `server-a0` (`.err.log`/`.out.log`), `logcat-*.txt` (23), `sha1-before.txt`,
+`sha1-after.txt`. Helpers as run 22a with paths changed, plus `c.sh` (per-tap sent/received ids) and
+`srv/probe_23a.py`. Frames: `C:/tmp/loa-run23a/frames/` (46 frames, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
