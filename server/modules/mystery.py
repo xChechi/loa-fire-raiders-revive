@@ -47,7 +47,7 @@ from typing import NamedTuple
 
 from server import db
 from server.config import Config
-from server.modules import shop
+from server.modules import guild, shop
 from server.net.registry import Registry
 from server.net.server import Session, fill_required
 
@@ -207,8 +207,9 @@ def on_energy_spent(
     rng=None,
     now: float | None = None,
 ) -> bool:
-    """Count `amount` energy spent and maybe bring store 2, then store 7. True
-    when either appeared (one 5_2020 queued per appearance)."""
+    """Count `amount` energy spent, feed it to the guild's activity
+    (guild.add_energy_activity, O-W6-7) and maybe bring store 2, then store 7.
+    True when either appeared (one 5_2020 queued per appearance)."""
     rng = _default_rng if rng is None else rng
     now = time.time() if now is None else float(now)
     today = db.day_key(DAY_HOUR, now)
@@ -229,6 +230,9 @@ def on_energy_spent(
         " WHERE id = ?",
         (int(amount), int(amount), int(amount), pid),
     )
+    # O-W6-7: the same spend feeds the guild; one commit covers both.
+    guild.add_energy_activity(conn, cfg, registry, session, pid, int(amount), now=now,
+                              commit=False)
     conn.commit()
     appeared = False
     for store in (STORE, LEGENDS_STORE):

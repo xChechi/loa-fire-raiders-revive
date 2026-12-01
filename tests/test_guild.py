@@ -554,3 +554,63 @@ def test_picnic_price_lists_every_banquet_mode(reg, settings, cfg, world) -> Non
         (1, 1000, 0, 0), (2, 5000, 0, 0)]
     assert type(res).FromString(res.SerializeToString()) == res
     assert session.outbox == []
+
+
+# --- Wave 6 A3: guild activity from spent energy (O-W6-7) -------------------
+
+def test_energy_activity_capped_at_800_a_day(reg, settings, cfg, world) -> None:
+    """USE_ENERGY_CALC_ACTIVITY 1 (1 energy = 1 activity), today's energy
+    share capped by MAX_USE_ENERGY_CALC_ACTIVITY 800; the cap rolls at 05:00."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 600, now=NOW) == 600
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 600, now=NOW) == 200
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 6, now=NOW) == 0
+    counters = guild.daily(conn, pid, NOW)
+    assert (counters["activity"], counters["energy_activity"]) == (800, 800)
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 6, now=NOW + 86400) == 6
+
+
+def test_arena_cap_ignores_energy_activity(reg, settings, cfg, world) -> None:
+    """The arena's 500 cap applies to activity - energy_activity, so a day of
+    spent energy leaves the arena its full share (500 + 800 = 1300)."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 1, 0)
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 800, now=NOW) == 800
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 20, now=NOW) == 500
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 0
+    counters = guild.daily(conn, pid, NOW)
+    assert (counters["activity"], counters["energy_activity"]) == (1300, 800)
+    task = conn.execute(
+        "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
+    ).fetchone()
+    assert int(task["progress"]) == 600      # task 14060's goal (events arg0)
+
+
+def test_energy_activity_levels_the_guild(reg, settings, cfg, world) -> None:
+    """The level steps are add_arena_score's: guild level 1 needs 500 exp."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 1, 450)
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 100, now=NOW) == 100
+    g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
+    assert (int(g["level"]), int(g["exp"])) == (2, 50)
+
+
+def test_member_row_splits_level_and_arena_activity(reg, settings, cfg, world) -> None:
+    """SociatyMainSelectedBoxInfo2 shows level_activity_val (the energy share)
+    and arena_activity_val apart; activity_val is the day's total."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    guild.add_energy_activity(conn, cfg, reg, session, pid, 120, now=NOW)
+    guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
+    view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert view.guild.tdy_total_actives == 220
+    assert (view.member.activity_val, view.member.level_activity_val,
+            view.member.arena_activity_val) == (220, 120, 100)
+    view.SerializeToString()

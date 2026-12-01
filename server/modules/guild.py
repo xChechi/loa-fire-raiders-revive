@@ -106,7 +106,10 @@ Activity (O-W5-7) and active rewards (5_2475 ActiveRewardReq):
   entry point for the arena (B1). The stock data also has
   USE_ENERGY_CALC_ACTIVITY 1 (cap 800) and ANGEL_SCORE_CALC_ACTIVITY 10 (cap
   1000), the member's level_ and angel_activity_val (SociatyMainSelectedBox.
-  lua:38-41); those sources are not wired here (O-W5-7 keeps them at 0).
+  lua:38-41). Wave 6 A3 (O-W6-7) wires spent energy: add_energy_activity,
+  called by mystery.on_energy_spent, keeps its share in
+  guild_daily.energy_activity (sent as level_activity_val); the arena cap
+  applies to activity - energy_activity. The angel source stays 0.
 - The guild's exp is its members' activity; guild_level_info.exp is the exp
   to the next level (0 at the top), up to GUILD_MAX_LEVEL.
 - SociatyMainAwardPanel reads guild.tdy_total_actives and the player's
@@ -215,7 +218,8 @@ def daily(conn: sqlite3.Connection, pid: int, now: float | None = None) -> dict:
     """Today's guild_daily counters; a row of another day reads as all 0."""
     day = today(now)
     row = conn.execute("SELECT * FROM guild_daily WHERE player_id = ?", (int(pid),)).fetchone()
-    out = {"gold_donations": 0, "diamond_donations": 0, "activity": 0, "active_rewards": 0}
+    out = {"gold_donations": 0, "diamond_donations": 0, "activity": 0, "active_rewards": 0,
+           "energy_activity": 0}
     if row is not None and row["day"] == day:
         out = {key: int(row[key]) for key in out}
     return out
@@ -224,12 +228,14 @@ def daily(conn: sqlite3.Connection, pid: int, now: float | None = None) -> dict:
 def _save_daily(conn: sqlite3.Connection, pid: int, counters: dict, now: float | None) -> None:
     conn.execute(
         "INSERT INTO guild_daily (player_id, day, gold_donations, diamond_donations,"
-        " activity, active_rewards) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(player_id)"
+        " activity, active_rewards, energy_activity) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(player_id)"
         " DO UPDATE SET day = excluded.day, gold_donations = excluded.gold_donations,"
         " diamond_donations = excluded.diamond_donations, activity = excluded.activity,"
-        " active_rewards = excluded.active_rewards",
+        " active_rewards = excluded.active_rewards,"
+        " energy_activity = excluded.energy_activity",
         (int(pid), today(now), counters["gold_donations"], counters["diamond_donations"],
-         counters["activity"], counters["active_rewards"]),
+         counters["activity"], counters["active_rewards"], counters["energy_activity"]),
     )
 
 
@@ -259,10 +265,65 @@ def add_arena_score(
     rate = Fraction(_var(cfg, "ARENA_SCORE_CALC_ACTIVITY"))
     cap = int(_var(cfg, "MAX_ARENA_SCORE_CALC_ACTIVITY"))
     counters = daily(conn, pid, now)
-    added = max(0, min(int(Fraction(int(score)) / rate), cap - counters["activity"]))
+    # The arena's share of today is the total minus the energy share (O-W6-7).
+    arena_today = counters["activity"] - counters["energy_activity"]
+    added = max(0, min(int(Fraction(int(score)) / rate), cap - arena_today))
     if not added:
         return 0
     counters["activity"] += added
+    level, exp = _add_guild_exp(conn, cfg, pid, guild_id, added)
+    _save_daily(conn, pid, counters, now)             # after every raise above
+    if commit:
+        conn.commit()
+    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
+                commit=commit)
+    log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d level %d exp %d",
+             pid, score, added, counters["activity"], guild_id, level, exp)
+    return added
+
+
+def add_energy_activity(
+    conn: sqlite3.Connection, cfg: Config, registry: Registry, session: Session | None,
+    pid: int, energy: int, now: float | None = None, commit: bool = True,
+) -> int:
+    """O-W6-7: turn spent energy into guild activity (energy /
+    USE_ENERGY_CALC_ACTIVITY, today's energy share capped by
+    MAX_USE_ENERGY_CALC_ACTIVITY), add it to activity and energy_activity, to
+    the guild's exp with its level steps and to task 14060. Returns the
+    activity added (0 without a guild). commit=False leaves the commit to the
+    caller (mystery.on_energy_spent)."""
+    pid = int(pid)
+    player = conn.execute("SELECT guild_id FROM players WHERE id = ?", (pid,)).fetchone()
+    if player is None or not int(player["guild_id"]):
+        return 0
+    guild_id = int(player["guild_id"])
+    rate = Fraction(_var(cfg, "USE_ENERGY_CALC_ACTIVITY"))
+    cap = int(_var(cfg, "MAX_USE_ENERGY_CALC_ACTIVITY"))
+    counters = daily(conn, pid, now)
+    added = max(0, min(int(Fraction(int(energy)) / rate), cap - counters["energy_activity"]))
+    if not added:
+        return 0
+    counters["activity"] += added
+    counters["energy_activity"] += added
+    level, exp = _add_guild_exp(conn, cfg, pid, guild_id, added)
+    _save_daily(conn, pid, counters, now)             # after every raise above
+    if commit:
+        conn.commit()
+    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
+                commit=commit)
+    log.info("player %d: %d energy spent, +%d guild activity (%d today, %d from energy);"
+             " guild %d level %d exp %d", pid, energy, added, counters["activity"],
+             counters["energy_activity"], guild_id, level, exp)
+    return added
+
+
+def _add_guild_exp(
+    conn: sqlite3.Connection, cfg: Config, pid: int, guild_id: int, added: int,
+) -> tuple[int, int]:
+    """Add `added` exp to the guild, step its level up through
+    guild_level_info (exp to the next level, 0 at the top) up to
+    GUILD_MAX_LEVEL, store it and return (level, exp). Every raise comes
+    before the one write."""
     guild = conn.execute("SELECT level, exp FROM guilds WHERE id = ?", (guild_id,)).fetchone()
     if guild is None:
         raise KeyError(f"player {pid} names guild {guild_id}, which has no guilds row")
@@ -274,15 +335,8 @@ def add_arena_score(
             break
         exp -= need
         level += 1
-    _save_daily(conn, pid, counters, now)             # after every raise above
     conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE id = ?", (level, exp, guild_id))
-    if commit:
-        conn.commit()
-    events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
-                commit=commit)
-    log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d level %d exp %d",
-             pid, score, added, counters["activity"], guild_id, level, exp)
-    return added
+    return level, exp
 
 
 def handlers(
@@ -336,7 +390,9 @@ def handlers(
         msg.rank = int(arena["rank"]) if arena is not None else 0
         counters = daily(conn, int(player["id"]), now_of())
         msg.activity_val = counters["activity"]
-        msg.arena_activity_val = counters["activity"]   # the only source (O-W5-7)
+        # O-W6-7: the energy share shows as level_activity_val, the rest is the arena's.
+        msg.level_activity_val = counters["energy_activity"]
+        msg.arena_activity_val = counters["activity"] - counters["energy_activity"]
         msg.active_reward = counters["active_rewards"]
         fill_required(msg)
 

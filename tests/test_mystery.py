@@ -399,3 +399,39 @@ def test_restore_with_no_stores_row_sends_nothing_for_that_store(reg, cfg, world
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and "store 2 " in warnings[0]
     assert "no stores row" in warnings[0]
+
+
+# --- Wave 6 A3: spent energy feeds the guild (O-W6-7) -----------------------
+
+def test_energy_spent_adds_guild_activity(reg, cfg, world, tmp_path) -> None:
+    """on_energy_spent adds the energy to the guild's activity, exp and task
+    14060 inside its own single commit."""
+    import sqlite3
+
+    from server.modules import guild
+
+    conn, pid, session = world
+    gid = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'g', 1)", (pid,)).lastrowid
+    # Level 22 opens task 14060 (events unlock_level), which the spend feeds.
+    conn.execute("UPDATE players SET guild_id = ?, level = 22 WHERE id = ?", (gid, pid))
+    conn.commit()
+    _spend(conn, cfg, reg, session, pid, 12, FixedRng(1.0))
+    assert not conn.in_transaction
+    other = sqlite3.connect(tmp_path / "player.db")
+    assert other.execute(
+        "SELECT activity, energy_activity FROM guild_daily WHERE player_id = ?", (pid,)
+    ).fetchone() == (12, 12)
+    assert other.execute("SELECT exp FROM guilds WHERE id = ?", (gid,)).fetchone() == (12,)
+    assert other.execute(
+        "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
+    ).fetchone() == (12,)
+    other.close()
+    assert guild.daily(conn, pid, T0)["energy_activity"] == 12
+
+
+def test_on_energy_spent_without_guild_adds_nothing(reg, cfg, world) -> None:
+    conn, pid, session = world
+    _spend(conn, cfg, reg, session, pid, 12, FixedRng(1.0))
+    assert conn.execute("SELECT * FROM guild_daily").fetchall() == []
+    assert int(_row(conn, pid)["energy_use"]) == 12
