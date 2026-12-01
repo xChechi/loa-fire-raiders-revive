@@ -794,6 +794,21 @@ def test_mass_mail_over_70_refused_327681(reg, settings, cfg, world, caplog) -> 
     assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 1
 
 
+def test_mass_mail_of_only_spaces_refused_327681(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    session.outbox.clear()
+    _mass_mail(reg, h, session, "   ")
+    assert session.reply_status == 327681
+    assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 0
+    assert session.outbox == []
+    session.reply_status = 0
+    _mass_mail(reg, h, session, "  Fight at 20:00 ")
+    assert session.reply_status == 0
+    assert conn.execute("SELECT body FROM mails").fetchone()["body"] == "Fight at 20:00"
+
+
 def test_mass_mail_without_guild_refused(reg, settings, cfg, world) -> None:
     conn, pid, session = world
     res = _mass_mail(reg, _h(reg, settings, conn, cfg), session, "hello")

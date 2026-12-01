@@ -876,7 +876,7 @@ def handlers(
         name = "PresidentMassMailRes"
         player = _player(session)
         guild = _guild_of(player)
-        content = str(req.content)
+        content = str(req.content).strip()
         refusal = None
         if guild is None:
             refusal = (STATUS_NO_GUILD, "no guild")
