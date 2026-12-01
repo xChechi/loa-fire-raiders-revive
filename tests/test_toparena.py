@@ -585,3 +585,129 @@ def test_first_join_does_not_pay_a_settlement_at_once(reg, cfg, world) -> None:
     arena.roll_day(reg, cfg, conn, None, pid,
                    datetime(2026, 12, 1, 21, 0).timestamp(), random.Random(5))
     assert mails() == [1171]
+
+
+# -- the offer (O-W7-5) ----------------------------------------------------
+
+DEFAULT_2001 = [1900, 1800, 1600, 1400]
+
+
+def _offered(conn, pid) -> str:
+    return _row(conn, pid)["offered"]
+
+
+def _bot_at(reg, cfg, conn, pid, rank):
+    return bots.bot(reg, cfg, conn, pid, rank)
+
+
+def _refresh(reg, handlers, session):
+    return handlers[(7, 3039)](session, _req(reg, "TopArenaGetEnemyReq"))
+
+
+def test_open_stores_the_default_offer(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world()
+    res = _join(reg, handlers, session)
+    assert [e.rank for e in res.enemy] == DEFAULT_2001
+    assert _offered(conn, pid) == "1900,1800,1600,1400"
+    assert not conn.in_transaction
+
+
+def test_fight_without_stored_offer_builds_and_stores_it(reg, cfg, world) -> None:
+    """A row from before A2 has offered ''. 7_3035 builds the default four,
+    stores them and checks the target against them."""
+    conn, pid, handlers, session, _ = world(hero_level=1)
+    _join(reg, handlers, session)
+    conn.execute("UPDATE top_arena SET offered = ''")
+    conn.commit()
+    # 1500 is in the refresh range but not in the default four.
+    res = _fight(reg, handlers, session, _bot_at(reg, cfg, conn, pid, 1500), _lineups(cfg))
+    assert res.status == 0 and res.is_refresh == 1
+    assert [e.rank for e in res.enemy] == DEFAULT_2001
+    assert _offered(conn, pid) == "1900,1800,1600,1400"
+    assert _row(conn, pid)["daily_count"] == 0
+    assert not conn.in_transaction
+    conn.execute("UPDATE top_arena SET offered = ''")
+    conn.commit()
+    enemy = _join(reg, handlers, session).enemy[0]
+    conn.execute("UPDATE top_arena SET offered = ''")
+    conn.commit()
+    res = _fight(reg, handlers, session, enemy, _lineups(cfg))
+    assert res.status == 0 and res.is_refresh == 0 and len(res.fight_result) == 3
+    assert _offered(conn, pid) == "1900,1800,1600,1400"
+    assert _row(conn, pid)["daily_count"] == 1
+
+
+def test_refresh_offer_survives_reopen(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world(hero_level=1)
+    _join(reg, handlers, session)
+    drawn = [e.rank for e in _refresh(reg, handlers, session).enemy]
+    assert drawn and drawn != DEFAULT_2001
+    assert _offered(conn, pid) == ",".join(str(r) for r in drawn)
+    res = _join(reg, handlers, session)
+    assert [e.rank for e in res.enemy] == drawn
+    # A drawn rank is fought; the lost fight keeps the offer (the client keeps its cards).
+    fought = _fight(reg, handlers, session, res.enemy[-1], _lineups(cfg))
+    assert fought.status == 0 and fought.is_refresh == 0 and fought.rank == 2001
+    assert [e.rank for e in fought.enemy] == drawn
+    assert _offered(conn, pid) == ",".join(str(r) for r in drawn)
+
+
+def test_fight_outside_offer_answers_is_refresh_with_the_offer(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world(hero_level=100)
+    _join(reg, handlers, session)
+    drawn = [e.rank for e in _refresh(reg, handlers, session).enemy]
+    outside = next(r for r in DEFAULT_2001 if r not in drawn)
+    res = _fight(reg, handlers, session, _bot_at(reg, cfg, conn, pid, outside), _lineups(cfg))
+    assert res.status == 0 and res.is_refresh == 1
+    assert list(res.reported_id) == []
+    assert [e.rank for e in res.enemy] == drawn
+    row = _row(conn, pid)
+    assert (row["rank"], row["daily_count"]) == (2001, 0)
+    assert row["offered"] == ",".join(str(r) for r in drawn)
+    assert conn.execute("SELECT COUNT(*) FROM top_arena_records").fetchone()[0] == 0
+
+
+def test_win_stores_the_new_default_offer(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world(hero_level=100)
+    enemy = _join(reg, handlers, session).enemy[0]
+    res = _fight(reg, handlers, session, enemy, _lineups(cfg))
+    assert res.rank == 1900
+    assert [e.rank for e in res.enemy] == [1805, 1710, 1520, 1330]
+    assert _offered(conn, pid) == "1805,1710,1520,1330"
+    assert [e.rank for e in _join(reg, handlers, session).enemy] == [1805, 1710, 1520, 1330]
+
+
+def test_offer_invalid_after_rank_change_is_redrawn(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world(hero_level=1)
+    _join(reg, handlers, session)
+    conn.execute("UPDATE top_arena SET rank = 50")
+    conn.commit()
+    assert [e.rank for e in _join(reg, handlers, session).enemy] == [47, 45, 40, 35]
+    assert _offered(conn, pid) == "47,45,40,35"
+    # The fight path redraws too: rank 1000 with the old 2001 offer stored.
+    conn.execute("UPDATE top_arena SET rank = 1000, offered = '1900,1800,1600,1400'")
+    conn.commit()
+    res = _fight(reg, handlers, session, _bot_at(reg, cfg, conn, pid, 950), _lineups(cfg))
+    assert res.status == 0 and res.is_refresh == 0
+    assert _offered(conn, pid) == "950,900,800,700"
+
+
+def test_failed_refresh_rolls_back_offer_and_charge(reg, cfg, world, monkeypatch) -> None:
+    from server import db
+    conn, pid, handlers, session, _ = world(diamond=15)
+    _join(reg, handlers, session)
+    first = _refresh(reg, handlers, session)    # free
+    assert first.status == 0
+    kept = _offered(conn, pid)
+    pushes = len(session.outbox)
+
+    def broken(*a, **k):
+        raise RuntimeError("spend failed")
+    monkeypatch.setattr(db, "spend", broken)
+    with pytest.raises(RuntimeError):
+        _refresh(reg, handlers, session)       # would cost 10, after the offer write
+    conn.commit()                               # any later commit on the connection
+    row = _row(conn, pid)
+    assert row["offered"] == kept and row["refresh_count"] == 1
+    assert conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0] == 15
+    assert len(session.outbox) == pushes

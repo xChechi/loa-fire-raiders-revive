@@ -94,8 +94,14 @@ Decisions (defaults, owner may overrule):
 - The ladder is bots.LADDER bots; the player enters at LADDER + 1. The
   enemies are floor(rank x f), f = 0.95, 0.9, 0.8, 0.7, distinct and above
   the player (O-W5-2). A refresh draws up to four random ranks in
-  [floor(0.7 x rank), rank - 1]; the next 7_3029 shows the default four
-  again (no column keeps a refresh).
+  [floor(0.7 x rank), rank - 1]. top_arena.offered keeps the ranks last
+  shown (O-W7-5): 7_3029 shows them while each is still in that range for
+  the current rank, else the default four, which it stores; 7_3039 stores
+  its draw. 7_3035 fights only an offered rank's bot; any other target
+  takes the stale-enemy answer (is_refresh 1, the stored offer). A fight
+  that moves the rank stores the new rank's default four; one that does
+  not keeps the offer, as the client keeps its cards (ClashPanel.lua:
+  484-493 refreshes them only on two wins).
 - The bot of rank r fields three line-ups: bots.bot at ranks r, r + 1, r + 2
   (r - 1, r - 2 past the bottom of the ladder). Its name, level and avatar
   are those of bots.bot(r); its ability is the mean of the three line-up
@@ -252,6 +258,32 @@ def handlers(
         return conn.execute(
             "SELECT * FROM top_arena WHERE player_id = ?", (pid,)
         ).fetchone()
+
+    # -- offer (O-W7-5) ---------------------------------------------------
+
+    def _offer(row) -> list[int] | None:
+        """The stored offer, None when empty or when a rank is outside
+        [max(1, floor(rank x REFRESH_FLOOR)), min(rank, LADDER + 1))."""
+        if not row["offered"]:
+            return None
+        ranks = [int(x) for x in str(row["offered"]).split(",")]
+        rank = int(row["rank"])
+        lo, hi = max(1, int(rank * REFRESH_FLOOR)), min(rank, bots.LADDER + 1)
+        return ranks if all(lo <= r < hi for r in ranks) else None
+
+    def _store_offer(pid: int, ranks, commit: bool = False) -> None:
+        conn.execute("UPDATE top_arena SET offered = ? WHERE player_id = ?",
+                     (",".join(str(int(r)) for r in ranks), pid))
+        if commit:
+            conn.commit()
+
+    def _current_offer(pid: int, row) -> list[int]:
+        """The valid stored offer, else the default four, stored uncommitted."""
+        ranks = _offer(row)
+        if ranks is None:
+            ranks = default_enemy_ranks(int(row["rank"]))
+            _store_offer(pid, ranks)
+        return ranks
 
     # -- line-ups ---------------------------------------------------------
 
@@ -411,7 +443,9 @@ def handlers(
         res.refresh_count = int(row["refresh_count"])
         for lu in _saved(row):
             res.lineup.add().CopyFrom(_own_lineup(pid, lu))
-        for e in _enemies(pid, default_enemy_ranks(int(row["rank"]))):
+        ranks = _current_offer(pid, row)
+        conn.commit()   # the offer, when a new one was stored
+        for e in _enemies(pid, ranks):
             res.enemy.add().CopyFrom(e)
         fill_required(res)
         return res
@@ -441,6 +475,7 @@ def handlers(
         cls = M("TopArenaFightRes")
 
         def refused(status: int, why: str):
+            conn.rollback()     # a freshly built offer is built again next time
             log.info("7_3035 for player %d refused %d: %s", pid, status, why)
             res = cls(status=status)
             fill_required(res)
@@ -460,11 +495,18 @@ def handlers(
         if not max(1, int(rank * REFRESH_FLOOR)) <= target < min(rank, bots.LADDER + 1):
             return refused(STATUS_NO_ENEMY, f"rank {target}, the player sits at {rank}")
         cache: dict = {}
-        if bots.bot_rank_of(int(req.player_id)) != target:
-            log.info("7_3035 for player %d: no bot %d at rank %d", pid, req.player_id, target)
-            res = cls(status=STATUS_OK, is_refresh=1, rank=rank, coins=0, max_up_rank=0)
-            for e in _enemies(pid, default_enemy_ranks(rank), cache):
-                res.enemy.add().CopyFrom(e)
+        offer = _current_offer(pid, row)
+        if target not in offer or bots.bot_rank_of(int(req.player_id)) != target:
+            log.info("7_3035 for player %d: no bot %d at rank %d in the offer %s",
+                     pid, req.player_id, target, offer)
+            try:
+                res = cls(status=STATUS_OK, is_refresh=1, rank=rank, coins=0, max_up_rank=0)
+                for e in _enemies(pid, offer, cache):
+                    res.enemy.add().CopyFrom(e)
+                conn.commit()   # the offer, when a new one was stored
+            except Exception:
+                conn.rollback()
+                raise
             fill_required(res)
             return res
         lineups = _plain(req.lineup)
@@ -505,10 +547,13 @@ def handlers(
         up = best - new_rank if new_rank < best else 0
         coins = (_var_int(cfg, "TOP_ARENA_BESTRANK_MONEY_AWARD") * up // bots.LADDER
                  if up else 0)
+        # A moved rank gets its default four; an unmoved one keeps the offer.
+        offer = default_enemy_ranks(new_rank) if new_rank != rank else offer
         conn.execute(
             "UPDATE top_arena SET daily_count = daily_count + 1, cd_until = ?,"
-            " rank = ?, best_rank = ? WHERE player_id = ?",
-            (now + _var_int(cfg, "TOP_ARENA_ATTACK_CD"), new_rank, min(best, new_rank), pid),
+            " rank = ?, best_rank = ?, offered = ? WHERE player_id = ?",
+            (now + _var_int(cfg, "TOP_ARENA_ATTACK_CD"), new_rank, min(best, new_rank),
+             ",".join(str(r) for r in offer), pid),
         )
         conn.execute(
             "INSERT INTO top_arena_records (player_id, reporters, enemy_rank, results,"
@@ -530,7 +575,7 @@ def handlers(
         res = cls(status=STATUS_OK, coins=coins, rank=new_rank, max_up_rank=up, is_refresh=0)
         res.fight_result.extend(results)
         res.reported_id.extend(float(r) for r in reporters)
-        for e in _enemies(pid, default_enemy_ranks(new_rank), cache):
+        for e in _enemies(pid, offer, cache):
             res.enemy.add().CopyFrom(e)
         _fill_slots(res, att_bases, def_bases)
         fill_required(res)
@@ -611,6 +656,7 @@ def handlers(
                 res.enemy.add().CopyFrom(e)
             conn.execute("UPDATE top_arena SET refresh_count = refresh_count + 1"
                          " WHERE player_id = ?", (pid,))
+            _store_offer(pid, ranks)     # committed with the charge
 
         return _diamond_action(session, "7_3039", "TopArenaGetEnemyRes", check)
 
