@@ -344,6 +344,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       lights button 23 (B1 keeps it); history lines show only with the client's XML-wrapped `words`
       (B2 echoes them verbatim); a `5_2458` friend line spoken by the player with no friend open
       raises `FriendsMsgManager.lua:101`.
+      **Status 01-12-2026 (Wave 6 A1b, `docs/protocol.md` open question 1):** the native header status
+      is `u32 @20`, read only when `u32 @16` = 2 (`libgame.so` `unSerializeMsg` `0x593cdc`); 331010 sent
+      that way floats "No battle cooldown" and skips the success branch. **Follow-up:**
+      - [ ] **Refusals float natively**: `framing.encode` writes flag 2 at offset 16 and the status at
+            offset 20 when `status` is non-zero (plus one framing test), handlers' refusals pass it;
+            client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
+            every native float); B6 re-checks whether patch 31 can shrink.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

@@ -222,6 +222,34 @@ found. Verbatim:
    [Contract for `server/net/framing.py`](#contract-for-servernetframingpy): `status`
    stays in the API, never reaches the wire, and the error semantics the handlers need
    go in the protobuf body's own `status` field.
+
+   **Answered 01-12-2026 (Plan B2 Wave 6 A1b): offset 20, gated by offset 16 = 2.**
+   `MMMsgProcessHandler::unSerializeMsg` (`libgame.so` `.stock/lib/armeabi/`, ARM code at
+   `0x593cdc`, 268 bytes; read with a hand-written A32 decoder in Python, no disassembler
+   on this PC, `C:/tmp/loa-w6a1b/armdis.py`) reads the incoming header as:
+   `cmd = u16 @10` (`ldrh [buf, #10]`), `service = u8 @8` (`ldrb [buf, #8]`),
+   `length = u32 @0`, then `flag = u32 @16`: **flag 1** means the body is zlib-compressed
+   (it inflates `buf + 24` into a 256 KiB buffer, log `c++ is ready pack zip`), **flag 2**
+   means **`status = u32 @20`**, any other flag gives status 0. Offsets 4 and 6 are not
+   read on the way in. `MMMsgProcessHandler::process` (`0x593df0`) then calls
+   `onScriptNetMsg("netmsg", connIndex, body, length, cmd, service, status)`, which is
+   `MMNetManager:onReceiveNetMsg(connIndex, msgBuf, msgLen, cmd, service, status)`. The
+   earlier probes put a value at offset 20 with offset 16 not 2 (or at 16 alone), which is
+   why status stayed 0.
+   Confirmed in the client (run in `C:/tmp/loa-w6a1b/`, export of `3afa901`, `7_3017`
+   answered `ArenaResetCdRes {status 331010}` after a real arena fight, one launch each):
+   - offset 16 = `02 00 00 00`, offset 20 = `02 0d 05 00` (331010): the client floats
+     **"No battle cooldown"** (331010's text) in yellow, the listener's success branch does
+     not run, the cooldown stays on screen (01:31 → 01:26) and the diamonds unchanged;
+   - offset 16 = 0, offset 20 = 331010 (control): "Cooldown cleared", the success branch,
+     as with a body status alone (run 20a row (a)).
+   One stock-client bug comes with it: after the float, `MMMsgDispatcher.lua:127` calls
+   `self:autoHandleErrMsg(msg[status])`, where `status` is an undefined global, so the
+   protobuf table's `__index` asserts (`LUA ERROR: protobuf.lua:215: assertion failed!`).
+   Non-fatal (the float is already up), but it fires on every native refusal to a
+   listener registered without `isRecError`, and it stops the loop over that id's other
+   listeners. The header bullet "no status field" above describes what this server sends
+   today; the framing change and the client fix are a follow-up (`docs/TODO.md`).
 2. **The constant `1` at offset 6.** Present in every frame in both directions and
    accepted by the client in every response, but never sent as anything other than `1`,
    so what it means — protocol version, compression flag, connection kind — is unknown.
