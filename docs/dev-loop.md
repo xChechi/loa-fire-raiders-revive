@@ -2006,6 +2006,49 @@ Copies (all in `C:/tmp/loa-w6acc/`, never served from `data/`): `prep-c72.db` (r
 run 19 with paths changed, plus `mk.py` (run 17) and `apkcheck.py`. Frames: `C:/tmp/loa-w6acc/frames/`
 (102 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 21 (01-12-2026): friend delete and add without the push
+
+Server: `master` HEAD **`81fc62f`** (`3089d4d` and `068877a`: `5_2607` and `5_2613` queue no
+friend-change push), exported with `git archive HEAD` into `C:/tmp/loa-run21/srv/` (`settings.toml`
+copied from run 20, no junctions), served by run 8's `throwaway_server.py` on
+`C:/tmp/loa-run21/throwaway-r21.db`, a copy of run 20's `prep-c72.db` (SHA-1 `ddcb915a...`, level 72,
+no friends). No repo code changed, no APK rebuild (installed `lastUpdateTime` 01-12-2026 10:27:42,
+run 20's). `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `12:50:09` and the
+same at `13:01:31`. AVD `LOA_API30` still running from run 20 (emulator pid 18804), left running.
+Server pid 25904 (`py` 35736), started `12:51:04`, stopped after the rows. Rows ran in the order 3,
+1, 2 (row 1 needs a friend). Single deliberate taps with a screenshot each, except the typing
+sequence (field, text, keyboard enter).
+
+**Outcome: the delete no longer hangs. With the window open, `5_2607` → `5_2608` → one `5_2611` →
+`5_2612`, the cache counter reads `aaaaaaaaaaaaa  0` on both sends (run 20: `1` on the second), no
+"Please wait..." and no c00160 at 9 s. The add from the ladder popup works and the city Friends
+button stays dark. The search add of a bot cannot be reached: the client refuses any name longer
+than 6 characters before sending, and the shortest bot name on the 2000-rank ladder is 7 (`Mage
+72`). Server `Traceback|ERROR` 0 in both logs, logcat `LUA ERROR` 0 in all 3 captures.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Friends window open → delete a friend | **PASS** | Friends: Cerberus 4, Offline, 1/50 → menu → Delete → "Delete this friend?" → OK → `12:58:00 INFO loa.friends 5_2607 player 1: friend 2000000004 deleted with its talks`. Logcat: `id_5_2607`, `key=5_2608 len=0`, `删除好友>>>>>>`, **one** `id_5_2611`, `key=5_2612 len=0`; no `5_2008` push. At 1 s and 9 s: list empty, 0/50, "No friends yet. Go add some!", no "Please wait...", no dialog. `friends` table empty after. | `r1-01-friends`, `r1-02-menu`, `r1-03-confirm`, `r1-04-after1s`, `r1-05-after9s`, `logcat-r1-delete.txt`, `db-before-delete.db`, `db-after-r1-delete.db` |
+| 2 | Friends search → add a bot by its exact name | **NOT REACHABLE** (client limit) | Add Friend → field → `Medusa 2` (ladder rank 2) → enter → OK → float **"Name cannot exceed 6 characters"** (c00062), nothing sent: no `id_5_2613` in the capture, no server line. `FriendFindPanel.lua:138-141` refuses `get_str_utf8_len > 6` before `sendMsg("5_2613")` (:152). A scan of ranks 1-2000 (`namescan.py`, scratch copy): no bot name of 6 or fewer, shortest `Mage 72`, `Mage 75` (7). Cancel → window unchanged, 0/50. `068877a` is reachable only through the ladder popup (row 3), which uses the same `5_2613` handler. | `r2-01-find`, `r2-03-typed`, `r2-04-entered`, `r2-05-after1s`, `r2-06-after9s`, `r2-07-cancel`, `logcat-r2-search.txt` |
+| 3 | Add a bot from another player's view (ladder → bot → Add Friend) | **PASS** | Arena → 排行 → head of row 4 (Cerberus 4) → Add Friend → `12:56:12 INFO loa.friends 5_2613 player 1: bot 'Cerberus 4' (rank 4, id 2000000004) is a friend now`; float "Player found, waiting for their response....". Logcat: `id_5_2613`, `key=5_2614`, `id_5_2619`/`key=5_2620` (the popup's status re-ask), no `5_2611`, no push, `LUA ERROR` 0. City: the Friends button **dot stays dark** (accepted cost of `068877a`). Friends window lists Cerberus 4 (row 1's first frame). | `r3-03-ranking`, `r3-04-view`, `r3-05-added`, `r3-08-city`, `logcat-r3-add.txt` |
+| 4 | Greps | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in `server-r21.err.log` and `server-r21.out.log` (out empty). Logcat `LUA ERROR` 0 and `FATAL` 0 in `logcat-r1-delete.txt`, `logcat-r2-search.txt`, `logcat-r3-add.txt`. No WARNING lines. | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **Run 20's finding 1 is closed** for the delete: one `5_2611`, so `MMNetManager:cacheSend` never
+   sees a second pending request.
+2. **The friend search cannot add a bot.** Bot names are `<hero> <rank>`, at least 7 characters,
+   and the client's 6-character check (c00062) stops the request. Either shorter bot names, or a
+   patch to `FriendFindPanel.lua:140`, if the search add should work; otherwise the ladder popup is
+   the only way to add a bot.
+
+Copies (all in `C:/tmp/loa-run21/`, never served from `data/`): `prep-c72.db` (run 20's, unchanged),
+`throwaway-r21.db` (Cerberus 4 added 12:56:12, deleted 12:58:00; ends with no friends),
+`db-before-delete.db`, `db-after-r1-delete.db`, `scratch-scan.db` (the name scan's copy). Logs:
+`server-r21.{err,out}.log`, `logcat-r{1-delete,2-search,3-add}.txt`, `sha1-before.txt`,
+`sha1-after.txt`. Helpers as run 20 with paths changed, plus `namescan.py`. Frames:
+`C:/tmp/loa-run21/frames/` (16 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
