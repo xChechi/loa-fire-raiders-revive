@@ -32,6 +32,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
     "scripts/app/game/net/MMMsgDispatcher.lua",
     "scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua",
+    "scripts/app/game/view/ui/sociaty/sociatyMain/SociatyMainEmailDetailedPanel.lua",
 )
 
 
@@ -655,3 +656,37 @@ def test_patch33_simple_player_refusal_closes_the_panel(assets: Path) -> None:
             "self, true);") in info
     assert 'addEventListener("5_2034", self.getSimplePlayerInfoHdr, self);' not in info
     assert "g_class.FunctionType:backChallengeUI();" in info
+
+
+def test_patch35_friend_field_hint_names_the_friend(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # d00135 "Up to 6 characters" contradicted patch 34's 27-character limit
+    assert 'g_lan:getTxt("h05009"), ccp(inputBg' in panel
+    assert "d00135" not in panel
+    # the nickname field shares d00135 and keeps it (6 is right there); no
+    # patch touches ChangeNamePanel.lua, so it ships as stock
+    assert all(not p.relpath.endswith("/ChangeNamePanel.lua") for p in PATCHES)
+    names = STOCK_SCRIPTS / "app/game/view/ui/myGroupInfo/ChangeNamePanel.lua"
+    assert 'g_lan:getTxt("d00135")' in names.read_text(encoding="utf-8")
+
+
+def test_patch36_mail_float_waits_for_the_answer(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/sociaty/sociatyMain/SociatyMainEmailDetailedPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    float_ = 'g_alertManager:floatMsg2(g_lan:getTxt("h12042"))'
+    assert panel.count(float_) == 1
+    listen = panel.index('g_socketListener:addEventListener("5_2818"')
+    send = panel.index('g_socketListener:sendMsg("5_2817",{content = content})')
+    # the float sits inside the 5_2818 listener, registered before the send,
+    # and no send follows it
+    assert listen < panel.index(float_) < send
+    assert 'sendMsg("5_2817"' not in panel[panel.index(float_):send]
+    assert panel.count('sendMsg("5_2817"') == 1
+    # a one-shot listener on a table of its own, a leftover removed first
+    once = "SociatyMainEmailDetailedPanel.mailSent"
+    assert panel.count(f'g_socketListener:removeEventListener("5_2818", {once})') == 2
+    assert panel.index(f'removeEventListener("5_2818", {once})') < listen
+    assert f"end, {once})" in panel

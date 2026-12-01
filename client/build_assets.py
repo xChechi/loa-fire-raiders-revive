@@ -709,6 +709,45 @@ PATCHES: tuple[Patch, ...] = (
           '            g_alertManager:popupMsg(g_lan:getTxt("c00062"));\n',
           "        if len > 27 then\n"
           "            g_alertManager:popupMsg(g_dataManager:getErrorMessage(327964));\n"),
+    # 35. Friends search: the text field's placeholder was d00135 "Up to 6
+    #     characters" (六个汉字以内, FriendFindPanel.lua:84), which contradicts
+    #     patch 34's 27-character limit (run 22 finding 3). d00135 is shared
+    #     with the nickname field (ChangeNamePanel.lua:82), where 6 is right,
+    #     so the key stays and this field uses h05009 "Enter the nickname of
+    #     the friend to add" (输入需要添加的小伙伴昵称, Language_en.lua:2602;
+    #     O-W8-7, 01-12-2026). ChangeNamePanel.lua is untouched.
+    Patch("scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
+          'self.inputTfd = g_cocoGUI_creator:createMMTextField(24, g_lan:getTxt("d00135"),',
+          'self.inputTfd = g_cocoGUI_creator:createMMTextField(24, g_lan:getTxt("h05009"),'),
+    # 36. Guild mass mail: sendEmail floated h12042 "公会邮件已发送！" right
+    #     after sendMsg("5_2817") (SociatyMainEmailDetailedPanel.lua:64-67),
+    #     before any answer, and no Lua listens to 5_2818, so the server's
+    #     327681 refusal of a spaces-only mail (5cbfbde) floated nothing and
+    #     the player read "sent" (run 22 finding 2, row 4). The dispatcher
+    #     floats a native header refusal only from inside its loop over the
+    #     id's listeners and skips a listener without isRecError
+    #     (MMMsgDispatcher.lua:98-127; standing rule 2), so a listener makes
+    #     the refusal float and h12042 now floats only on success (O-W8-8,
+    #     01-12-2026). As in patch 31, the one-shot listener is bound to a
+    #     table of its own, which MMNode:onExit's sweep of the panel's
+    #     listeners does not drop, and removes itself; a leftover from a send
+    #     whose answer never came is removed before the next registration.
+    Patch("scripts/app/game/view/ui/sociaty/sociatyMain/SociatyMainEmailDetailedPanel.lua",
+          '    g_socketListener:sendMsg("5_2817",{content = content})\n'
+          "\n"
+          '    -- h12042 = "公会邮件已发送！",\n'
+          '    g_alertManager:floatMsg2(g_lan:getTxt("h12042"))\n',
+          "    SociatyMainEmailDetailedPanel.mailSent = "
+          "SociatyMainEmailDetailedPanel.mailSent or {}\n"
+          '    g_socketListener:removeEventListener("5_2818", '
+          "SociatyMainEmailDetailedPanel.mailSent)\n"
+          '    g_socketListener:addEventListener("5_2818", function(target, event, msg)\n'
+          '        g_socketListener:removeEventListener("5_2818", '
+          "SociatyMainEmailDetailedPanel.mailSent)\n"
+          '        -- h12042 = "公会邮件已发送！",\n'
+          '        g_alertManager:floatMsg2(g_lan:getTxt("h12042"))\n'
+          "    end, SociatyMainEmailDetailedPanel.mailSent)\n"
+          '    g_socketListener:sendMsg("5_2817",{content = content})\n'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
