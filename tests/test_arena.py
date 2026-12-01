@@ -9,7 +9,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, grant_angel, grant_hero
-from server.modules import arena, bots, fightreport
+from server.modules import arena, bots, fightreport, player
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -910,3 +910,173 @@ def test_1171_on_the_top_arena_marker_not_sent_twice_after_a_crash(
     _settle(reg, cfg, conn, pid, datetime(2026, 11, 30, 21, 40))
     assert [e for e, _, _ in _mails(conn, pid)] == [1171]
     assert _arena_row(conn, pid) is None
+
+
+# --- Wave 6 B3: spar a bot, 5_2513 (O-W6-5) -----------------------------------
+
+def _spar(reg, world, who, line=STRONG_LINE, angel=ANGEL):
+    _, _, handlers, session, _ = world
+    req = _req(reg, "PkReq", player_id=who, heroes=line, angel=angel, player_type=1,
+               nickname=" ", district_id=0, district_name="")
+    return handlers[(5, 2513)](session, req)
+
+
+def _spar_cols(conn, pid):
+    row = conn.execute("SELECT spar_used, spar_day FROM players WHERE id = ?", (pid,)).fetchone()
+    return int(row["spar_used"]), row["spar_day"]
+
+
+def _reports(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM fight_reports").fetchone()[0]
+
+
+BOT_1900 = arena.BOT_OBJ_BASE + 1900
+
+
+def _refused(res, caplog, code, left):
+    assert (res.fight_result, res.pk_num, res.cd, res.report_id) == (0, left, 0, 0)
+    assert any(r.levelname == "WARNING" and str(code) in r.getMessage() for r in caplog.records)
+    res.SerializeToString()
+
+
+def test_spar_below_25_refused(reg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    conn.execute("UPDATE players SET level = 24 WHERE id = ?", (pid,))
+    conn.commit()
+    _refused(_spar(reg, world, BOT_1900), caplog, 327957, 10)
+    assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
+
+
+def test_spar_stronger_wins_report_type_13(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    res = _spar(reg, world, BOT_1900)
+    assert (res.fight_result, res.pk_num, res.cd) == (1, 9, 60)
+    assert res.cd == player.SPAR_CD and res.report_id > 0
+    rep = _report(reg, cfg, world, res.report_id)
+    assert (rep.status, rep.fight_type, rep.fight_result, rep.fight_score) == (0, 13, 1, 3)
+    bot = bots.bot(reg, cfg, conn, pid, 1900)
+    assert rep.teams[1].team.name == bot.nickname
+    assert sorted(u.refer for u in rep.teams[0].team.units if u.type == 1) == sorted(STRONG)
+    res.SerializeToString()
+
+
+def test_spar_weaker_loses_and_rank_unchanged(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    res = _spar(reg, world, BOT_1900, WEAK_LINE)
+    assert (res.fight_result, res.pk_num, res.cd) == (0, 9, 60) and res.report_id > 0
+    rep = _report(reg, cfg, world, res.report_id)
+    assert (rep.fight_type, rep.fight_result, rep.fight_score) == (13, 0, 0)
+    row = _arena_row(conn, pid)
+    assert (row["rank"], row["best_rank"], row["daily_count"]) == (2001, 2001, 0)
+
+
+def test_spar_counts_down_pk_num(reg, world) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    assert [_spar(reg, world, BOT_1900).pk_num for _ in range(3)] == [9, 8, 7]
+    assert _spar_cols(conn, pid) == (3, "2026-11-30")
+
+
+def test_eleventh_spar_refused_338024(reg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    for _ in range(player.SPAR_DAILY):
+        assert _spar(reg, world, BOT_1900).report_id > 0
+    _refused(_spar(reg, world, BOT_1900), caplog, 338024, 0)
+    assert _reports(conn) == 10 and _spar_cols(conn, pid) == (10, "2026-11-30")
+
+
+def test_spar_inside_client_cooldown_is_fought(reg, world) -> None:
+    """The cooldown lives only in client memory (ClientPlayer.lua:792-799,
+    O-W6-5): a second spar at the same second is fought, not refused."""
+    _join(reg, world)
+    first, second = _spar(reg, world, BOT_1900), _spar(reg, world, BOT_1900)
+    assert first.report_id > 0 and second.report_id > first.report_id
+    assert second.pk_num == 8
+
+
+def test_spar_unknown_id_refused_335093(reg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    # no arena row yet: no bot is anyone's opponent
+    _refused(_spar(reg, world, BOT_1900), caplog, 335093, 10)
+    assert _arena_row(conn, pid) is None
+    _join(reg, world)
+    for who in (12345, pid, arena.BOT_OBJ_BASE + bots.LADDER + 1):
+        caplog.clear()
+        _refused(_spar(reg, world, who), caplog, 335093, 10)
+    assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
+
+
+def test_spar_bot_at_own_rank_refused_335093(reg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    conn.execute("UPDATE arena SET rank = 1900 WHERE player_id = ?", (pid,))
+    conn.commit()
+    _refused(_spar(reg, world, BOT_1900), caplog, 335093, 10)
+    assert _reports(conn) == 0
+
+
+def test_spar_unowned_hero_refused_327941(reg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _join(reg, world)
+    _refused(_spar(reg, world, BOT_1900, [106000, 0, 0, 0, 0, 0]), caplog, 327941, 10)
+    assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
+
+
+def test_spar_resets_at_5am(reg, world, caplog) -> None:
+    conn, pid, _, _, clock = world
+    _join(reg, world)
+    conn.execute("UPDATE players SET spar_used = 10, spar_day = '2026-11-30' WHERE id = ?", (pid,))
+    conn.commit()
+    clock.now = datetime(2026, 12, 1, 4, 59).timestamp()
+    _refused(_spar(reg, world, BOT_1900), caplog, 338024, 0)
+    clock.now = datetime(2026, 12, 1, 5, 0).timestamp()
+    res = _spar(reg, world, BOT_1900)
+    assert res.report_id > 0 and res.pk_num == 9
+    assert _spar_cols(conn, pid) == (1, "2026-12-01")
+
+
+def _snapshot(conn, pid):
+    """Every row a spar must not touch: all tables but fight_reports, and the
+    players row without its two spar columns."""
+    out = {}
+    for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'"
+                             " AND name NOT IN ('fight_reports', 'players', 'sqlite_sequence')"):
+        out[t] = [tuple(r) for r in conn.execute(f"SELECT * FROM {t}")]
+    row = dict(conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone())
+    del row["spar_used"], row["spar_day"]
+    out["players"] = row
+    return out
+
+
+def test_spar_changes_no_arena_state(reg, world) -> None:
+    conn, pid, _, session, _ = world
+    gid = conn.execute(
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0))
+    ).lastrowid
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (gid, pid))
+    conn.commit()
+    _join(reg, world)
+    before = _snapshot(conn, pid)
+    session.outbox.clear()
+    assert _spar(reg, world, BOT_1900).fight_result == 1
+    assert _spar(reg, world, BOT_1900, WEAK_LINE).fight_result == 0
+    assert _snapshot(conn, pid) == before
+    assert session.outbox == []
+
+
+def test_spar_failing_after_the_report_leaves_the_db_as_before(reg, world, monkeypatch) -> None:
+    """Standing rule 9: the report and the count commit together."""
+    conn, pid, _, session, _ = world
+    _join(reg, world)
+    before = list(conn.iterdump())
+    queued = len(session.outbox)
+    _then_raise(monkeypatch, fightreport, "save")
+    with pytest.raises(RuntimeError):
+        _spar(reg, world, BOT_1900)
+    conn.commit()                                   # any later commit on the connection
+    assert list(conn.iterdump()) == before
+    assert len(session.outbox) == queued

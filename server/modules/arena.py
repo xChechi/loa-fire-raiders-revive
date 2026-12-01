@@ -112,6 +112,48 @@ Refusals (language.db, table language): 327957 未满足此玩法的等级, 3310
 信息 (7_3007 for nobody on the ladder), 327938 钻石不足, 331015 达到购买上限,
 331521 竞技场积分不够, 332034 奖励已领取. ArenaLadderRes has no status: below
 level it answers an empty ladder and logs 327957.
+
+Spar 切磋 (function 10510, level 25; plan B2 Wave 6 B3, O-W6-5): 5_2513 PkReq.
+Step 1, what the client does (same Lua root):
+- The 切磋 button is built for every other player's panel with no function
+  check (view/ui/challenge/ChallengeRoleDetailInfo.lua:205-212; no Lua names
+  10510 but the newbie guide, LevelSelector.lua:197, LevelScene.lua:451). It
+  is grey and disabled at challengeNum 0 (:289-297, hint f_noChallengeNum
+  :279-287), challengeNum being ClientDailyStats.pk_num (player.py since A2).
+  So the level gate is NOT pre-checked by the client: from level 15 (the
+  arena, 10080) a ladder row's Details reaches the button below 25.
+- The client cooldown (checkChallengeNotInCD, :335-345) lives only in client
+  memory; the server never checks it (O-W6-5).
+- onEnterFight sends {player_id, heroes, angel, player_type, def_heroes,
+  def_angel, ...} (ChallengeBattleLine.lua:39-56). PkRes {fight_result,
+  pk_num, cd, report_id} has no status (allProtos.proto:5243-5253); the
+  listener's `msg.status ~= 0` check (:61) reads the native status
+  MMNetManager.lua:192 writes, 0 here, so it always sets challengeNum =
+  pk_num, challengeCD = now + cd and sends 211_2251 {reporter_id} (:59-72).
+- A refusal therefore answers report_id 0, fightreport answers 331022 with
+  no teams, and getBattleRecordsReceiveHdr (:75-119, no status check) calls
+  FightData:initByReporterData (model/FightData.lua:100-133). An empty
+  repeated field arrives as nil (docs/dev-loop.md run 15, line 1364), so
+  `reporterData.teams[1]` at :120 raises "attempt to index field 'teams'"
+  (and an empty table would raise in LineTeam.lua:60, teamInfo.team). An
+  empty report raises in the client: the refusals below are a server-side
+  guard. The count is pre-checked (pk_num 0 greys the button); an unknown id,
+  a bot at the player's own rank and an unowned hero are reachable only by
+  odd ids. The level refusal is reachable (first bullet): the client raises
+  there until pk_num is 0 below level 25 (player.py, outside this task).
+- The report's fight_type 13 = FightType.CHANGLLENGE (type/FightType.lua:28)
+  picks BattleFactoryChallenge (BattleTypeFactory.lua:99-100), an arena
+  factory with no stage, hero or angel xp (BattleFactoryChallenge.lua:19-40);
+  its exit goes back to the panel (FunctionType.lua:318-320).
+The bot is bots.bot_rank_of(player_id), refused when the player has no arena
+row or holds that rank (otherplayer._bot_at). The fight is decided by power
+like 7_3011 (_attacker_team, _defender_team, attacker >= bot wins); rank,
+score, records, xp, events and guild activity do not move. Each refusal logs
+a WARNING and answers PkRes {fight_result 0, pk_num = spars left, cd 0,
+report_id 0}: 327957 未满足此玩法的等级 below level 25; 338024 挑战次数不足
+with no spar left today (the closest code; no 切磋 count code exists);
+335093 目标对手不存在 for no such bot; 327941 英雄不存在, 328457 女神不存在 and
+338030 阵容不合法 for the line-up (_check_lineup, as 7_3011).
 """
 
 from __future__ import annotations
@@ -127,7 +169,7 @@ from collections.abc import Callable
 from server import db
 from server.config import Config
 from server.modules import (
-    bots, drops, events, fightreport, guild, hero, item, mail, notify, shop, team,
+    bots, drops, events, fightreport, guild, hero, item, mail, notify, player, shop, team,
 )
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -166,6 +208,11 @@ STATUS_NO_DIAMOND = 327938           # 钻石不足
 STATUS_BUY_CAP = 331015              # 达到购买上限
 STATUS_SCORE_SHORT = 331521          # 竞技场积分不够
 STATUS_CLAIMED = 332034              # 奖励已领取
+STATUS_NO_SPARS = 338024             # 挑战次数不足
+STATUS_NO_TARGET = 335093            # 目标对手不存在
+
+FUNCTION_SPAR = 10510                # 切磋, level 25
+FIGHT_TYPE_SPAR = 13                 # FightType.CHANGLLENGE (type/FightType.lua:28)
 
 DAY_HOUR = 5                         # daily counters roll at 05:00 (O-W3-9)
 RANK_MAIL_HOUR = 21                  # mail 1110 "截止至本日21:00"
@@ -877,7 +924,60 @@ def handlers(
         fill_required(res)
         return res
 
+    # --- spar 切磋 (Wave 6 B3) --------------------------------------------------
+    def spar(session: Session, req):
+        row = _player(session)
+        pid, now = int(row["id"]), now_of()
+        today = db.day_key(player.SPAR_DAY_HOUR, now)
+        used = int(row["spar_used"]) if row["spar_day"] == today else 0
+        left = max(0, player.SPAR_DAILY - used)
+
+        def refuse(status: int, why: str):
+            # PkRes has no status: change nothing, answer the true count
+            log.warning("5_2513 for player %d refused %d: %s", pid, status, why)
+            res = M("PkRes")(fight_result=0, pk_num=left, cd=0, report_id=0)
+            fill_required(res)
+            return res
+
+        if int(row["level"]) < cfg.function_unlock(FUNCTION_SPAR):
+            return refuse(STATUS_LOCKED, f"level {row['level']}")
+        if left == 0:
+            return refuse(STATUS_NO_SPARS, f"{used} of {player.SPAR_DAILY} spars used today")
+        who = int(req.player_id)
+        rank = bot_rank_of(who)
+        arena_row = _arena(pid)
+        if who == pid or rank is None or arena_row is None or rank == int(arena_row["rank"]):
+            return refuse(STATUS_NO_TARGET, f"no bot to spar at id {who}")
+        slots, angel = [int(e) for e in req.heroes], int(req.angel)
+        bad = _check_lineup(pid, slots, angel)
+        if bad is not None:
+            return refuse(*bad)
+
+        b = _bot(pid, rank)
+        attacker, power = _attacker_team(row, slots, angel)
+        win = power >= b.power
+        defender = _defender_team(b, bots.ROUT_WIN if win else bots.ROUT_LOSS)
+        # One transaction: the report and the count commit together.
+        try:
+            rid = fightreport.save(registry, conn, pid, FIGHT_TYPE_SPAR, attacker, [defender],
+                                   int(win), 3 if win else 0, rng, int(now))
+            conn.execute(
+                "UPDATE players SET spar_used = ?, spar_day = ? WHERE id = ?",
+                (used + 1, today, pid),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        res = M("PkRes")(fight_result=int(win), pk_num=left - 1, cd=player.SPAR_CD,
+                         report_id=float(rid))
+        fill_required(res)
+        log.info("5_2513 player %d (power %d) spars bot %d (power %d): %s, report %d, %d left",
+                 pid, power, rank, b.power, "win" if win else "loss", rid, left - 1)
+        return res
+
     return {
+        (5, 2513): spar,
         (7, 3001): join,
         (7, 3003): refresh,
         (7, 3005): rank_list,
