@@ -354,6 +354,24 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Client patch for `MMMsgDispatcher.lua:127` `msg[status]` (undefined global, raises after
             every native float); B6 re-checks whether patch 31 can shrink. Every handler refusal now
             floats natively, so this assertion fires on each one until the patch lands.
+      **Wave 6 status (01-12-2026, C1 on `master`; plan `docs/superpowers/plans/2026-11-30-plan-b2-wave6.md`;
+      not run on the emulator yet):** friends, picnic and mercenary are registered (307 handlers);
+      spar refusals (`5_2513`) and an unknown banquet (`5_2445`, 333582) refuse through the header
+      status; client patch 33 lets the `5_2034` refusal close the player panel.
+      - [x] **O-W5-10 (Divine Ruins guild hire) is closed as O-W6-8**: the guild camp stations the
+            player's heroes for gold; the hire list is empty in a guild of one (`mercenary.py`).
+      - [ ] **Category 60 (公会功勋, guild merit) is skipped with a log** in the banquet treasure
+            (`picnic.py` docstring "Treasure") until the island war is built.
+      - [ ] **Picnic create's `grant_prizes` is not fully atomic**: `db.grant_item` and `add_energy`
+            commit on their own, so a failure after them leaves the grant written.
+      - [ ] **The `5_2130` merchant-timer float is UNSURE**: needs an emulator check (`mystery.py:130`).
+      - [ ] **`5_2140` is safe only while the client's unlock matches `function_unlock(10040)`**; a
+            change on either side reopens it.
+      - [ ] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
+      - [ ] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
+            level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
+      - [ ] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
+            added; `PATCHES` has 42 entries).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
