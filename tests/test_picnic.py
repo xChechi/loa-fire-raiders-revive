@@ -264,6 +264,21 @@ def test_failed_create_rolls_back_charge_row_and_pushes(reg, settings, cfg, worl
     assert session.outbox == []
 
 
+def test_picnic_create_failure_after_grant_leaves_no_treasure(reg, settings, cfg, world, monkeypatch) -> None:
+    """Wave 7 A2: grant_prizes(commit=False) no longer commits inside its
+    helpers, so a raise after the real grant leaves no charge, no row and no
+    treasure item either."""
+    conn, pid, session = world
+    before = list(conn.iterdump())
+    _then_raise(monkeypatch, item, "grant_prizes")
+    with pytest.raises(RuntimeError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    conn.commit()
+    assert list(conn.iterdump()) == before
+    assert conn.execute("SELECT * FROM items WHERE player_id = ?", (pid,)).fetchall() == []
+    assert session.outbox == []
+
+
 # --- 5_2445 view ---------------------------------------------------------------
 
 def test_info_shows_host_alone(reg, settings, cfg, world) -> None:

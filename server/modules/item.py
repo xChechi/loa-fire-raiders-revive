@@ -180,8 +180,8 @@ def grant_prizes(
     absolute arena_point / angel_money / signet_essence / pet_money / gve_money / artifact_smelt, only for
     the ones a prize touched; `signets` the row id of every signet created.
     A signet grant that would pass SIGNET_MAX_NUMBER raises SignetBagFull
-    before anything is written. commit=False leaves the commit to the caller
-    (an overflow mail still commits on its own).
+    before anything is written. commit=False leaves the commit to the caller,
+    the overflow mail included: every write joins the caller's transaction.
     """
     out: dict = {
         "gold": 0, "diamond": 0, "energy": 0, "items": [], "heroes": [],
@@ -213,7 +213,9 @@ def grant_prizes(
         if amount > give:
             overflow[refer] = overflow.get(refer, 0) + amount - give
         if give:
-            out["items"].append((refer, db.grant_item(conn, player_id, refer, give)))
+            out["items"].append(
+                (refer, db.grant_item(conn, player_id, refer, give, commit=commit))
+            )
 
     for index, (category, refer, amount) in enumerate(checked):
         if category == CATEGORY_GOLD:
@@ -227,11 +229,13 @@ def grant_prizes(
                 (amount, int(player_id)),
             )
         elif category == CATEGORY_ENERGY:
-            db.add_energy(conn, cfg, player_id, amount, over_cap=energy_over_cap)
+            db.add_energy(
+                conn, cfg, player_id, amount, over_cap=energy_over_cap, commit=commit
+            )
         elif category == CATEGORY_ITEM:
             _item(refer, amount)
         elif category == CATEGORY_PLAYER_XP:
-            change = db.add_player_xp(conn, cfg, player_id, amount)
+            change = db.add_player_xp(conn, cfg, player_id, amount, commit=commit)
             if out["xp"] is not None:
                 change["before"] = out["xp"]["before"]
                 change["levelled"] = change["after"][0] != change["before"][0]
@@ -245,7 +249,9 @@ def grant_prizes(
             out["coins"][field] = 0
         elif category == CATEGORY_SIGNET:
             for _ in range(max(1, amount)):
-                out["signets"].append(db.add_signet(conn, player_id, refer))
+                out["signets"].append(
+                    db.add_signet(conn, player_id, refer, commit=commit)
+                )
         elif category == CATEGORY_ANGEL:
             for _ in range(max(1, amount)):
                 owned = conn.execute(
@@ -257,7 +263,9 @@ def grant_prizes(
                 else:
                     # angel.summon starts an angel at its star-1 min_level too.
                     level = int(cfg.angel_by_star(refer, 1)["min_level"] or 1)
-                    db.grant_angel(conn, player_id, refer, level=level, star=1)
+                    db.grant_angel(
+                        conn, player_id, refer, level=level, star=1, commit=commit
+                    )
                     out["angels"].append(refer)
         else:
             # The lowest hero_quality row is the one a summon starts at, and
@@ -282,7 +290,7 @@ def grant_prizes(
                     out["heroes"].append(
                         db.grant_hero(
                             conn, player_id, refer, quality,
-                            star=star, level=init_level,
+                            star=star, level=init_level, commit=commit,
                         )
                     )
     if commit:
@@ -292,7 +300,7 @@ def grant_prizes(
         out["mails"].append(mail.deliver(
             conn, cfg, player_id, OVERFLOW_MAIL,
             [(CATEGORY_ITEM, r, n) for r, n in overflow.items()],
-            int(time.time()), body=names,
+            int(time.time()), body=names, commit=commit,
         ))
     row = conn.execute(
         "SELECT * FROM players WHERE id = ?", (int(player_id),)

@@ -705,6 +705,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # A3, O-W6-7: the part of guild_daily.activity that came from spent
     # energy (USE_ENERGY_CALC_ACTIVITY); the arena cap applies to the rest.
     ("guild_daily", "energy_activity", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 7 A2, O-W7-5: the comma-separated ranks of the last ancient-arena
+    # list shown (B4); '' = none stored, the default four apply.
+    ("top_arena", "offered", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -773,18 +776,21 @@ def grant_hero(
     star: int = 1,
     level: int = 1,
     xp: int = 0,
+    commit: bool = True,
 ) -> int:
     cur = conn.execute(
         "INSERT INTO heroes (player_id, entry, quality, star, level, xp)"
         " VALUES (?, ?, ?, ?, ?, ?)",
         (int(player_id), int(entry), int(quality), int(star), int(level), int(xp)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return int(cur.lastrowid)
 
 
 def grant_item(
-    conn: sqlite3.Connection, player_id: int, entry: int, amount: int
+    conn: sqlite3.Connection, player_id: int, entry: int, amount: int,
+    commit: bool = True,
 ) -> int:
     """Upsert on (player_id, entry) and return the new absolute amount.
 
@@ -796,7 +802,8 @@ def grant_item(
         " ON CONFLICT(player_id, entry) DO UPDATE SET amount = amount + ?",
         (int(player_id), int(entry), int(amount), int(amount)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     row = conn.execute(
         "SELECT amount FROM items WHERE player_id = ? AND entry = ?",
         (int(player_id), int(entry)),
@@ -834,7 +841,8 @@ def take_item(
 
 
 def spend(
-    conn: sqlite3.Connection, player_id: int, gold: int = 0, diamond: int = 0
+    conn: sqlite3.Connection, player_id: int, gold: int = 0, diamond: int = 0,
+    commit: bool = True,
 ) -> None:
     """Take gold and diamonds together. Raises ValueError, writing nothing, when
     either balance is too low."""
@@ -854,7 +862,8 @@ def spend(
         "UPDATE players SET gold = gold - ?, diamond = diamond - ? WHERE id = ?",
         (int(gold), int(diamond), int(player_id)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def ensure_today(conn: sqlite3.Connection, player_id: int, today_iso: str) -> None:
@@ -890,7 +899,8 @@ def angels_of(conn: sqlite3.Connection, player_id: int) -> list[sqlite3.Row]:
 
 
 def grant_angel(
-    conn: sqlite3.Connection, player_id: int, entry: int, level: int, star: int
+    conn: sqlite3.Connection, player_id: int, entry: int, level: int, star: int,
+    commit: bool = True,
 ) -> int:
     """Insert one angel. The (player_id, angel_entry) index makes a second grant
     of the same entry raise sqlite3.IntegrityError."""
@@ -899,17 +909,21 @@ def grant_angel(
         " VALUES (?, ?, ?, 0, ?)",
         (int(player_id), int(entry), int(level), int(star)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return int(cur.lastrowid)
 
 
-def add_signet(conn: sqlite3.Connection, player_id: int, entry: int) -> int:
+def add_signet(
+    conn: sqlite3.Connection, player_id: int, entry: int, commit: bool = True
+) -> int:
     """Insert one unrolled, unequipped level-0 signet; returns its row id."""
     cur = conn.execute(
         "INSERT INTO signets (player_id, entry) VALUES (?, ?)",
         (int(player_id), int(entry)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return int(cur.lastrowid)
 
 
@@ -1007,7 +1021,8 @@ def spend_energy(conn: sqlite3.Connection, player_id: int, amount: int) -> None:
 
 
 def add_energy(
-    conn: sqlite3.Connection, cfg, player_id: int, amount: int, over_cap: bool = False
+    conn: sqlite3.Connection, cfg, player_id: int, amount: int, over_cap: bool = False,
+    commit: bool = True,
 ) -> None:
     """Add up to the level's max_energy; with over_cap, add the whole amount
     (the lunch / dinner daily prize, events.KIND_TIME_WINDOW)."""
@@ -1016,7 +1031,8 @@ def add_energy(
             "UPDATE players SET energy = energy + ? WHERE id = ?",
             (int(amount), int(player_id)),
         )
-        conn.commit()
+        if commit:
+            conn.commit()
         return
     row = conn.execute(
         "SELECT * FROM players WHERE id = ?", (int(player_id),)
@@ -1027,7 +1043,8 @@ def add_energy(
         "UPDATE players SET energy = MIN(?, energy + ?) WHERE id = ?",
         (cap, int(amount), int(player_id)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def level_progress(
@@ -1108,7 +1125,9 @@ def set_last_level(conn: sqlite3.Connection, player_id: int, level: int) -> None
     conn.commit()
 
 
-def add_player_xp(conn: sqlite3.Connection, cfg, player_id: int, amount: int) -> dict:
+def add_player_xp(
+    conn: sqlite3.Connection, cfg, player_id: int, amount: int, commit: bool = True
+) -> dict:
     """xp_for_level.player_xp_for_next_level is the cost of the next level, and
     levelup_recovery_energy is the energy a level-up hands out (it is not the
     regeneration rate: that is variables.PLAYER_ENERGY_RECOVER)."""
@@ -1140,7 +1159,8 @@ def add_player_xp(conn: sqlite3.Connection, cfg, player_id: int, amount: int) ->
         "UPDATE players SET level = ?, xp = ?, energy = ?, max_energy = ? WHERE id = ?",
         (level, xp, energy, max_energy, int(player_id)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     after = (level, xp, energy, max_energy)
     return {"before": before, "after": after, "levelled": after[0] != before[0]}
 

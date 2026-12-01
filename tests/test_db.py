@@ -1,6 +1,9 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
+from server import db as server_db
 from server.db import connect, create_player, find_player
 
 STOCK = Path(".stock")
@@ -908,9 +911,10 @@ WAVE5_TABLES = {
                       "change_rank", "fight_time"},
     "fight_reports": {"id", "player_id", "fight_type", "body", "result", "score",
                       "created"},
+    # offered joined in Wave 7 A2 (O-W7-5).
     "top_arena": {"player_id", "rank", "best_rank", "daily_count", "paid_count",
                   "cd_until", "refresh_count", "lineups", "day", "coins_at",
-                  "rank_mail_day"},
+                  "rank_mail_day", "offered"},
     "top_arena_records": {"id", "player_id", "reporters", "enemy_rank", "results",
                           "change_rank", "fight_time"},
     "guilds": {"id", "owner", "name", "level", "exp", "announcement", "is_review",
@@ -1112,4 +1116,109 @@ def test_wave5_world_migrates_without_loss(tmp_path) -> None:
     assert "energy_activity" in _columns(conn, "guild_daily")
     for table in WAVE6_TABLES:
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == []
+    conn.close()
+
+
+# --- Wave 7 A2: the prize helpers and spend honour commit=False ---------------
+WAVE7_HELPERS = {
+    "grant_hero": lambda conn, cfg, pid, commit: server_db.grant_hero(
+        conn, pid, 100000, quality=10, commit=commit),
+    "grant_item": lambda conn, cfg, pid, commit: server_db.grant_item(
+        conn, pid, 10000, 3, commit=commit),
+    "grant_angel": lambda conn, cfg, pid, commit: server_db.grant_angel(
+        conn, pid, 1, level=1, star=1, commit=commit),
+    "add_signet": lambda conn, cfg, pid, commit: server_db.add_signet(
+        conn, pid, 1, commit=commit),
+    "add_energy": lambda conn, cfg, pid, commit: server_db.add_energy(
+        conn, cfg, pid, 5, commit=commit),
+    "add_energy over_cap": lambda conn, cfg, pid, commit: server_db.add_energy(
+        conn, cfg, pid, 500, over_cap=True, commit=commit),
+    "add_player_xp": lambda conn, cfg, pid, commit: server_db.add_player_xp(
+        conn, cfg, pid, 1_000_000, commit=commit),
+}
+
+
+@pytest.fixture(scope="module")
+def _w7_cfg():
+    from server.config import Config
+
+    c = Config.load(STOCK)
+    yield c
+    c.close()
+
+
+@pytest.mark.parametrize("helper", sorted(WAVE7_HELPERS))
+def test_helpers_without_commit_roll_back_with_the_caller(tmp_path, _w7_cfg, helper) -> None:
+    """Standing rule 9 (plan B2 Wave 7, A2): commit=False only writes, so the
+    caller's rollback drops the write; the default still commits."""
+    conn = connect(tmp_path / "player.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0, energy=1)
+    before = list(conn.iterdump())
+    WAVE7_HELPERS[helper](conn, _w7_cfg, pid, False)
+    assert conn.in_transaction
+    conn.rollback()
+    assert list(conn.iterdump()) == before
+    WAVE7_HELPERS[helper](conn, _w7_cfg, pid, True)
+    assert not conn.in_transaction
+    conn.rollback()
+    assert list(conn.iterdump()) != before
+    conn.close()
+
+
+def test_spend_without_commit_rolls_back(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0, gold=1000, diamond=20)
+    server_db.spend(conn, pid, gold=400, diamond=5, commit=False)
+    assert conn.in_transaction
+    conn.rollback()
+    row = find_player(conn, "stefan")
+    assert (int(row["gold"]), int(row["diamond"])) == (1000, 20)
+    server_db.spend(conn, pid, gold=400, diamond=5)
+    assert not conn.in_transaction
+    conn.rollback()
+    row = find_player(conn, "stefan")
+    assert (int(row["gold"]), int(row["diamond"])) == (600, 15)
+    conn.close()
+
+
+def test_top_arena_offered_column_exists(tmp_path) -> None:
+    """O-W7-5: the comma-separated ranks of the last ancient-arena list shown."""
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "top_arena")["offered"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("TEXT", 1, "''")
+    conn.close()
+
+
+def test_wave6_world_migrates_without_loss(tmp_path) -> None:
+    """The newest kept world opens in a COPY, keeps every row of every table,
+    and gains top_arena.offered. Skips where the file is not in the tree (a
+    worktree without the data junction), like the Wave 5 test above."""
+    import shutil
+
+    src = Path("data") / "player.db.pre-w3-acc2"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w3-acc2 is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    assert "offered" in _columns(conn, "top_arena")
+    assert all(r["offered"] == "" for r in conn.execute("SELECT offered FROM top_arena"))
     conn.close()

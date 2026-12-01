@@ -179,3 +179,25 @@ def test_deliver_commits_by_default(cfg, world) -> None:
     assert not conn.in_transaction
     conn.rollback()
     assert [int(r["id"]) for r in conn.execute("SELECT id FROM mails")] == [mail_id]
+
+
+# --- Wave 7 A2: deliver(sender=, subject=) fills a template's "|" -------------
+
+def test_deliver_stores_sender_and_subject(reg, cfg, world) -> None:
+    """Mail 101300 (guild mail) has "|" as sender_nickname and "|公会邮件" as
+    subject: the client fills each from the mail's own field (settled 2)."""
+    conn, pid, _, _ = world
+    mail_id = mail.deliver(conn, cfg, pid, 101300, [], 1_700_000_000, body="hi",
+                           sender="Stefan", subject="Lions")
+    row = conn.execute("SELECT * FROM mails WHERE id = ?", (mail_id,)).fetchone()
+    assert (row["sender"], row["subject"], row["body"]) == ("Stefan", "Lions", "hi")
+    msg = mail.build_client_mail(reg, cfg, row)
+    assert (msg.sender_nickname, msg.subject) == ("Stefan", "Lions")
+
+
+def test_deliver_keeps_template_sender_by_default(cfg, world) -> None:
+    conn, pid, _, _ = world
+    mail_id = mail.deliver(conn, cfg, pid, 99999, [], 1_700_000_000)
+    row = conn.execute("SELECT * FROM mails WHERE id = ?", (mail_id,)).fetchone()
+    assert row["sender"] == str(cfg.mail_template(99999)["sender_nickname"] or "")
+    assert row["subject"] == ""

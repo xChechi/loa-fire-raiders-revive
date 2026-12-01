@@ -11,7 +11,8 @@ EmailInfoPanel.lua:107-152). A template with no "|" is shown as is, and each
 "|" takes the next "|"-separated piece of the server string. So `sender` keeps
 the template's sender_nickname (a required wire field, shown as is), `subject`
 stays empty, and `body` carries only the fill-ins; sending the whole template
-text would print it twice.
+text would print it twice. A template with "|" in its sender or subject
+(101300 公会邮件) takes the mail's own field: deliver(sender=, subject=).
 
 Lifetime: ClientMail.deadline is absolute epoch seconds (EmailRenderBox.lua:
 127-129 counts the days left from it) and ClientMail.expires is the number of
@@ -49,20 +50,25 @@ def attachments_of(row: sqlite3.Row) -> list[tuple[int, int, int]]:
 
 def deliver(
     conn: sqlite3.Connection, cfg: Config, pid: int, entry: int, attachments,
-    now: int, body: str = "", commit: bool = True,
+    now: int, body: str = "", commit: bool = True, *,
+    sender: str | None = None, subject: str = "",
 ) -> int:
     """Store one mail built on mail_info(entry) and return its id. The caller
     queues notify.mail_arrived when a session is at hand. commit=False only
-    inserts, so the caller's own commit (or rollback) covers it (3ec30f8)."""
+    inserts, so the caller's own commit (or rollback) covers it (3ec30f8).
+    sender None keeps the template's sender_nickname; a string is stored
+    instead. subject is stored as given."""
     template = cfg.mail_template(entry)
     if template is None:
         raise KeyError(f"mail_info has no row for mail {entry}")
     triples = [[int(c), int(r), int(a)] for c, r, a in attachments]
     cur = conn.execute(
         "INSERT INTO mails (player_id, entry, sender, subject, body, attachments,"
-        " created, expires) VALUES (?, ?, ?, '', ?, ?, ?, ?)",
+        " created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
-            int(pid), int(entry), str(template["sender_nickname"] or ""), str(body),
+            int(pid), int(entry),
+            str(template["sender_nickname"] or "") if sender is None else str(sender),
+            str(subject), str(body),
             json.dumps(triples), int(now),
             int(now) + int(template["expires"] or 0) * DAY,
         ),

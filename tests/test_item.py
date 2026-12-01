@@ -564,3 +564,32 @@ def test_every_wave5_drop_category_is_grantable(cfg) -> None:
         "gve level": {1, 9, 20, 51},
     }
     assert len(item._checked(cfg, prizes)) == len(prizes)
+
+
+# --- Wave 7 A2: grant_prizes(commit=False) is one unit with its caller ---------
+
+
+def test_grant_prizes_without_commit_rolls_back_xp_energy_and_items(reg, cfg, conn) -> None:
+    """Every helper grant_prizes calls honours its commit flag, so the caller's
+    rollback drops player xp, energy, items, heroes, angels and signets alike."""
+    pid = create_player(conn, "stefan", "stefan", guide_id=0, gold=100, energy=1)
+    before = list(conn.iterdump())
+    grant_prizes(conn, cfg, pid, [
+        (1, 0, 500), (2, 0, 5), (11, 0, 1_000_000), (20, 10000, 3), (30, 100000, 1),
+    ], commit=False)
+    assert conn.in_transaction
+    conn.rollback()
+    assert list(conn.iterdump()) == before
+
+
+def test_grant_prizes_overflow_mail_rolls_back_without_commit(reg, cfg, conn) -> None:
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    cap = int(cfg.item(10000)["stackable"])
+    grant_item(conn, pid, 10000, cap - 9)
+    before = list(conn.iterdump())
+    out = grant_prizes(conn, cfg, pid, [(20, 10000, 20)], commit=False)
+    assert len(out["mails"]) == 1
+    assert conn.in_transaction
+    conn.rollback()
+    assert list(conn.iterdump()) == before
+    assert conn.execute("SELECT * FROM mails").fetchall() == []
