@@ -1,0 +1,444 @@
+"""Banquets in the guild of one: 5_2435 price, 5_2437 create, 5_2439 join,
+5_2441 cook, 5_2445 view, 5_2601 invitees and the end mail (plan B2 Wave 6,
+task B4; O-W6-9)."""
+
+import logging
+import random
+from pathlib import Path
+
+import pytest
+
+from server.config import Config
+from server.db import connect, create_player, day_key
+from server.modules import guild, item, picnic
+from server.modules.notify import IDENT_ITEM, IDENT_MAIL, IDENT_PLAYER, PLAYER_FIELDS
+from server.net.registry import Registry
+from server.net.server import Session
+from server.settings import Settings
+
+STOCK = Path(".stock")
+NOW = 1_800_000_000
+DURATION = 900                       # guild_picnic_info.duration, both modes
+
+
+@pytest.fixture(scope="module")
+def reg() -> Registry:
+    return Registry.load(STOCK)
+
+
+@pytest.fixture(scope="module")
+def cfg() -> Config:
+    c = Config.load(STOCK)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def settings(tmp_path) -> Settings:
+    return Settings(
+        stock_dir=STOCK, db_path=tmp_path / "player.db", host="127.0.0.1",
+        bind="127.0.0.1", port=0, username="stefan", guide_id=0,
+    )
+
+
+@pytest.fixture
+def world(settings, cfg, reg):
+    """A level-30 player in a guild of one (3000 of 8000 diamonds spent on
+    it): 1,000,000 gold, 5000 diamonds."""
+    conn = connect(settings.db_path)
+    pid = create_player(conn, "stefan", "Stefan", guide_id=0, gold=1_000_000, diamond=8000)
+    conn.execute("UPDATE players SET level = 30 WHERE id = ?", (pid,))
+    conn.commit()
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.player_id = pid
+    guild.handlers(reg, settings, conn, cfg, clock=lambda: NOW)[(5, 2401)](
+        session, reg.message_class("CreateGuildReq")(guild_name="Lions"))
+    session.outbox.clear()
+    return conn, pid, session
+
+
+def _h(reg, settings, conn, cfg, now=NOW, seed=7):
+    return picnic.handlers(reg, settings, conn, cfg, clock=lambda: now, rng=random.Random(seed))
+
+
+def _player(conn, pid):
+    return conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+
+
+def _create(reg, h, session, idx=0, mode=1, player_ids=()):
+    return h[(5, 2437)](session, reg.message_class("PicnicCreateReq")(
+        picnic_idx=idx, mode=mode, player_ids=list(player_ids)))
+
+
+def _info(reg, h, session, idx=0):
+    return h[(5, 2445)](session, reg.message_class("QueryPicnicInfoReq")(picnic_idx=idx))
+
+
+def _cook(reg, h, session, idx=0):
+    return h[(5, 2441)](session, reg.message_class("PicnicCookReq")(picnic_idx=idx))
+
+
+def _prices(reg, h, session):
+    res = h[(5, 2435)](session, reg.message_class("QueryPicnicPriceReq")())
+    return {p.mode: (p.price, p.create_count, p.join_count) for p in res.prices}
+
+
+def _notes(reg, session, ident):
+    return [m for (s, c, m) in session.outbox if (s, c) == (5, 2008) and m.ident == ident]
+
+
+def _player_notes(reg, session):
+    out = []
+    for msg in _notes(reg, session, IDENT_PLAYER):
+        names = [n for i, n in enumerate(PLAYER_FIELDS) if msg.flags >> i & 1]
+        out.append(dict(zip(names, msg.data)))
+    return out
+
+
+def _row(conn, pid):
+    return conn.execute("SELECT * FROM picnics WHERE player_id = ?", (pid,)).fetchone()
+
+
+def _daily(conn, pid):
+    return conn.execute("SELECT * FROM picnic_daily WHERE player_id = ?", (pid,)).fetchone()
+
+
+def _mails(conn, pid):
+    return conn.execute("SELECT * FROM mails WHERE player_id = ? ORDER BY id", (pid,)).fetchall()
+
+
+def _then_raise(monkeypatch, module, name):
+    """Let the real call run, then raise: a failure after the write or push."""
+    real = getattr(module, name)
+
+    def wrapped(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError(f"{name} failed after running")
+
+    monkeypatch.setattr(module, name, wrapped)
+
+
+def _set_daily(conn, pid, created=0, joined=0, now=NOW):
+    conn.execute(
+        "INSERT INTO picnic_daily (player_id, day, created_count, join_count) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT(player_id) DO UPDATE SET day = excluded.day,"
+        " created_count = excluded.created_count, join_count = excluded.join_count",
+        (pid, day_key(5, now), created, joined))
+    conn.commit()
+
+
+# --- 5_2435 price ------------------------------------------------------------
+
+def test_picnic_price_lists_every_banquet_mode(reg, settings, cfg, world) -> None:
+    """5_2435: SociatyPartyData:viewdata runs ipairs(data.prices), and an empty
+    repeated field reaches the Lua as nil (run 17: 'bad argument #1 to ipairs').
+    One row per guild_picnic_info mode, at the table's base price, nothing used.
+    (Moved from test_guild.py with the handler.)"""
+    conn, pid, session = world
+    res = _h(reg, settings, conn, cfg)[(5, 2435)](
+        session, reg.message_class("QueryPicnicPriceReq")())
+    assert type(res) is reg.message_class("QueryPicnicPriceRes")
+    assert [(p.mode, p.price, p.create_count, p.join_count) for p in res.prices] == [
+        (1, 1000, 0, 0), (2, 5000, 0, 0)]
+    assert type(res).FromString(res.SerializeToString()) == res
+    assert session.outbox == []
+
+
+def test_price_steps_and_caps_per_day(reg, settings, cfg, world) -> None:
+    """O-W6-9: min(price_arg0 + price_arg1 x created today, price_arg2); the
+    count rolls at 05:00."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _set_daily(conn, pid, created=2, joined=1)
+    assert _prices(reg, h, session) == {1: (3000, 2, 1), 2: (15000, 2, 1)}
+    _set_daily(conn, pid, created=5)
+    assert _prices(reg, h, session)[1] == (6000, 5, 0)
+    _set_daily(conn, pid, created=9)
+    assert _prices(reg, h, session) == {1: (6000, 9, 0), 2: (30000, 9, 0)}
+    tomorrow = _h(reg, settings, conn, cfg, now=NOW + 86400)
+    assert _prices(reg, tomorrow, session) == {1: (1000, 0, 0), 2: (5000, 0, 0)}
+
+
+# --- 5_2437 create -----------------------------------------------------------
+
+def test_create_common_charges_1000_and_grants_treasure(reg, settings, cfg, world) -> None:
+    """Treasure 1100000: item 204000 x1-3, 120000 gold, item 1120 x40 and 100
+    guild exploit (category 60, which this server keeps nowhere)."""
+    conn, pid, session = world
+    before = _player(conn, pid)
+    res = _create(reg, _h(reg, settings, conn, cfg), session)
+    assert type(res) is reg.message_class("PicnicCreateRes")
+    after = _player(conn, pid)
+    assert int(after["diamond"]) == int(before["diamond"]) - 1000
+    assert int(after["gold"]) == int(before["gold"]) + 120000
+    items = dict(conn.execute(
+        "SELECT entry, amount FROM items WHERE player_id = ?", (pid,)).fetchall())
+    assert items[1120] == 40 and 1 <= items[204000] <= 3
+    row = _row(conn, pid)
+    assert (row["idx"], row["mode"], row["created"], row["cook_count"]) == (0, 1, NOW, 0)
+    assert int(row["guild_id"]) == int(after["guild_id"])
+    assert int(_daily(conn, pid)["created_count"]) == 1
+    notes = _player_notes(reg, session)
+    assert notes[-1]["diamond"] == int(after["diamond"]) and notes[-1]["gold"] == int(after["gold"])
+    pushed_items = _notes(reg, session, IDENT_ITEM)[-1].data
+    assert dict(zip(pushed_items[::2], pushed_items[1::2])) == {
+        1120.0: 40.0, 204000.0: float(items[204000])}
+    assert _prices(reg, _h(reg, settings, conn, cfg), session)[1] == (2000, 1, 0)
+
+
+def test_create_deluxe_below_vip4_refused(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET vip = 3 WHERE id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, _h(reg, settings, conn, cfg), session, mode=2)
+    assert "333586" in caplog.text
+    assert _row(conn, pid) is None and int(_player(conn, pid)["diamond"]) == 5000
+    conn.execute("UPDATE players SET vip = 4 WHERE id = ?", (pid,))
+    conn.commit()
+    _create(reg, _h(reg, settings, conn, cfg), session, mode=2)
+    assert int(_row(conn, pid)["mode"]) == 2 and int(_player(conn, pid)["diamond"]) == 0
+
+
+def test_second_banquet_refused_333593(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session, idx=0)
+    diamonds = int(_player(conn, pid)["diamond"])
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, h, session, idx=1)
+    assert "333593" in caplog.text
+    assert int(_row(conn, pid)["idx"]) == 0 and int(_player(conn, pid)["diamond"]) == diamonds
+
+
+def test_create_refusals_name_their_codes(reg, settings, cfg, world, caplog) -> None:
+    """A grill outside 0-2 is 333584, an unknown mode 333586; invitees in a
+    guild of one are ignored with 333571 and the banquet is created."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, h, session, idx=3)
+        _create(reg, h, session, mode=3)
+    assert "333584" in caplog.text and "333586" in caplog.text and _row(conn, pid) is None
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, h, session, idx=2, player_ids=[2_000_000_004])
+    assert "333571" in caplog.text and int(_row(conn, pid)["idx"]) == 2
+
+
+def test_create_without_guild_refused_333569(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET guild_id = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    assert "333569" in caplog.text and _row(conn, pid) is None
+
+
+def test_create_short_diamonds_refused_and_nothing_written(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET diamond = 999 WHERE id = ?", (pid,))
+    conn.commit()
+    before = list(conn.iterdump())
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        res = _create(reg, _h(reg, settings, conn, cfg), session)
+    assert "327938" in caplog.text
+    assert res.SerializeToString() == b""
+    assert list(conn.iterdump()) == before and session.outbox == []
+
+
+def test_failed_create_rolls_back_charge_row_and_pushes(reg, settings, cfg, world, monkeypatch) -> None:
+    """Standing rule 9: a raise after the first write leaves no charge, no
+    banquet row, no day count and no queued push."""
+    conn, pid, session = world
+    before = list(conn.iterdump())
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    conn.commit()
+    assert list(conn.iterdump()) == before
+    assert session.outbox == []
+
+
+# --- 5_2445 view ---------------------------------------------------------------
+
+def test_info_shows_host_alone(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session, idx=1)
+    _cook(reg, h, session, idx=1)
+    res = _info(reg, h, session, idx=1)
+    assert (res.picnic_idx, res.mode, res.seat_free, res.created, res.cook_count) == (
+        1, 1, 3, NOW, 1)
+    assert [(m.id, m.name, m.level) for m in res.member_infos] == [(pid, "Stefan", 30)]
+    assert list(res.cook_records) == ["Stefan"]
+    type(res).FromString(res.SerializeToString())
+
+
+def test_info_unknown_answers_an_ended_banquet_333582(reg, settings, cfg, world, caplog) -> None:
+    """SociatyPartyStart:ctor looks guild_picnic_info up by mode (a mode 0 has
+    no row and raises) and SociatyPartyStartPanel:update takes
+    #data.member_infos (nil when empty), so no banquet is answered as one that
+    has ended: mode 1, created 0, the player alone. The client shows x04011
+    and goes back to the creation panel of that grill."""
+    conn, pid, session = world
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        res = _info(reg, _h(reg, settings, conn, cfg), session, idx=2)
+    assert "333582" in caplog.text
+    assert (res.picnic_idx, res.mode, res.seat_free, res.created, res.cook_count) == (2, 1, 0, 0, 0)
+    assert [m.id for m in res.member_infos] == [pid]
+
+
+# --- 5_2441 cook ---------------------------------------------------------------
+
+def test_cook_charges_gold_and_counts(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    gold = int(_player(conn, pid)["gold"])
+    session.outbox.clear()
+    res = _cook(reg, h, session)
+    assert res.name == "Stefan"
+    assert int(_player(conn, pid)["gold"]) == gold - 6000
+    assert int(_row(conn, pid)["cook_count"]) == 1
+    assert _player_notes(reg, session) == [{"gold": gold - 6000}]
+
+
+def test_cook_after_end_refused(reg, settings, cfg, world, caplog) -> None:
+    """333585; the Res carries only a name, so the client's 5_2442 listener
+    counts a cook. The true banquet follows as a 5_2446 push."""
+    conn, pid, session = world
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    gold = int(_player(conn, pid)["gold"])
+    session.outbox.clear()
+    late = _h(reg, settings, conn, cfg, now=NOW + DURATION)
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        res = _cook(reg, late, session)
+    assert "333585" in caplog.text and res.name == ""
+    assert int(_player(conn, pid)["gold"]) == gold and int(_row(conn, pid)["cook_count"]) == 0
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2446)]
+    assert len(pushed) == 1 and (pushed[0].mode, pushed[0].created, pushed[0].cook_count) == (
+        1, NOW, 0)
+
+
+def test_sixth_cook_refused_333590(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    for _ in range(5):
+        _cook(reg, h, session)
+    gold = int(_player(conn, pid)["gold"])
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _cook(reg, h, session)
+    assert "333590" in caplog.text
+    assert int(_row(conn, pid)["cook_count"]) == 5 and int(_player(conn, pid)["gold"]) == gold
+
+
+def test_cook_refusals_not_host_and_gold_short(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _cook(reg, h, session, idx=1)
+    assert "333595" in caplog.text
+    _create(reg, h, session)
+    conn.execute("UPDATE players SET gold = 5999 WHERE id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _cook(reg, h, session)
+    assert "327937" in caplog.text and int(_row(conn, pid)["cook_count"]) == 0
+
+
+def test_failed_cook_rolls_back_gold_count_and_pushes(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    session.outbox.clear()
+    before = list(conn.iterdump())
+
+    _then_raise(monkeypatch, picnic.notify, "player_changed")
+    with pytest.raises(RuntimeError):
+        _cook(reg, h, session)
+    conn.commit()
+    assert list(conn.iterdump()) == before and session.outbox == []
+
+
+# --- settlement ----------------------------------------------------------------
+
+def test_settle_mails_100060_with_energy(reg, settings, cfg, world) -> None:
+    """At created + duration: mail 100060 with energy cooking_effect_host 20 +
+    cook_count x gain_energy 3, join_count + 1, the row gone, a mail push."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _cook(reg, h, session)
+    _cook(reg, h, session)
+    session.outbox.clear()
+    assert picnic.settle_due(conn, cfg, reg, session, pid, NOW + DURATION - 1) is False
+    assert _row(conn, pid) is not None
+    late = _h(reg, settings, conn, cfg, now=NOW + DURATION)
+    assert _prices(reg, late, session)[1] == (2000, 1, 1)
+    assert _row(conn, pid) is None
+    mails = _mails(conn, pid)
+    assert [(m["entry"], m["body"], m["attachments"]) for m in mails] == [
+        (100060, "Stefan", "[[2, 0, 26]]")]
+    assert len(_notes(reg, session, IDENT_MAIL)) == 1
+
+
+def test_fourth_settlement_today_pays_no_energy(reg, settings, cfg, world) -> None:
+    """p00109: three participant rewards a day; the fourth end mail is empty."""
+    conn, pid, session = world
+    _set_daily(conn, pid, created=3, joined=3)
+    conn.execute("UPDATE players SET diamond = 10000 WHERE id = ?", (pid,))
+    conn.commit()
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    late = _h(reg, settings, conn, cfg, now=NOW + DURATION)
+    res = _info(reg, late, session)
+    assert res.created == 0                       # settled first: answered as ended
+    assert [(m["entry"], m["attachments"]) for m in _mails(conn, pid)] == [(100060, "[]")]
+    assert int(_daily(conn, pid)["join_count"]) == 3
+
+
+def test_failed_settlement_rolls_back_mail_and_push(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    session.outbox.clear()
+    before = list(conn.iterdump())
+
+    _then_raise(monkeypatch, picnic.notify, "mail_arrived")
+    with pytest.raises(RuntimeError):
+        _prices(reg, _h(reg, settings, conn, cfg, now=NOW + DURATION), session)
+    conn.commit()
+    assert list(conn.iterdump()) == before and session.outbox == []
+
+
+# --- 5_2439 join, 5_2601 invitees ------------------------------------------------
+
+def test_join_own_banquet_refused_333592(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    before = list(conn.iterdump())
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        res = h[(5, 2439)](session, reg.message_class("PicnicJoinReq")(picnic_idx=0))
+        h[(5, 2439)](session, reg.message_class("PicnicJoinReq")(picnic_idx=1))
+    assert "333592" in caplog.text and "333582" in caplog.text
+    assert type(res) is reg.message_class("PicnicJoinRes")
+    assert list(conn.iterdump()) == before
+
+
+def test_invitee_list_empty(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    res = _h(reg, settings, conn, cfg)[(5, 2601)](
+        session, reg.message_class("PicnicInviteeListReq")())
+    assert type(res) is reg.message_class("PicnicInviteeListRes")
+    assert list(res.invitees) == []
+
+
+def test_handlers_answer_six_ids(reg, settings, cfg, world) -> None:
+    conn, _, _ = world
+    assert sorted(_h(reg, settings, conn, cfg)) == [
+        (5, 2435), (5, 2437), (5, 2439), (5, 2441), (5, 2445), (5, 2601)]
