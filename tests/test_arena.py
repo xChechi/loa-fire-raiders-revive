@@ -933,7 +933,12 @@ def _reports(conn) -> int:
 BOT_1900 = arena.BOT_OBJ_BASE + 1900
 
 
-def _refused(res, caplog, code, left):
+def _refused(world, res, caplog, code, left):
+    # PkRes has no status: the code goes out in the header (session.reply_status),
+    # so the client floats it and never sends 211_2251 {0} (owner ruling (a)).
+    session = world[3]
+    assert session.reply_status == code
+    session.reply_status = 0  # the dispatcher clears it after every frame
     assert (res.fight_result, res.pk_num, res.cd, res.report_id) == (0, left, 0, 0)
     assert any(r.levelname == "WARNING" and str(code) in r.getMessage() for r in caplog.records)
     res.SerializeToString()
@@ -944,7 +949,7 @@ def test_spar_below_25_refused(reg, world, caplog) -> None:
     _join(reg, world)
     conn.execute("UPDATE players SET level = 24 WHERE id = ?", (pid,))
     conn.commit()
-    _refused(_spar(reg, world, BOT_1900), caplog, 327957, 10)
+    _refused(world, _spar(reg, world, BOT_1900), caplog, 327957, 10)
     assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
 
 
@@ -953,6 +958,7 @@ def test_spar_stronger_wins_report_type_13(reg, cfg, world) -> None:
     _join(reg, world)
     res = _spar(reg, world, BOT_1900)
     assert (res.fight_result, res.pk_num, res.cd) == (1, 9, 60)
+    assert world[3].reply_status == 0
     assert res.cd == player.SPAR_CD and res.report_id > 0
     rep = _report(reg, cfg, world, res.report_id)
     assert (rep.status, rep.fight_type, rep.fight_result, rep.fight_score) == (0, 13, 1, 3)
@@ -985,7 +991,7 @@ def test_eleventh_spar_refused_338024(reg, world, caplog) -> None:
     _join(reg, world)
     for _ in range(player.SPAR_DAILY):
         assert _spar(reg, world, BOT_1900).report_id > 0
-    _refused(_spar(reg, world, BOT_1900), caplog, 338024, 0)
+    _refused(world, _spar(reg, world, BOT_1900), caplog, 338024, 0)
     assert _reports(conn) == 10 and _spar_cols(conn, pid) == (10, "2026-11-30")
 
 
@@ -1001,12 +1007,12 @@ def test_spar_inside_client_cooldown_is_fought(reg, world) -> None:
 def test_spar_unknown_id_refused_335093(reg, world, caplog) -> None:
     conn, pid, _, _, _ = world
     # no arena row yet: no bot is anyone's opponent
-    _refused(_spar(reg, world, BOT_1900), caplog, 335093, 10)
+    _refused(world, _spar(reg, world, BOT_1900), caplog, 335093, 10)
     assert _arena_row(conn, pid) is None
     _join(reg, world)
     for who in (12345, pid, arena.BOT_OBJ_BASE + bots.LADDER + 1):
         caplog.clear()
-        _refused(_spar(reg, world, who), caplog, 335093, 10)
+        _refused(world, _spar(reg, world, who), caplog, 335093, 10)
     assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
 
 
@@ -1015,14 +1021,14 @@ def test_spar_bot_at_own_rank_refused_335093(reg, world, caplog) -> None:
     _join(reg, world)
     conn.execute("UPDATE arena SET rank = 1900 WHERE player_id = ?", (pid,))
     conn.commit()
-    _refused(_spar(reg, world, BOT_1900), caplog, 335093, 10)
+    _refused(world, _spar(reg, world, BOT_1900), caplog, 335093, 10)
     assert _reports(conn) == 0
 
 
 def test_spar_unowned_hero_refused_327941(reg, world, caplog) -> None:
     conn, pid, _, _, _ = world
     _join(reg, world)
-    _refused(_spar(reg, world, BOT_1900, [106000, 0, 0, 0, 0, 0]), caplog, 327941, 10)
+    _refused(world, _spar(reg, world, BOT_1900, [106000, 0, 0, 0, 0, 0]), caplog, 327941, 10)
     assert _reports(conn) == 0 and _spar_cols(conn, pid) == (0, "")
 
 
@@ -1032,7 +1038,7 @@ def test_spar_resets_at_5am(reg, world, caplog) -> None:
     conn.execute("UPDATE players SET spar_used = 10, spar_day = '2026-11-30' WHERE id = ?", (pid,))
     conn.commit()
     clock.now = datetime(2026, 12, 1, 4, 59).timestamp()
-    _refused(_spar(reg, world, BOT_1900), caplog, 338024, 0)
+    _refused(world, _spar(reg, world, BOT_1900), caplog, 338024, 0)
     clock.now = datetime(2026, 12, 1, 5, 0).timestamp()
     res = _spar(reg, world, BOT_1900)
     assert res.report_id > 0 and res.pk_num == 9

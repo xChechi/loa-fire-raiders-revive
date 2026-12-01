@@ -136,11 +136,14 @@ Step 1, what the client does (same Lua root):
   repeated field arrives as nil (docs/dev-loop.md run 15, line 1364), so
   `reporterData.teams[1]` at :120 raises "attempt to index field 'teams'"
   (and an empty table would raise in LineTeam.lua:60, teamInfo.team). An
-  empty report raises in the client: the refusals below are a server-side
-  guard. The count is pre-checked (pk_num 0 greys the button); an unknown id,
-  a bot at the player's own rank and an unowned hero are reachable only by
-  odd ids. The level refusal is reachable (first bullet): the client raises
-  there until pk_num is 0 below level 25 (player.py, outside this task).
+  empty report raises in the client. So every refusal sets
+  session.reply_status to its code (owner ruling, Wave 6 C1): the reply goes
+  out with that code in the header, the client floats it and skips the
+  listener (registered without isRecError), and 211_2251 {0} is never sent
+  (docs/protocol.md "Encode rule"). The count is pre-checked (pk_num 0 greys
+  the button); an unknown id, a bot at the player's own rank and an unowned
+  hero are reachable only by odd ids; the level refusal is reachable (first
+  bullet) and now floats 327957.
 - The report's fight_type 13 = FightType.CHANGLLENGE (type/FightType.lua:28)
   picks BattleFactoryChallenge (BattleTypeFactory.lua:99-100), an arena
   factory with no stage, hero or angel xp (BattleFactoryChallenge.lua:19-40);
@@ -149,8 +152,8 @@ The bot is bots.bot_rank_of(player_id), refused when the player has no arena
 row or holds that rank (otherplayer._bot_at). The fight is decided by power
 like 7_3011 (_attacker_team, _defender_team, attacker >= bot wins); rank,
 score, records, xp, events and guild activity do not move. Each refusal logs
-a WARNING and answers PkRes {fight_result 0, pk_num = spars left, cd 0,
-report_id 0}: 327957 未满足此玩法的等级 below level 25; 338024 挑战次数不足
+a WARNING, sets session.reply_status and answers PkRes {fight_result 0,
+pk_num = spars left, cd 0, report_id 0}: 327957 未满足此玩法的等级 below level 25; 338024 挑战次数不足
 with no spar left today (the closest code; no 切磋 count code exists);
 335093 目标对手不存在 for no such bot; 327941 英雄不存在, 328457 女神不存在 and
 338030 阵容不合法 for the line-up (_check_lineup, as 7_3011).
@@ -933,8 +936,11 @@ def handlers(
         left = max(0, player.SPAR_DAILY - used)
 
         def refuse(status: int, why: str):
-            # PkRes has no status: change nothing, answer the true count
+            # PkRes has no status: change nothing, answer the true count, and
+            # put the code in the header so the client floats it and skips
+            # the listener that would send 211_2251 {0}
             log.warning("5_2513 for player %d refused %d: %s", pid, status, why)
+            session.reply_status = status
             res = M("PkRes")(fight_result=0, pk_num=left, cd=0, report_id=0)
             fill_required(res)
             return res
