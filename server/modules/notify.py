@@ -259,6 +259,14 @@ def level_up(registry: Registry, session: Session, old, new) -> None:
     session.queue(5, 2036, msg)
 
 
+def guild_name_changed(registry: Registry, session: Session, guild_name: str) -> None:
+    """5_2474 GuildNameChangeNotify: RPGGame.lua:1137-1140 stores the name in
+    g_roleData.player.guild_name, which MyGroupInfoUI.lua:201 shows."""
+    msg = registry.message_class("GuildNameChangeNotify")(guild_name=str(guild_name))
+    fill_required(msg)
+    session.queue(5, 2474, msg)
+
+
 def hero_added(registry: Registry, session: Session, client_hero) -> None:
     msg = registry.message_class("AddHeroNotify")()
     msg.hero.CopyFrom(client_hero)

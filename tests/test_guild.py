@@ -628,6 +628,46 @@ def test_rename_charges_6000_and_stores_the_name(reg, settings, cfg, world) -> N
     assert res.SerializeToString() == b""
 
 
+def _name_pushes(reg, session):
+    cls = reg.message_class("GuildNameChangeNotify")
+    return [(m if isinstance(m, cls) else cls.FromString(m)).guild_name
+            for s, c, m in session.outbox if (s, c) == (5, 2474)]
+
+
+def test_rename_pushes_the_new_name_5_2474(reg, settings, cfg, world) -> None:
+    # RPGGame.lua:1137-1140 caches msg.guild_name in g_roleData.player, which
+    # MyGroupInfoUI.lua:201 shows; without the push it stays stale.
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid)
+    session.outbox.clear()
+    _rename(reg, h, session, " Tigers ")
+    assert _name_pushes(reg, session) == ["Tigers"]
+    for s, c, m in session.outbox:
+        m.SerializeToString()
+
+
+def test_refused_or_failed_rename_pushes_no_name(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid, 5999)
+    session.outbox.clear()
+    _rename(reg, h, session, "Tigers")
+    assert session.reply_status == 327938
+    assert _name_pushes(reg, session) == []
+    _rich(conn, pid)
+    conn.execute("CREATE TRIGGER fail_rename BEFORE UPDATE OF name ON guilds"
+                 " BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    conn.commit()
+    session.reply_status = 0
+    with pytest.raises(sqlite3.DatabaseError):
+        _rename(reg, h, session, "Tigers")
+    conn.commit()
+    assert _name_pushes(reg, session) == []
+
+
 def test_rename_shows_in_the_guild_view(reg, settings, cfg, world) -> None:
     conn, pid, session = world
     h = _h(reg, settings, conn, cfg)

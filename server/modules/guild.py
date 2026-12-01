@@ -864,6 +864,7 @@ def handlers(
             del session.outbox[queued:]
             raise
         notify.player_changed(registry, session, {"diamond": int(_player(session)["diamond"])})
+        notify.guild_name_changed(registry, session, new_name)
         log.info("player %d renamed guild %d %r -> %r for %d diamonds",
                  pid, guild_id, str(guild["name"]), new_name, cost)
         return _empty(name)
