@@ -3,7 +3,8 @@ QueryGuildInfoReq, 5_2419 GuildLeaveReq, 5_2427 GuildAnnouncementReq, 5_2471
 GuildReviewReq; 5_2417 QueryGuildMallReq, 5_2461 QueryGuildTechReq, 5_2463
 DonateGuildTechReq, 5_2475 ActiveRewardReq; and the answered ids 5_2405,
 5_2407, 5_2411, 5_2413, 5_2415, 5_2421, 5_2423, 5_2425, 5_2429 (plan B2 Wave
-5, task B3; O-W5-6, O-W5-7).
+5, task B3; O-W5-6, O-W5-7); 5_2699 ChangeGuildNameReq (plan B2 Wave 7, task
+B1; O-W7-3).
 
 What the client reads (Step 1, read-only; paths under
 .stock/assets/scripts/app/game/ unless noted):
@@ -134,12 +135,28 @@ player, 333571 for anyone else; 5_2423 / 5_2425 transfer / promote
 (SociatyMain.lua:308-347); no stock path reaches it, because the member list
 holds only the player.
 
+Rename (5_2699 ChangeGuildNameReq, plan B2 Wave 7 B1, O-W7-3):
+
+- The 改名 button is shown only for role 1 (SociatyMain.lua:87-89, 528-533)
+  and pre-checks player.diamond >= GUILD_CHANGE_NAME_COST (6000, read at
+  :38 and SociatyNameChangeAlert.lua:107; all10003 otherwise, :422-428).
+  The alert's field caps at 12 (SociatyNameChangeAlert.lua:122-123) and
+  floats c00283 for an empty name or the placeholder (:154-156);
+  SociatyMain:createStart keeps the name in self.guild_name and sends
+  5_2699 {name} (:666-671).
+- The only 5_2700 listener (SociatyMain.lua:431-434) sets the name label to
+  self.guild_name and floats gh000001 公会改名成功 on any answer that has no
+  header status. ChangeGuildNameRes is empty, so every refusal goes out
+  through session.reply_status. guild_name is read from the guild views
+  (SociatyMain, SociatyList, SociatySelectedBox, SociatyRightCell), which
+  _base fills from guilds.name, so the next 5_2409 / 5_2417 carries it.
+
 Status codes (language.db, table language, verified 30-11-2026):
   327681 系统内部错误, 327937 金币不足, 327938 钻石不足,
   327957 未满足此玩法的等级, 330245 未满足领取该奖励的条件, 332034 奖励已领取,
   333569 你还没有加入一个公会, 333570 你已经在公会中了,
   333571 此玩家不在此公会中, 333574 没有此公会, 333576 没有公会申请记录,
-  333579 不能训练自己, 333598 不能踢出自己,
+  333578 没有此权限, 333579 不能训练自己, 333598 不能踢出自己,
   333603 公会名称已经被注册, 333604 公会名称为空, 333606 公会名称过长,
   333607 公告过长, 333614 公会技能未开放,
   333615 公会技能金币捐赠次数用完, 333616 公会技能钻石捐赠次数用完.
@@ -182,6 +199,7 @@ STATUS_IN_GUILD = 333570             # 你已经在公会中了
 STATUS_NOT_MEMBER = 333571           # 此玩家不在此公会中
 STATUS_NO_SUCH_GUILD = 333574        # 没有此公会
 STATUS_NO_APPLICATION = 333576       # 没有公会申请记录
+STATUS_NO_PERMISSION = 333578        # 没有此权限
 STATUS_TRAIN_SELF = 333579           # 不能训练自己
 STATUS_KICK_SELF = 333598            # 不能踢出自己
 STATUS_NAME_TAKEN = 333603           # 公会名称已经被注册
@@ -788,6 +806,53 @@ def handlers(
         leave_time = int(player["guild_level_time"]) if player is not None else 0
         return _empty("GuildForceApplicationRes", guild_level_time=leave_time)
 
+    # --- Wave 7 B1: refusals reach Lua through the header ---------------------
+    def _refuse(session: Session, name: str, status: int, why: str):
+        """Standing rule 2: the Res has no status field, so the code goes out
+        in the header (session.reply_status) and the client skips its
+        success branch."""
+        log.warning("%s refused %d: %s", name, status, why)
+        session.reply_status = status
+        return _empty(name)
+
+    def rename(session: Session, req):
+        """5_2699 {name} (O-W7-3): the president pays GUILD_CHANGE_NAME_COST
+        diamonds and the guild takes the new name."""
+        name = "ChangeGuildNameRes"
+        cost = int(_var(cfg, "GUILD_CHANGE_NAME_COST"))
+        player = _player(session)
+        guild = _guild_of(player)
+        new_name = str(req.name).strip()
+        refusal = None
+        if guild is None:
+            refusal = (STATUS_NO_GUILD, "no guild")
+        elif int(guild["owner"]) != int(player["id"]):
+            refusal = (STATUS_NO_PERMISSION, f"player {player['id']} is not the president")
+        elif not new_name:
+            refusal = (STATUS_NAME_EMPTY, "empty name")
+        elif len(new_name) > NAME_MAX:
+            refusal = (STATUS_NAME_TOO_LONG, f"{len(new_name)} characters > {NAME_MAX}")
+        elif conn.execute("SELECT 1 FROM guilds WHERE name = ?", (new_name,)).fetchone():
+            refusal = (STATUS_NAME_TAKEN, f"name {new_name!r}")
+        elif int(player["diamond"]) < cost:
+            refusal = (STATUS_NOT_ENOUGH_DIAMOND, f"{player['diamond']} < {cost}")
+        if refusal is not None:
+            return _refuse(session, name, *refusal)
+        pid, guild_id = int(player["id"]), int(guild["id"])
+        queued = len(session.outbox)
+        try:
+            db.spend(conn, pid, diamond=cost, commit=False)
+            conn.execute("UPDATE guilds SET name = ? WHERE id = ?", (new_name, guild_id))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[queued:]
+            raise
+        notify.player_changed(registry, session, {"diamond": int(_player(session)["diamond"])})
+        log.info("player %d renamed guild %d %r -> %r for %d diamonds",
+                 pid, guild_id, str(guild["name"]), new_name, cost)
+        return _empty(name)
+
     return {
         (5, 2401): create,
         (5, 2403): search,
@@ -808,4 +873,5 @@ def handlers(
         (5, 2463): donate,
         (5, 2471): review,
         (5, 2475): active_reward,
+        (5, 2699): rename,
     }

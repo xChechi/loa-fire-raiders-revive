@@ -600,3 +600,109 @@ def test_member_row_splits_level_and_arena_activity(reg, settings, cfg, world) -
     assert (view.member.activity_val, view.member.level_activity_val,
             view.member.arena_activity_val) == (220, 120, 100)
     view.SerializeToString()
+
+
+# --- Wave 7 B1: 5_2699 rename (O-W7-3) ---------------------------------------
+
+def _rename(reg, h, session, name):
+    return h[(5, 2699)](session, reg.message_class("ChangeGuildNameReq")(name=name))
+
+
+def _rich(conn, pid, diamond=10_000):
+    conn.execute("UPDATE players SET diamond = ? WHERE id = ?", (diamond, pid))
+    conn.commit()
+
+
+def test_rename_charges_6000_and_stores_the_name(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    made = _create(reg, h, session)
+    _rich(conn, pid)
+    session.outbox.clear()
+    res = _rename(reg, h, session, "  Tigers ")
+    assert session.reply_status == 0
+    assert int(_player(conn, pid)["diamond"]) == 4000
+    row = conn.execute("SELECT name FROM guilds WHERE id = ?", (made.guild.guild_id,)).fetchone()
+    assert row["name"] == "Tigers"
+    assert {"diamond": 4000.0} in _player_notes(reg, session)
+    assert res.SerializeToString() == b""
+
+
+def test_rename_shows_in_the_guild_view(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid)
+    _rename(reg, h, session, "Tigers")
+    assert h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")()).guild.guild_name == "Tigers"
+    assert h[(5, 2417)](session, reg.message_class("QueryGuildMallReq")()).guild.guild_name == "Tigers"
+
+
+def test_rename_short_diamonds_refused_327938_in_header(reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid, 5999)
+    session.outbox.clear()
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        res = _rename(reg, h, session, "Tigers")
+    assert session.reply_status == 327938 and "327938" in caplog.text
+    assert int(_player(conn, pid)["diamond"]) == 5999
+    assert conn.execute("SELECT name FROM guilds").fetchone()["name"] == "Lions"
+    assert session.outbox == []
+    res.SerializeToString()
+
+
+def test_rename_empty_and_too_long_refused(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid)
+    for name, code in (("   ", 333604), ("", 333604), ("x" * 13, 333606)):
+        session.reply_status = 0
+        _rename(reg, h, session, name)
+        assert session.reply_status == code, name
+    assert int(_player(conn, pid)["diamond"]) == 10_000
+    assert conn.execute("SELECT name FROM guilds").fetchone()["name"] == "Lions"
+
+
+def test_rename_to_current_name_refused_333603(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid)
+    _rename(reg, h, session, "Lions")
+    assert session.reply_status == 333603
+    other = create_player(conn, "other", "Other", guide_id=0, gold=0, diamond=0)
+    conn.execute("INSERT INTO guilds (owner, name, created) VALUES (?, 'Bears', ?)", (other, NOW))
+    conn.commit()
+    session.reply_status = 0
+    _rename(reg, h, session, "Bears")
+    assert session.reply_status == 333603
+    assert int(_player(conn, pid)["diamond"]) == 10_000
+
+
+def test_rename_without_guild_refused_333569(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _rich(conn, pid)
+    res = _rename(reg, _h(reg, settings, conn, cfg), session, "Tigers")
+    assert session.reply_status == 333569
+    assert int(_player(conn, pid)["diamond"]) == 10_000
+    res.SerializeToString()
+
+
+def test_failed_rename_rolls_back_charge_and_name(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _rich(conn, pid)
+    conn.execute("CREATE TRIGGER fail_rename BEFORE UPDATE OF name ON guilds"
+                 " BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    conn.commit()
+    session.outbox.clear()
+    with pytest.raises(sqlite3.DatabaseError):
+        _rename(reg, h, session, "Tigers")
+    conn.commit()                                  # the next handler's commit
+    assert int(_player(conn, pid)["diamond"]) == 10_000
+    assert conn.execute("SELECT name FROM guilds").fetchone()["name"] == "Lions"
+    assert session.outbox == []

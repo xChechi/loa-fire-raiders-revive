@@ -701,13 +701,13 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     spar (arena) to 287; Wave 6 B4 moves 5_2435 from guild to picnic
     (registered in C1): 286; Wave 6 C1 registers friends (8), picnic (6) and
     mercenary (5) and answers 150_2071 (otherplayer) and 211_2257
-    (fightreport): 286 + 19 + 2 = 307."""
+    (fightreport): 286 + 19 + 2 = 307; Wave 7 B1's 5_2699 (guild) to 308."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 307
+    assert len(handlers) == 308
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -720,7 +720,8 @@ WAVE5_IDS = {
     "toparena": [(7, cmd) for cmd in range(3029, 3050, 2)],
     "guild": [(5, cmd) for cmd in (2401, 2403, 2405, 2407, 2409, 2411, 2413, 2415,
                                    2417, 2419, 2421, 2423, 2425, 2427, 2429,
-                                   2461, 2463, 2471, 2475)],  # 2435 moved to picnic (W6 B4)
+                                   2461, 2463, 2471, 2475,
+                                   2699)],  # 2435 moved to picnic (W6 B4); 2699: W7 B1
     "otherplayer": [(5, 2033), (5, 2077), (5, 2465), (5, 2591), (5, 2745),
                     (150, 2071)],  # 150_2071: W6 C1
     "gve": [(5, 2639), *[(5, cmd) for cmd in range(2651, 2670, 2)]],
@@ -733,20 +734,21 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     from server.__main__ import build_handlers
 
     ids = [k for keys in WAVE5_IDS.values() for k in keys]
-    assert len(ids) == len(set(ids)) == 63
+    assert len(ids) == len(set(ids)) == 64
     handlers = build_handlers(reg, settings)
     assert [k for k in ids if k not in handlers] == []
     conn = connect(settings.db_path)
     for name, keys in WAVE5_IDS.items():
         module = importlib.import_module(f"server.modules.{name}")
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
-    # No Wave 5 key overwrites an earlier one: 222 + 63 distinct keys (61,
+    # No Wave 5 key overwrites an earlier one: 222 + 64 distinct keys (61,
     # plus Wave 6 B3's 5_2513, minus 5_2435 moved to picnic by Wave 6 B4,
-    # plus Wave 6 C1's 211_2257 and 150_2071), plus activity's 150_2059
+    # plus Wave 6 C1's 211_2257 and 150_2071, plus Wave 7 B1's 5_2699
+    # (guild)), plus activity's 150_2059
     # (run 17); its 5_2619, 5_2613 and 5_2611 moved to friends (Wave 6 B1);
     # Wave 6 B2's 11_2001 and 11_2019 (chat); and the 19 keys of the three
     # Wave 6 modules (WAVE6_IDS).
-    assert len(handlers) == 222 + 63 + 1 + 2 + 19 == 307
+    assert len(handlers) == 222 + 64 + 1 + 2 + 19 == 308
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -783,7 +785,8 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     assert reg.name_for(5, 2601) == "PicnicInviteeListReq"
     assert reg.name_for(5, 2605) == "FriendAddReq"
     assert reg.name_for(5, 2607) == "FriendDelReq"
-    assert len(handlers) == 307
+    # 307 after Wave 6 C1; Wave 7 B1's 5_2699 (guild) to 308.
+    assert len(handlers) == 308
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:
