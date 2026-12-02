@@ -528,6 +528,7 @@ def test_wave2_tables_and_columns_exist(tmp_path) -> None:
     assert trials == {
         "player_id", "opened", "level", "points", "stars", "crash_level",
         "treasure_cum_count", "flag", "day", "buffs", "units", "pending",
+        "best_level",
     }
     pid = create_player(conn, "stefan", "stefan", guide_id=0)
     conn.execute("INSERT INTO angeltrials (player_id) VALUES (?)", (pid,))
@@ -1221,4 +1222,92 @@ def test_wave6_world_migrates_without_loss(tmp_path) -> None:
         assert after == rows, table
     assert "offered" in _columns(conn, "top_arena")
     assert all(r["offered"] == "" for r in conn.execute("SELECT offered FROM top_arena"))
+    conn.close()
+
+
+def test_carnival_tables_exist(tmp_path) -> None:
+    """Plan B2 Wave 8 A2, O-W8-1..3: the carnival's day 1 and claims."""
+    conn = connect(tmp_path / "player.db")
+    carnival = _columns(conn, "carnival")
+    assert set(carnival) == {"player_id", "day1", "energy_base", "mystery_base", "ended"}
+    assert carnival["player_id"]["pk"] == 1
+    for name in ("day1", "energy_base", "mystery_base"):
+        assert carnival[name]["notnull"] == 1, name
+    assert (carnival["ended"]["notnull"], carnival["ended"]["dflt_value"]) == (1, "0")
+    claims = _columns(conn, "carnival_claims")
+    assert set(claims) == {"player_id", "event_id", "count", "claimed_at"}
+    assert (claims["player_id"]["pk"], claims["event_id"]["pk"]) == (1, 2)
+    assert (claims["count"]["notnull"], claims["count"]["dflt_value"]) == (1, "1")
+    assert claims["claimed_at"]["notnull"] == 1
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute(
+        "INSERT INTO carnival (player_id, day1, energy_base, mystery_base)"
+        " VALUES (?, '2026-12-01', 3, 1)", (pid,),
+    )
+    conn.execute(
+        "INSERT INTO carnival_claims (player_id, event_id, claimed_at) VALUES (?, 10300, 1)",
+        (pid,),
+    )
+    assert conn.execute("SELECT ended FROM carnival").fetchone()[0] == 0
+    assert conn.execute("SELECT count FROM carnival_claims").fetchone()[0] == 1
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO carnival_claims (player_id, event_id, claimed_at)"
+            " VALUES (?, 10300, 2)", (pid,),
+        )
+    conn.close()
+
+
+WAVE8_COLUMNS = (
+    ("players", "energy_buys_total"),
+    ("players", "mystery_diamond_buys_total"),
+    ("angeltrials", "best_level"),
+)
+
+
+def test_new_columns_exist(tmp_path) -> None:
+    """Wave 8 A2: two lifetime counters and the trial's best floor, all
+    INTEGER NOT NULL DEFAULT 0."""
+    conn = connect(tmp_path / "player.db")
+    for table, name in WAVE8_COLUMNS:
+        col = _columns(conn, table)[name]
+        assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0"), name
+    conn.close()
+
+
+def test_wave7_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 22 opens in a COPY, keeps every row of every
+    table, and gains the Wave 8 tables and columns at their defaults. Skips
+    where the file is not in the tree (a worktree without data/)."""
+    import shutil
+
+    src = Path("data") / "player.db.pre-w7-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w7-acc is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    for table, name in WAVE8_COLUMNS:
+        assert all(int(r[0]) == 0 for r in conn.execute(f"SELECT {name} FROM {table}")), name
+    assert {"carnival", "carnival_claims"} <= {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
     conn.close()

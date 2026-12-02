@@ -464,6 +464,24 @@ CREATE TABLE IF NOT EXISTS camp (
     since      INTEGER NOT NULL,
     PRIMARY KEY (player_id, pos)
 );
+-- Wave 8 A2, O-W8-1/2: the Launch Carnival's day 1 (a day_key(5)), the
+-- lifetime energy and mystery-shop diamond purchase counters at day 1, and
+-- whether the end-of-carnival mail ran; one claim row per task (count = the
+-- kind-1 half-price purchases made).
+CREATE TABLE IF NOT EXISTS carnival (
+    player_id    INTEGER PRIMARY KEY,
+    day1         TEXT    NOT NULL,
+    energy_base  INTEGER NOT NULL,
+    mystery_base INTEGER NOT NULL,
+    ended        INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS carnival_claims (
+    player_id  INTEGER NOT NULL,
+    event_id   INTEGER NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 1,
+    claimed_at INTEGER NOT NULL,
+    PRIMARY KEY (player_id, event_id)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -708,6 +726,13 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # Wave 7 A2, O-W7-5: the comma-separated ranks of the last ancient-arena
     # list shown (B4); '' = none stored, the default four apply.
     ("top_arena", "offered", "TEXT NOT NULL DEFAULT ''"),
+    # Wave 8 A2, O-W8-2: lifetime counters for carnival kinds 10 (energy
+    # purchases, never reset, unlike buy_energy_used) and 11 (diamond buys in
+    # the mystery merchant, store 2), and the goddess trial's highest floor
+    # (kind 9).
+    ("players", "energy_buys_total", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "mystery_diamond_buys_total", "INTEGER NOT NULL DEFAULT 0"),
+    ("angeltrials", "best_level", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

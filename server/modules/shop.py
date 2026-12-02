@@ -396,6 +396,13 @@ def handlers(
             "UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
             (json.dumps(slots), pid, store),
         )
+        if store == mystery.STORE and currency == CURRENCY_DIAMOND:
+            # Wave 8 A2, O-W8-2: carnival kind 11 counts diamond buys in the
+            # mystery merchant (store_info 2 特殊商店) only.
+            conn.execute(
+                "UPDATE players SET mystery_diamond_buys_total ="
+                " mystery_diamond_buys_total + 1 WHERE id = ?", (pid,),
+            )
         conn.commit()
         log.info("player %d bought merchandise %d (store %d slot %d) for %d in %d",
                  pid, int(merch["entry"]), store, index, price, currency)

@@ -147,7 +147,8 @@ def handlers(
         db.spend(conn, pid, diamond=price)
         # Uncapped: the client refuses to ask above 2400 (StrengthUI.lua:292-297).
         conn.execute(
-            "UPDATE players SET energy = energy + ?, buy_energy_used = buy_energy_used + 1"
+            "UPDATE players SET energy = energy + ?, buy_energy_used = buy_energy_used + 1,"
+            " energy_buys_total = energy_buys_total + 1"  # Wave 8 A2, carnival kind 10
             " WHERE id = ?", (gain, pid),
         )
         conn.commit()

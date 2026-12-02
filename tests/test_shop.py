@@ -721,3 +721,63 @@ def test_store10_sells_for_toparena_money(reg, cfg, world) -> None:
 
 def test_store12_sells_for_gve_money(reg, cfg, world) -> None:
     _coin_buy(reg, cfg, world, 12, 70, "gve_money", short=338005)
+
+
+# --- Wave 8 A2: the lifetime mystery-shop diamond counter (carnival kind 11) --
+
+
+def _mystery_total(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT mystery_diamond_buys_total FROM players WHERE id = ?", (pid,)
+    ).fetchone()[0])
+
+
+def _store2_row(cfg, currency):
+    return next(
+        r for r in cfg.merchandise(2)
+        if int(r["price_type"]) == currency and cfg.item(int(r["item"])) is not None
+    )
+
+
+def _store2_buy(reg, cfg, merchant, currency, wallet):
+    conn, pid, handlers, session, clock, appear = merchant
+    appear()
+    assert _query(reg, handlers, session, store=2).status == 0
+    merch = _store2_row(cfg, currency)
+    _seed_slots(conn, pid, 2, [int(merch["entry"])])
+    column = shop.CURRENCY_FIELDS[currency]
+    conn.execute(
+        f"UPDATE players SET {column} = ? WHERE id = ?", (wallet(int(merch["price"])), pid)
+    )
+    conn.commit()
+    return _buy(reg, handlers, session, store=2, index=0)
+
+
+def test_mystery_diamond_buy_counts(reg, cfg, merchant) -> None:
+    conn, pid = merchant[0], merchant[1]
+    res = _store2_buy(reg, cfg, merchant, shop.CURRENCY_DIAMOND, lambda price: price)
+    assert res.status == 0
+    assert _mystery_total(conn, pid) == 1
+    assert _wallet(conn, pid)[1] == 0
+
+
+def test_other_store_buys_do_not_count(reg, cfg, merchant) -> None:
+    conn, pid, handlers, session = merchant[:4]
+    # Store 1 for gold.
+    _query(reg, handlers, session)
+    _seed_slots(conn, pid, 1, [100020])
+    conn.execute("UPDATE players SET gold = 20000 WHERE id = ?", (pid,))
+    conn.commit()
+    assert _buy(reg, handlers, session, index=0).status == 0
+    assert _mystery_total(conn, pid) == 0
+    # Store 2 for gold.
+    res = _store2_buy(reg, cfg, merchant, shop.CURRENCY_GOLD, lambda price: price)
+    assert res.status == 0
+    assert _mystery_total(conn, pid) == 0
+
+
+def test_failed_buy_does_not_count(reg, cfg, merchant) -> None:
+    conn, pid = merchant[0], merchant[1]
+    res = _store2_buy(reg, cfg, merchant, shop.CURRENCY_DIAMOND, lambda price: price - 1)
+    assert res.status == 327938
+    assert _mystery_total(conn, pid) == 0

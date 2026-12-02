@@ -240,3 +240,24 @@ def test_counters_reset_next_day(reg, world, monkeypatch) -> None:
     assert _call(reg, handlers, session, 2145).used == 0
     assert _call(reg, handlers, session, 2147).used == 0
     assert _call(reg, handlers, session, 2141).status == 0
+
+
+def test_energy_purchase_counts_for_life(reg, world, monkeypatch) -> None:
+    """Wave 8 A2, carnival kind 10: energy_buys_total grows with every
+    purchase and, unlike buy_energy_used, never resets on a new day."""
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1)
+    assert _call(reg, handlers, session, 2141).status == 0
+    row = _player(conn, pid)
+    assert (int(row["buy_energy_used"]), int(row["energy_buys_total"])) == (1, 1)
+    monkeypatch.setattr(buy, "_today", lambda: "2026-11-25")
+    assert _call(reg, handlers, session, 2141).status == 0
+    row = _player(conn, pid)
+    assert (int(row["buy_energy_used"]), int(row["energy_buys_total"])) == (1, 2)
+
+
+def test_refused_energy_purchase_does_not_count(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1, diamond=249)
+    assert _call(reg, handlers, session, 2141).status == 327938
+    assert int(_player(conn, pid)["energy_buys_total"]) == 0
