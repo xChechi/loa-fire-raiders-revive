@@ -837,7 +837,8 @@ def grant_item(
 
 
 def take_item(
-    conn: sqlite3.Connection, player_id: int, entry: int, amount: int
+    conn: sqlite3.Connection, player_id: int, entry: int, amount: int,
+    commit: bool = True,
 ) -> int:
     """Remove `amount` of an item and return the new absolute amount. Raises
     ValueError, writing nothing, when fewer are owned; callers check first and
@@ -861,7 +862,8 @@ def take_item(
             "UPDATE items SET amount = amount - ? WHERE player_id = ? AND entry = ?",
             (int(amount), int(player_id), int(entry)),
         )
-    conn.commit()
+    if commit:
+        conn.commit()
     return have - int(amount)
 
 

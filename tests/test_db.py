@@ -397,6 +397,19 @@ def test_take_item_to_zero_removes_the_stock(tmp_path) -> None:
     assert grant_item(conn, pid, 500000, 3) == 3
 
 
+def test_take_item_without_commit_rolls_back(tmp_path) -> None:
+    from server.db import grant_item, items_of, take_item
+
+    conn = connect(tmp_path / "player.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_item(conn, pid, 500000, 10)
+    assert take_item(conn, pid, 500000, 4, commit=False) == 6
+    conn.rollback()
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        500000: 10
+    }
+
+
 def test_spend_refuses_and_writes_nothing(tmp_path) -> None:
     import pytest
 

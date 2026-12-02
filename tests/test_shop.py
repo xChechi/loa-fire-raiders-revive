@@ -495,6 +495,29 @@ def test_store7_buy_short_of_soul_stones_refused_327942(reg, cfg, merchant) -> N
     assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 9}
 
 
+def test_failed_store7_buy_keeps_the_stones(reg, cfg, merchant, monkeypatch) -> None:
+    """The soul stones are taken in the buy's one transaction: a failed grant
+    rolls them back with the slot and the queued pushes."""
+    from server.modules import item
+
+    conn, pid, handlers, session, clock, pushed = _legends_owning(
+        merchant, cfg, reg, {104000: 12}
+    )
+    _query(reg, handlers, session, store=7)
+    _seed_slots(conn, pid, 7, [700020])
+    session.outbox.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=7, index=0)
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {104000: 12}
+    assert _slot_bought(conn, pid, 7) == 0
+    assert session.outbox == []
+
+
 # --- store 11 (神器商店): unlock_chapter is a divine-ruins (type 8) chapter --
 
 

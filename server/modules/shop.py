@@ -370,8 +370,7 @@ def handlers(
         currency, price = int(merch["price_type"]), int(merch["price"])
         # Wave 8 B2: the charge, the grant, the slot and the mystery counter
         # are one transaction; a failure anywhere rolls all of them back and
-        # drops the pushes queued since `mark`. Store 7's db.take_item has no
-        # commit flag and still commits the stones on its own.
+        # drops the pushes queued since `mark`.
         mark = len(session.outbox)
         try:
             if store == mystery.LEGENDS_STORE:
@@ -390,7 +389,7 @@ def handlers(
                 if have < price:
                     return _refused(name, STATUS_NOT_ENOUGH_ITEMS,
                                     f"{price} x {stone}, have {have}")
-                left = db.take_item(conn, pid, stone, price)
+                left = db.take_item(conn, pid, stone, price, commit=False)
                 notify.items_changed(registry, session, [(stone, left)])
             else:
                 if currency not in SHORT_STATUS:
