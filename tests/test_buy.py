@@ -261,3 +261,36 @@ def test_refused_energy_purchase_does_not_count(reg, world) -> None:
     _set(conn, pid, vip=1, diamond=249)
     assert _call(reg, handlers, session, 2141).status == 327938
     assert int(_player(conn, pid)["energy_buys_total"]) == 0
+
+
+def _fail_update_of(conn, column):
+    """Make the purchase's own UPDATE raise after db.spend has run."""
+    conn.execute(f"CREATE TRIGGER fail_{column} BEFORE UPDATE OF {column} ON players"
+                 " BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+    conn.commit()
+
+
+def test_failed_energy_purchase_keeps_the_diamonds(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1, daily_day="2026-11-24")
+    _fail_update_of(conn, "buy_energy_used")
+    with pytest.raises(Exception, match="test failure"):
+        _call(reg, handlers, session, 2141)
+    row = _player(conn, pid)
+    assert (int(row["energy"]), int(row["diamond"]), int(row["buy_energy_used"]),
+            int(row["energy_buys_total"])) == (60, 18888, 0, 0)
+    assert session.outbox == []
+
+
+def test_failed_gold_purchase_keeps_the_diamonds(reg, world, monkeypatch) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1, daily_day="2026-11-24")
+    monkeypatch.setattr(buy, "_roll", lambda: 0.0)
+    _fail_update_of(conn, "buy_gold_used")
+    with pytest.raises(Exception, match="test failure"):
+        _call(reg, handlers, session, 2143, use_times=1)
+    row = _player(conn, pid)
+    assert (int(row["gold"]), int(row["diamond"]), int(row["buy_gold_used"])) == (
+        1000, 18888, 0
+    )
+    assert session.outbox == []

@@ -144,14 +144,20 @@ def handlers(
             log.info("energy purchase by player %d refused %d: %d diamonds needed",
                      pid, STATUS_NOT_ENOUGH_DIAMONDS, price)
             return _res(name, status=STATUS_NOT_ENOUGH_DIAMONDS, used=used, max=most)
-        db.spend(conn, pid, diamond=price)
-        # Uncapped: the client refuses to ask above 2400 (StrengthUI.lua:292-297).
-        conn.execute(
-            "UPDATE players SET energy = energy + ?, buy_energy_used = buy_energy_used + 1,"
-            " energy_buys_total = energy_buys_total + 1"  # Wave 8 A2, carnival kind 10
-            " WHERE id = ?", (gain, pid),
-        )
-        conn.commit()
+        mark = len(session.outbox)
+        try:
+            db.spend(conn, pid, diamond=price, commit=False)
+            # Uncapped: the client refuses to ask above 2400 (StrengthUI.lua:292-297).
+            conn.execute(
+                "UPDATE players SET energy = energy + ?, buy_energy_used = buy_energy_used + 1,"
+                " energy_buys_total = energy_buys_total + 1"  # Wave 8 A2, carnival kind 10
+                " WHERE id = ?", (gain, pid),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         fresh = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
         notify.player_changed(registry, session, {
             "energy": int(fresh["energy"]), "diamond": int(fresh["diamond"]),
@@ -193,12 +199,18 @@ def handlers(
             crit = _crit(vip)
             res.gold.append(_gold_gain(int(row["level"]), n) * crit)
             res.crit.append(crit)
-        db.spend(conn, pid, diamond=price)
-        conn.execute(
-            "UPDATE players SET gold = gold + ?, buy_gold_used = buy_gold_used + ?"
-            " WHERE id = ?", (sum(res.gold), times, pid),
-        )
-        conn.commit()
+        mark = len(session.outbox)
+        try:
+            db.spend(conn, pid, diamond=price, commit=False)
+            conn.execute(
+                "UPDATE players SET gold = gold + ?, buy_gold_used = buy_gold_used + ?"
+                " WHERE id = ?", (sum(res.gold), times, pid),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         fresh = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
         notify.player_changed(registry, session, {
             "gold": int(fresh["gold"]), "diamond": int(fresh["diamond"]),
