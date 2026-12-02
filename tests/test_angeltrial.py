@@ -652,3 +652,152 @@ def test_end_buy_treasure_moves_to_the_next_floor(world, reg):
     res.SerializeToString()
     assert res.newLevel == 5
     assert _query(reg, handlers, session).level == 5
+
+
+# --- Wave 8 B2 commit 2: the daily rank mail 1160 and the best floor ----------
+# O-W8-4: a reset of a day with points > 0 mails 1160 女神试炼排名奖励 with
+# angeltrials_rank_award_info(1) (drop 510000: item 1200 x60, 120000 gold,
+# 2100 goddess coins) and body "1|<stars>|<stars x ANGELTRIALS_GOLD_PER_STAR>"
+# (the template's three "|" holes: 第|名, 剩余|颗星星, 已折算成|金币).
+
+NEXT_DAY = datetime(2026, 11, 26, 5, 0).timestamp()
+
+
+def _played(conn, pid, reg, handlers, session, points=300, stars=12, level=9):
+    _start(reg, handlers, session)
+    conn.execute(
+        "UPDATE angeltrials SET level = ?, points = ?, stars = ? WHERE player_id = ?",
+        (level, points, stars, pid),
+    )
+    conn.commit()
+
+
+def _mails(conn, pid):
+    return conn.execute(
+        "SELECT * FROM mails WHERE player_id = ? AND entry = 1160", (pid,)
+    ).fetchall()
+
+
+def _mail_pushes(session):
+    return [m for (s, c, m) in session.outbox if (s, c) == (5, 2008) and m.ident == 7]
+
+
+def test_reset_after_points_mails_1160_with_rank_1_drop(world, reg, cfg):
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session)
+    clock["now"] = NEXT_DAY
+    _query(reg, handlers, session)
+    mails = _mails(conn, pid)
+    assert len(mails) == 1
+    assert cfg.angeltrials_rank_award(1) == 510000
+    assert sorted(map(tuple, json.loads(mails[0]["attachments"]))) == [
+        (1, 0, 120000), (20, 1200, 60), (52, 0, 2100),
+    ]
+    assert mails[0]["body"] == "1|12|0"
+    assert int(_row(conn, pid)["points"]) == 0
+
+
+def test_reset_without_points_mails_nothing(world, reg):
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session, points=0)
+    clock["now"] = NEXT_DAY
+    res = _query(reg, handlers, session)
+    assert res.opened is False
+    assert _mails(conn, pid) == []
+    assert _mail_pushes(session) == []
+
+
+def test_reset_mails_once(world, reg):
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session)
+    clock["now"] = NEXT_DAY
+    _query(reg, handlers, session)
+    _query(reg, handlers, session)
+    _call(reg, handlers, session, 2507, "QueryAngeltrialsBuffReq")
+    assert len(_mails(conn, pid)) == 1
+    assert len(_mail_pushes(session)) == 1
+
+
+def test_failed_reset_mail_rolls_back_the_reset(world, reg, monkeypatch):
+    from server.modules import mail
+
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session)
+    clock["now"] = NEXT_DAY
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("mail failed")
+
+    monkeypatch.setattr(mail, "deliver", boom)
+    with pytest.raises(RuntimeError):
+        _query(reg, handlers, session)
+    row = _row(conn, pid)
+    assert (row["day"], int(row["points"]), int(row["level"])) == ("2026-11-25", 300, 9)
+    assert _mails(conn, pid) == []
+    assert _mail_pushes(session) == []
+
+
+def test_helper_path_reset_mails_without_a_push(world, reg, cfg, settings):
+    from server.modules import helper
+
+    conn, pid, handlers, session, clock = world
+    conn.execute("UPDATE players SET level = 65 WHERE id = ?", (pid,))
+    conn.commit()
+    _played(conn, pid, reg, handlers, session)
+    clock["now"] = NEXT_DAY
+    helper_h = helper.handlers(reg, settings, conn, cfg, clock=lambda: clock["now"],
+                               rng=random.Random(7))
+    res = helper_h[(5, 2769)](
+        session, reg.message_class("HelperQueryReq")(types=[helper.TYPE_ANGEL]))
+    res.SerializeToString()
+    assert len(_mails(conn, pid)) == 1
+    assert _row(conn, pid)["day"] == "2026-11-26"
+    assert _mail_pushes(session) == []
+
+
+def test_best_level_keeps_the_highest_floor(world, reg, cfg):
+    conn, pid, handlers, session, clock = world
+    _start(reg, handlers, session)
+    state = angeltrial.load_state(conn, cfg, pid, clock["now"])
+    # Standing on floor 9 means 8 floors cleared.
+    state["level"] = 9
+    angeltrial.save_state(conn, pid, state)
+    assert int(_row(conn, pid)["best_level"]) == 8
+    # The next day, the reset and a lower floor keep the best.
+    clock["now"] = NEXT_DAY
+    _query(reg, handlers, session)
+    _start(reg, handlers, session)
+    state = angeltrial.load_state(conn, cfg, pid, clock["now"])
+    state["level"] = 4
+    angeltrial.save_state(conn, pid, state)
+    assert int(_row(conn, pid)["best_level"]) == 8
+    # A higher floor raises it.
+    state["level"] = 12
+    angeltrial.save_state(conn, pid, state)
+    assert int(_row(conn, pid)["best_level"]) == 11
+
+
+def test_roll_day_without_row_is_a_no_op(world, cfg):
+    conn, pid, _handlers, _session, clock = world
+    assert angeltrial.roll_day(conn, cfg, pid, clock["now"]) is False
+    assert _row(conn, pid) is None
+
+
+def test_roll_day_mails_the_ended_day(world, reg, cfg):
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session)
+    assert angeltrial.roll_day(conn, cfg, pid, NEXT_DAY) is True
+    assert len(_mails(conn, pid)) == 1
+    assert angeltrial.roll_day(conn, cfg, pid, NEXT_DAY) is False
+    assert len(_mails(conn, pid)) == 1
+
+
+def test_open_after_reset_queues_mail_arrived(world, reg):
+    conn, pid, handlers, session, clock = world
+    _played(conn, pid, reg, handlers, session)
+    session.outbox.clear()
+    clock["now"] = NEXT_DAY
+    res = _query(reg, handlers, session)
+    assert res.opened is False
+    pushes = _mail_pushes(session)
+    assert len(pushes) == 1 and pushes[0].flags == 0b1

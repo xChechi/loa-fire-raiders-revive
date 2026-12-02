@@ -97,7 +97,7 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, hero, item, level as stage, notify, team
+from server.modules import drops, events, hero, item, level as stage, mail, notify, team
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -108,6 +108,14 @@ log = logging.getLogger("loa.angeltrial")
 FUNCTION_ANGEL_TRIALS = 10090
 
 RESET_HOUR_KEY = "ANGELTRIALS_RANK_TIME"
+
+# Wave 8 B2, O-W8-4: the daily rank mail. mail_info 1160 女神试炼排名奖励
+# (sender 女神试炼指挥官, 7 days); the rank is 1, the board the client shows
+# (8_2517/8_2519 answer selfRank 1, AngelTryCtr.lua:117-125); 女神试炼每颗星
+# 数排名结算时转换的金币数 is the gold per remaining star.
+MAIL_RANK = 1160
+RANK_MAIL_RANK = 1
+GOLD_PER_STAR_KEY = "ANGELTRIALS_GOLD_PER_STAR"
 
 EVENT_TREASURE = 1
 EVENT_FIGHT = 2
@@ -215,29 +223,81 @@ def load_state(conn: sqlite3.Connection, cfg: Config, pid: int, now: float) -> d
     state["units"] = json.loads(row["units"] or "[]")
     state["pending"] = json.loads(row["pending"] or "{}")
     if state["day"] != today:
-        cleared = max(0, state["level"] - 1) if state["opened"] else 0
+        cleared = _cleared(state)
+        points, stars = state["points"], state["stars"]
         log.info(
             "angel trials for player %d reset for %s: yesterday cleared %d "
             "floor(s), crash level %d", int(pid), _dmy(today), cleared, cleared,
         )
-        state.update(
-            opened=0, level=0, points=0, stars=0, crash_level=cleared,
-            treasure_cum_count=0, day=today, buffs=[], units=[], pending={},
-        )
-        save_state(conn, pid, state)
+        try:
+            if points > 0:
+                _rank_mail(conn, cfg, pid, stars, now)
+                state["rank_mail"] = True
+            state.update(
+                opened=0, level=0, points=0, stars=0, crash_level=cleared,
+                treasure_cum_count=0, day=today, buffs=[], units=[], pending={},
+            )
+            save_state(conn, pid, state)
+        except Exception:
+            conn.rollback()
+            raise
     return state
 
 
+def _cleared(state: dict) -> int:
+    """The floors cleared today: the one stood on is not cleared yet."""
+    return max(0, state["level"] - 1) if state["opened"] else 0
+
+
+def _rank_mail(conn: sqlite3.Connection, cfg: Config, pid: int, stars: int,
+               now: float) -> None:
+    """O-W8-4: mail 1160 女神试炼排名奖励 for the day that ends. The board holds
+    the player alone (8_2517 answers selfRank 1), so the rank is 1. The
+    template's three holes are 第|名, 剩余|颗星星 and 已折算成|金币
+    (mail_info 1160); the gold is stars x ANGELTRIALS_GOLD_PER_STAR (0 in the
+    stock variables.db) and is attached as gold when it is not 0. Not
+    committed: load_state's save_state commits it with the reset."""
+    drop = cfg.angeltrials_rank_award(RANK_MAIL_RANK)
+    if drop is None:
+        raise KeyError(f"angeltrials_rank_award_info has no row for rank {RANK_MAIL_RANK}")
+    raw = cfg.variable(GOLD_PER_STAR_KEY)
+    if raw is None or raw == "":
+        raise KeyError(f"variables.{GOLD_PER_STAR_KEY} is missing")
+    gold = int(stars) * int(float(raw))
+    prizes = drops.as_triples(drops.roll(cfg, drop))
+    if gold > 0:
+        prizes.append((item.CATEGORY_GOLD, 0, gold))
+    mail.deliver(conn, cfg, pid, MAIL_RANK, prizes, int(now),
+                 body=f"{RANK_MAIL_RANK}|{int(stars)}|{gold}", commit=False)
+
+
+def roll_day(conn: sqlite3.Connection, cfg: Config, pid: int, now: float) -> bool:
+    """Run the day reset (and its rank mail) at login, so the mail does not
+    wait for the trial window. A no-op without an angeltrials row. True when
+    the reset mailed 1160."""
+    row = conn.execute(
+        "SELECT 1 FROM angeltrials WHERE player_id = ?", (int(pid),)
+    ).fetchone()
+    if row is None:
+        return False
+    return bool(load_state(conn, cfg, pid, now).get("rank_mail"))
+
+
 def save_state(conn: sqlite3.Connection, pid: int, state: dict) -> None:
+    """Writes the row (not the transient "rank_mail" flag) and keeps
+    best_level, the highest floor count ever cleared in one day (Wave 8
+    carnival kind 9): today's cleared floors, or the stored crash_level
+    (yesterday's), so a row from before the column catches up on its reset."""
     conn.execute(
         "UPDATE angeltrials SET opened = ?, level = ?, points = ?, stars = ?,"
         " crash_level = ?, treasure_cum_count = ?, flag = ?, day = ?, buffs = ?,"
-        " units = ?, pending = ? WHERE player_id = ?",
+        " units = ?, pending = ?, best_level = MAX(best_level, ?, crash_level)"
+        " WHERE player_id = ?",
         (
             state["opened"], state["level"], state["points"], state["stars"],
             state["crash_level"], state["treasure_cum_count"], state["flag"],
             state["day"], json.dumps(state["buffs"]), json.dumps(state["units"]),
-            json.dumps(state["pending"]), int(pid),
+            json.dumps(state["pending"]), _cleared(state), int(pid),
         ),
     )
     conn.commit()
@@ -388,6 +448,10 @@ def handlers(
         if _locked(player):
             return _refused(name, STATUS_LEVEL_LOW, pid, f"player level {player['level']}")
         state = load_state(conn, cfg, pid, now_of())
+        if state.get("rank_mail"):
+            # O-W8-4: only 8_2501 pushes the new mail; the other paths that
+            # reset the day leave it to QueryMyselfRes.mail_new.
+            notify.mail_arrived(registry, session)
         res = _res(
             name,
             opened=bool(state["opened"]), level=state["level"],
