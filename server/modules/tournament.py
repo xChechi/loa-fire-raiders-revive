@@ -40,6 +40,26 @@ Ids (settled 3): every tournament id is a ClientUint64 {L32, H32}; a bot's L32
 is bots.BOT_OBJ_BASE + rank, the player's own is its id, H32 is DISTRICT (the
 district QuerySrvInfoRes gave the client, login.py:89).
 
+Teams and the relay (settled 4 and 10, O-W9-3, O-W9-7). A bot opponent of
+rank r fields the bots at r, r + 1, r + 2 (r - k past the ladder's bottom).
+A line-up is three {"heros": [6 slots], "angel": entry}; each team needs a
+hero and an angel and nothing is fielded twice (toparena.py:295-315's rules).
+The client's Req carries six hero slots per team with entry 0 in the empty
+ones, and levels and fightAbility from its own stale line-up file (run 24a
+outcome 1: 1000 per hero, 0 per angel), so only the entries are read and the
+units are built from the player's owned rows. The relay sets the player's
+current team against the bot's current team by power (bots.power): the
+player wins iff its remaining power >= the bot's, the winner keeps max(1,
+winner - loser), the loser's team leaves, and it ends when one side has no
+team left. Each round is one stored report of fight type 22 (the client
+forces CROSS_SERVER_AUTO on the 211_2251 replay, CrossServerFightPanel.lua:
+198-212) with the bot team routed so the replay ends the same way. `stats`
+is [own, enemy] per round (CrossServerFightRender.lua:255-262): the round
+winner's units at hp max(1, round(100 x remaining / team power)) of max_hp
+100, the loser's at 0 and died. attacker_team_idx / defender_team_idx are
+0-based; no Lua reads them in a live fight (the panel counts its own indexes,
+CrossServerFightPanel.lua:143-147).
+
 Codes the handlers refuse with (language.db, opened 02-12-2026; no
 Tounament*Res has a status field, so they go in the header through
 session.reply_status): 327681 系统内部错误, 327938 钻石不足, 327941 英雄不存在,
@@ -56,17 +76,21 @@ time-zone offset is login's two lines, repeated here.
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from google.protobuf import json_format
+
 from server import db
 from server.config import Config
-from server.modules import bots, drops, item, mail
+from server.modules import angel, bots, drops, fightreport, hero, item, mail, team
 from server.modules.shop import refresh_cost
 from server.net.registry import Registry
+from server.net.server import fill_required
 
 log = logging.getLogger("loa.tournament")
 
@@ -531,3 +555,303 @@ def attempts(cfg: Config, row: sqlite3.Row, s: Season) -> dict:
         "buy_price": refresh_cost(_var(cfg, buy_key), bought),
         "refresh_price": refresh_cost(_var(cfg, refresh_key), refreshed),
     }
+
+
+# -- bot teams (O-W9-3) ---------------------------------------------------------------
+
+
+def bot_team_ranks(rank: int) -> list[int]:
+    """The bots.bot ranks behind the three teams of the bot opponent at `rank`."""
+    rank = int(rank)
+    return [rank + k if rank + k <= bots.LADDER else rank - k for k in range(TEAMS)]
+
+
+def bot_teams(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+              rank: int, cache: dict) -> list:
+    """The three Bots of rank `rank`'s opponent; `cache` (rank -> Bot) is made
+    once per request so each bot is built once (risk 6)."""
+    out = []
+    for r in bot_team_ranks(rank):
+        if r not in cache:
+            cache[r] = bots.bot(registry, cfg, conn, pid, r)
+        out.append(cache[r])
+    return out
+
+
+def _simple_hero(registry: Registry, u):
+    msg = registry.message_class("ClientSimpleHero")(
+        entry=int(u.refer), level=int(u.level), star=int(u.star), quality=int(u.quality),
+        fightAbility=int(u.ability), position=int(u.position), model=int(u.model),
+    )
+    fill_required(msg)
+    return msg
+
+
+def simple_team(registry: Registry, b):
+    """TounamentPlayerTeam of a bot: its type-1 units as heroes, its type-2
+    unit as the angel."""
+    msg = registry.message_class("TounamentPlayerTeam")()
+    for u in b.units:
+        if int(u.type) == bots.UNIT_TYPE_HERO:
+            msg.heroes.add().CopyFrom(_simple_hero(registry, u))
+        elif int(u.type) == bots.UNIT_TYPE_ANGEL:
+            msg.angel.angelEntry, msg.angel.level = int(u.refer), int(u.level)
+            msg.angel.star, msg.angel.fightAbility = int(u.star), int(u.ability)
+    msg.angel.SetInParent()
+    fill_required(msg)
+    return msg
+
+
+# -- the player's teams (settled 10) ----------------------------------------------------
+
+
+def own_units(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+              lineup: dict) -> list:
+    """The fielded ClientFightUnits of one team, from owned rows only: heroes
+    at slot + 1, the angel at 0 (toparena.py:324-336)."""
+    heroes = {int(r["entry"]): r for r in db.heroes_of(conn, pid)}
+    angels = {int(r["angel_entry"]): r for r in db.angels_of(conn, pid)}
+    out = []
+    for slot, e in enumerate(lineup["heros"]):
+        if int(e) and int(e) in heroes:
+            row = heroes[int(e)]
+            out.append(team.build_fight_unit(
+                registry, cfg, row, slot + 1, hero.runes_of(conn, row), conn=conn))
+    if int(lineup["angel"]) in angels:
+        out.append(fightreport.angel_unit(registry, cfg, angels[int(lineup["angel"])]))
+    return out
+
+
+def own_simple_team(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+                    lineup: dict):
+    """TounamentPlayerTeam of one of the player's own teams (owned rows; an
+    empty or unowned angel is sent as entry 0, never left out)."""
+    msg = registry.message_class("TounamentPlayerTeam")()
+    for u in own_units(registry, cfg, conn, pid, lineup):
+        if int(u.type) != fightreport.UNIT_TYPE_ANGEL:
+            msg.heroes.add().CopyFrom(_simple_hero(registry, u))
+    msg.angel.angelEntry = msg.angel.level = msg.angel.star = msg.angel.fightAbility = 0
+    for row in db.angels_of(conn, pid):
+        if int(row["angel_entry"]) == int(lineup["angel"]):
+            ca = angel.build_client_angel(registry, cfg, row)
+            msg.angel.angelEntry, msg.angel.level = int(ca.angel_entry), int(ca.level)
+            msg.angel.star, msg.angel.fightAbility = int(ca.star), int(ca.ability)
+    fill_required(msg)
+    return msg
+
+
+def teams_from_req(attacker_teams) -> list[dict]:
+    """[{"heros": [6], "angel": e}] from TounamentFightReq.attacker_teams. Only
+    entries are read (run 24a: the levels and abilities are stale). A hero at
+    a position outside 1-6 or on a taken slot is appended past the six, so
+    check_teams refuses the line-up instead of losing the hero."""
+    out = []
+    for t in attacker_teams:
+        slots, extra = [0] * HERO_SLOTS, []
+        for h in t.heroes:
+            e, pos = int(h.entry), int(h.position)
+            if not e:
+                continue
+            if 1 <= pos <= HERO_SLOTS and not slots[pos - 1]:
+                slots[pos - 1] = e
+            else:
+                extra.append(e)
+        out.append({"heros": slots + extra,
+                    "angel": int(t.angel.angelEntry) if t.HasField("angel") else 0})
+    return out
+
+
+def teams_from_units(units) -> list[dict]:
+    """[{"heros": [6], "angel": e}] x 3 from 151_2021's 21 units: per team the
+    angel, then heroes 1-6 (CrossServerDefendPanel.lua:164-181, run 24a)."""
+    units = [int(u) for u in units]
+    size = HERO_SLOTS + 1
+    if len(units) != TEAMS * size:
+        raise ValueError(f"{len(units)} defence units, not {TEAMS * size}")
+    return [{"heros": units[k * size + 1:(k + 1) * size], "angel": units[k * size]}
+            for k in range(TEAMS)]
+
+
+def check_teams(conn: sqlite3.Connection, pid: int, teams) -> tuple[int, str]:
+    """(status, why) of a three-team line-up; (0, '') when valid (settled 10)."""
+    if len(teams) != TEAMS:
+        return STATUS_BAD_LINEUP, f"{len(teams)} teams, not {TEAMS}"
+    heroes = {int(r["entry"]) for r in db.heroes_of(conn, pid)}
+    angels = {int(r["angel_entry"]) for r in db.angels_of(conn, pid)}
+    seen: set[tuple[int, int]] = set()
+    for k, lu in enumerate(teams):
+        entries = [int(e) for e in lu["heros"] if int(e)]
+        if len(lu["heros"]) > HERO_SLOTS or not entries or not int(lu["angel"]):
+            return STATUS_BAD_LINEUP, f"team {k + 1} needs 1-{HERO_SLOTS} heroes and an angel"
+        for kind, e in [(1, e) for e in entries] + [(2, int(lu["angel"]))]:
+            if (kind, e) in seen:
+                return STATUS_BAD_LINEUP, f"{e} fielded twice"
+            seen.add((kind, e))
+        missing = [e for e in entries if e not in heroes]
+        if missing:
+            return STATUS_NO_HERO, f"heroes {missing} not owned"
+        if int(lu["angel"]) not in angels:
+            return STATUS_NO_ANGEL, f"angel {lu['angel']} not owned"
+    return STATUS_OK, ""
+
+
+# -- opponents (O-W9-3, O-W9-6) ------------------------------------------------------
+
+
+def point_enemies(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+                  rng: random.Random) -> list[dict]:
+    """Six score opponents [{"rank", "star", "win": 0}], stars POINT_STARS,
+    each lead rank drawn without repetition from its star's band."""
+    drawn = {star: rng.sample(range(lo, hi + 1), POINT_STARS.count(star))
+             for star, (lo, hi) in STAR_BANDS.items()}
+    return [{"rank": drawn[star].pop(0), "star": star, "win": 0} for star in POINT_STARS]
+
+
+def _strongest(registry: Registry, lead):
+    best = max((u for u in lead.units if int(u.type) == bots.UNIT_TYPE_HERO),
+               key=lambda u: int(u.ability))
+    return _simple_hero(registry, best)
+
+
+def enemy_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+               enemy: dict, cache: dict):
+    """TounamentEnemyInfo of a stored score opponent {"rank", "star", "win"}."""
+    team_bots = bot_teams(registry, cfg, conn, pid, int(enemy["rank"]), cache)
+    lead = team_bots[0]
+    msg = registry.message_class("TounamentEnemyInfo")(
+        name=lead.nickname, level=lead.level, star=int(enemy["star"]),
+        ability=sum(b.power for b in team_bots), win=bool(enemy["win"]), district_name="",
+    )
+    msg.id.CopyFrom(client_id(registry, int(enemy["rank"]), bot=True))
+    msg.hero.CopyFrom(_strongest(registry, lead))
+    fill_required(msg)
+    return msg
+
+
+def master_enemy_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+                      rank: int, cache: dict):
+    """TounamentMasterEnemyInfo of the bot holding master rank `rank`."""
+    team_bots = bot_teams(registry, cfg, conn, pid, int(rank), cache)
+    lead = team_bots[0]
+    msg = registry.message_class("TounamentMasterEnemyInfo")(
+        name=lead.nickname, level=lead.level, rank=int(rank),
+        ability=sum(b.power for b in team_bots), district_name="",
+    )
+    msg.id.CopyFrom(client_id(registry, int(rank), bot=True))
+    msg.hero.CopyFrom(_strongest(registry, lead))
+    fill_required(msg)
+    return msg
+
+
+# -- the relay fight (O-W9-7) --------------------------------------------------------
+
+
+@dataclass
+class Relay:
+    final_result: int       # 1 iff the bot's third team fell
+    results: list           # ClientFightResultOfTurn per round
+    rounds: str             # JSON for tournament_records.rounds
+
+
+def _stats(registry: Registry, units, hp: int):
+    msg = registry.message_class("ClientFightTeamStats")()
+    for u in units:
+        msg.stats.add(entry=int(u.refer), type=int(u.type), position=int(u.position),
+                      hp=int(hp), max_hp=100, died=hp == 0)
+    return msg
+
+
+def relay(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+          player_row: sqlite3.Row, teams: list[dict], bots_: list, rng: random.Random,
+          now: float) -> Relay:
+    """Three player teams against three bot teams, one at a time (O-W9-7).
+    Stores one report per round through fightreport.save; never commits."""
+    M = registry.message_class
+    own = [own_units(registry, cfg, conn, pid, t) for t in teams]
+    own_power = [bots.power(units) for units in own]
+    bot_power = [int(b.power) for b in bots_]
+    lead = bots_[0]
+    i = j = 0
+    p_rem, b_rem = own_power[0], bot_power[0]
+    results, rounds = [], []
+    while i < len(own) and j < len(bots_):
+        won = 1 if p_rem >= b_rem else 0
+        att = M("ClientFightTeamBase")(
+            id=int(player_row["id"]), level=int(player_row["level"]),
+            name=str(player_row["nickname"]), avatar=int(player_row["avatar"]),
+            avatar_type=int(player_row["avatar_type"]), fightAbility=int(p_rem),
+        )
+        for u in own[i]:
+            att.units.add().CopyFrom(u)
+        dfd = M("ClientFightTeamBase")(
+            id=0, level=lead.level, name=lead.nickname, avatar=lead.avatar,
+            avatar_type=lead.avatar_type, fightAbility=int(b_rem),
+        )
+        for u in bots.routed(bots_[j], bots.ROUT_WIN if won else bots.ROUT_LOSS):
+            dfd.units.add().CopyFrom(u)
+        score = 3 if won else 0
+        rid = fightreport.save(registry, conn, pid, FIGHT_TYPE, att, [dfd], won, score,
+                               rng, int(now))
+        res = M("ClientFightResultOfTurn")(
+            reporter_id=float(rid), attacker_team_idx=i, defender_team_idx=j,
+            fight_result=won, score=score,
+        )
+        if won:
+            after = max(1, p_rem - b_rem)
+            hp = max(1, round(100 * after / max(1, own_power[i])))
+            res.stats.add().CopyFrom(_stats(registry, own[i], hp))
+            res.stats.add().CopyFrom(_stats(registry, bots_[j].units, 0))
+        else:
+            after = max(1, b_rem - p_rem)
+            hp = max(1, round(100 * after / max(1, bot_power[j])))
+            res.stats.add().CopyFrom(_stats(registry, own[i], 0))
+            res.stats.add().CopyFrom(_stats(registry, bots_[j].units, hp))
+        fill_required(res)
+        results.append(res)
+        rounds.append({"reporter": rid, "attacker_index": i, "defender_index": j,
+                       "fight_result": won})
+        if won:
+            p_rem, j = after, j + 1
+            b_rem = bot_power[j] if j < len(bots_) else 0
+        else:
+            b_rem, i = after, i + 1
+            p_rem = own_power[i] if i < len(own) else 0
+    return Relay(final_result=1 if j >= len(bots_) else 0, results=results,
+                 rounds=json.dumps(rounds))
+
+
+# -- record teams and board rows -----------------------------------------------------
+
+
+def teams_to_json(simple_teams) -> str:
+    """tournament_records.attacker_teams / defender_teams: every field kept."""
+    return json.dumps([json_format.MessageToDict(t, preserving_proto_field_name=True)
+                       for t in simple_teams])
+
+
+def teams_from_json(registry: Registry, s: str) -> list:
+    """The TounamentPlayerTeams teams_to_json stored."""
+    cls = registry.message_class("TounamentPlayerTeam")
+    return [json_format.ParseDict(d, cls()) for d in json.loads(s)]
+
+
+def board_row(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+              rank: int, cache: dict, points: int | None = None):
+    """One rank-board row of the bot opponent at `rank`: a
+    TounamentPointRankRes.Player with `points`, or with points None a
+    TounamentMasterRankRes.Player with change 0. One `cache` per request."""
+    team_bots = bot_teams(registry, cfg, conn, pid, int(rank), cache)
+    lead = team_bots[0]
+    name = "TounamentMasterRankRes.Player" if points is None else "TounamentPointRankRes.Player"
+    msg = registry.message_class(name)(
+        name=lead.nickname, level=lead.level, avatar=lead.avatar,
+        avatar_type=lead.avatar_type, ability=sum(b.power for b in team_bots),
+        district_name="",
+    )
+    if points is None:
+        msg.change = 0
+    else:
+        msg.points = int(points)
+    msg.id.CopyFrom(client_id(registry, int(rank), bot=True))
+    fill_required(msg)
+    return msg

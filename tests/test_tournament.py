@@ -4,13 +4,14 @@ import json
 import random
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from server.config import Config
-from server.db import connect, create_player
+from server.db import connect, create_player, grant_angel, grant_hero
 from server.modules import bots, mail, tournament
 from server.net.registry import Registry
 
@@ -452,3 +453,291 @@ def test_master_refresh_draws_inside_the_floor():
         assert all(70 <= r <= 99 for r in got)
     assert tournament.master_refresh_ranks(2, random.Random(1)) == [1]
     assert tournament.master_refresh_ranks(1, random.Random(1)) == []
+
+
+# == A3b: teams and the relay fight ==========================================
+
+ANGELS = (500000, 600000, 700000)
+
+
+def _hero_entries(cfg, n=15):
+    return [int(r["entry"]) for r in cfg.stock_heroes()[:n]]
+
+
+@pytest.fixture
+def world(conn, cfg, pid):
+    """The level-75 player with 15 level-75 heroes and three angels."""
+    for entry in _hero_entries(cfg):
+        quality = int(cfg.hero_qualities(entry)[0]["quality"])
+        grant_hero(conn, pid, entry, quality, star=1, level=75)
+    for a in ANGELS:
+        grant_angel(conn, pid, a, level=1, star=1)
+    return pid
+
+
+def _teams(cfg, per_team=5):
+    entries = _hero_entries(cfg)
+    return [{"heros": entries[k * 5:k * 5 + per_team] + [0] * (6 - per_team),
+             "angel": ANGELS[k]} for k in range(3)]
+
+
+def _player(conn, pid):
+    return conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+
+
+def _powers(reg, cfg, conn, pid, teams):
+    return [bots.power(tournament.own_units(reg, cfg, conn, pid, t)) for t in teams]
+
+
+def _bots_at(reg, cfg, conn, pid, powers, rank=100):
+    return [replace(bots.bot(reg, cfg, conn, pid, rank + k), power=int(p))
+            for k, p in enumerate(powers)]
+
+
+def _relay(reg, cfg, conn, pid, teams, bot_powers):
+    return tournament.relay(reg, cfg, conn, pid, _player(conn, pid), teams,
+                            _bots_at(reg, cfg, conn, pid, bot_powers),
+                            random.Random(4), at(TUE, 12))
+
+
+def _report(reg, conn, rid):
+    row = conn.execute("SELECT * FROM fight_reports WHERE id = ?", (int(rid),)).fetchone()
+    return row, reg.message_class("FightReporterRes").FromString(bytes(row["body"]))
+
+
+def test_point_enemies_two_per_star_from_their_bands(reg, cfg, conn, world):
+    for seed in range(5):
+        got = tournament.point_enemies(reg, cfg, conn, world, random.Random(seed))
+        assert [e["star"] for e in got] == [1, 1, 2, 2, 3, 3]
+        assert all(e["win"] == 0 for e in got)
+        assert len({e["rank"] for e in got}) == 6
+        for e in got:
+            lo, hi = tournament.STAR_BANDS[e["star"]]
+            assert lo <= e["rank"] <= hi
+
+
+def test_bot_team_is_three_bots(reg, cfg, conn, world):
+    assert tournament.bot_team_ranks(5) == [5, 6, 7]
+    assert tournament.bot_team_ranks(1999) == [1999, 2000, 1997]
+    assert tournament.bot_team_ranks(2000) == [2000, 1999, 1998]
+    cache: dict = {}
+    team_bots = tournament.bot_teams(reg, cfg, conn, world, 5, cache)
+    assert [b.rank for b in team_bots] == [5, 6, 7]
+    assert sorted(cache) == [5, 6, 7]
+
+
+def test_simple_team_reads_the_units(reg, cfg, conn, world):
+    b = bots.bot(reg, cfg, conn, world, 10)
+    t = tournament.simple_team(reg, b)
+    heroes = [u for u in b.units if u.type == bots.UNIT_TYPE_HERO]
+    assert len(t.heroes) == len(heroes) == 5
+    for h, u in zip(t.heroes, heroes):
+        assert (h.entry, h.level, h.star, h.quality, h.fightAbility, h.position, h.model) == (
+            u.refer, u.level, u.star, u.quality, u.ability, u.position, u.model)
+    a = next(u for u in b.units if u.type == bots.UNIT_TYPE_ANGEL)
+    assert (t.angel.angelEntry, t.angel.level, t.angel.star, t.angel.fightAbility) == (
+        a.refer, a.level, a.star, a.ability)
+    # the player's own team: owned rows, hero slot k at position k + 1
+    first, second = _hero_entries(cfg)[:2]
+    own = tournament.own_simple_team(reg, cfg, conn, world,
+                                     {"heros": [first, 0, second, 0, 0, 0], "angel": ANGELS[0]})
+    assert [(h.entry, h.position, h.level) for h in own.heroes] == [
+        (first, 1, 75), (second, 3, 75)]
+    assert own.angel.angelEntry == ANGELS[0]
+
+
+def test_check_teams_refuses_338030_327941_328457(cfg, conn, world):
+    ok = _teams(cfg)
+
+    def copy():
+        return json.loads(json.dumps(ok))
+
+    assert tournament.check_teams(conn, world, ok) == (0, "")
+    assert tournament.check_teams(conn, world, ok[:2])[0] == 338030
+    twice = copy()
+    twice[1]["heros"][0] = twice[0]["heros"][0]
+    assert tournament.check_teams(conn, world, twice)[0] == 338030
+    no_angel = copy()
+    no_angel[2]["angel"] = 0
+    assert tournament.check_teams(conn, world, no_angel)[0] == 338030
+    no_hero = copy()
+    no_hero[0]["heros"] = [0] * 6
+    assert tournament.check_teams(conn, world, no_hero)[0] == 338030
+    seven = copy()
+    seven[0]["heros"] = seven[0]["heros"] + [_hero_entries(cfg)[14]]
+    assert tournament.check_teams(conn, world, seven)[0] == 338030
+    unowned = copy()
+    unowned[0]["heros"][5] = int(cfg.stock_heroes()[20]["entry"])
+    assert tournament.check_teams(conn, world, unowned)[0] == 327941
+    bad_angel = copy()
+    bad_angel[0]["angel"] = 800000
+    assert tournament.check_teams(conn, world, bad_angel)[0] == 328457
+
+
+def test_teams_from_req_and_units_keep_empty_slots(reg):
+    """Run 24a: six heroes per team with entry 0 in the empty slots; the
+    defence save sends per team the angel, then heroes 1-6."""
+    want = [
+        {"heros": [206000, 315000, 0, 210000, 309000, 209000], "angel": 502000},
+        {"heros": [202000, 203000, 201000, 104000, 200000, 0], "angel": 501000},
+        {"heros": [101000, 102000, 100000, 300000, 103000, 0], "angel": 500000},
+    ]
+    req = reg.message_class("TounamentFightReq")()
+    req.defender_id.H32, req.defender_id.L32 = 1, 2_000_000_200
+    for team in want:
+        t = req.attacker_teams.add()
+        for pos, e in enumerate(team["heros"], start=1):
+            t.heroes.add(entry=e, level=72 if e else 0, star=6 if e else 0,
+                         quality=53 if e else 0, fightAbility=1000 if e else 0, position=pos)
+        t.angel.angelEntry, t.angel.level, t.angel.star = team["angel"], 72, 1
+        t.angel.fightAbility = 0
+    assert tournament.teams_from_req(req.attacker_teams) == want
+    units = [502000, 206000, 315000, 0, 210000, 309000, 209000, 501000, 202000, 203000,
+             201000, 104000, 200000, 0, 500000, 101000, 102000, 100000, 300000, 103000, 0]
+    assert tournament.teams_from_units(units) == want
+    with pytest.raises(ValueError):
+        tournament.teams_from_units(units[:20])
+
+
+def test_relay_three_straight_wins(reg, cfg, conn, world):
+    out = _relay(reg, cfg, conn, world, _teams(cfg), [1, 1, 1])
+    assert out.final_result == 1
+    assert [r.fight_result for r in out.results] == [1, 1, 1]
+    assert [(r.attacker_team_idx, r.defender_team_idx) for r in out.results] == [
+        (0, 0), (0, 1), (0, 2)]
+    assert [r["fight_result"] for r in json.loads(out.rounds)] == [1, 1, 1]
+    assert conn.in_transaction      # relay never commits
+
+
+def test_relay_carries_remaining_power(reg, cfg, conn, world):
+    teams = _teams(cfg)
+    p1 = _powers(reg, cfg, conn, world, teams)[0]
+    b1 = b2 = p1 * 4 // 10
+    out = _relay(reg, cfg, conn, world, teams, [b1, b2, p1])
+    assert [r.fight_result for r in out.results[:3]] == [1, 1, 0]
+    assert [(r.attacker_team_idx, r.defender_team_idx) for r in out.results[:3]] == [
+        (0, 0), (0, 1), (0, 2)]
+    _, third = _report(reg, conn, out.results[2].reporter_id)
+    assert third.teams[0].team.fightAbility == p1 - b1 - b2
+    assert out.results[3].attacker_team_idx == 1
+
+
+def test_relay_loss_ends_after_the_players_third_team(reg, cfg, conn, world):
+    big = 10**9
+    out = _relay(reg, cfg, conn, world, _teams(cfg), [big, big, big])
+    assert out.final_result == 0
+    assert [r.fight_result for r in out.results] == [0, 0, 0]
+    assert [(r.attacker_team_idx, r.defender_team_idx) for r in out.results] == [
+        (0, 0), (1, 0), (2, 0)]
+    assert all(r.score == 0 for r in out.results)
+
+
+def test_relay_ignores_the_requests_abilities(reg, cfg, conn, world):
+    teams = _teams(cfg)
+    req = reg.message_class("TounamentFightReq")()
+    for t in teams:
+        msg = req.attacker_teams.add()
+        for pos, e in enumerate(t["heros"], start=1):
+            msg.heroes.add(entry=e, level=1, star=9, quality=99, fightAbility=4_000_000_000,
+                           position=pos)
+        msg.angel.angelEntry, msg.angel.level = t["angel"], 1
+        msg.angel.star, msg.angel.fightAbility = 9, 4_000_000_000
+    from_req = tournament.teams_from_req(req.attacker_teams)
+    assert from_req == teams
+    powers = _powers(reg, cfg, conn, world, teams)
+    out = _relay(reg, cfg, conn, world, from_req, [10**9] * 3)
+    for k, r in enumerate(out.results):
+        _, body = _report(reg, conn, r.reporter_id)
+        att = body.teams[0].team
+        assert att.fightAbility == powers[k]
+        assert {u.level for u in att.units if u.type == bots.UNIT_TYPE_HERO} == {75}
+
+
+def test_relay_round_reports_are_fight_type_22_and_replayable(reg, cfg, conn, world):
+    out = _relay(reg, cfg, conn, world, _teams(cfg), [1, 10**9, 1])
+    assert len(out.results) >= 2
+    for r, rd in zip(out.results, json.loads(out.rounds), strict=True):
+        row, body = _report(reg, conn, r.reporter_id)
+        assert row["fight_type"] == tournament.FIGHT_TYPE == 22
+        assert row["player_id"] == world
+        assert body.fight_type == 22 and body.reporter_id == r.reporter_id
+        assert len(body.teams) == 2
+        assert body.fight_result == r.fight_result
+        assert r.score == (3 if r.fight_result else 0)
+        assert rd == {"reporter": int(r.reporter_id), "attacker_index": r.attacker_team_idx,
+                      "defender_index": r.defender_team_idx, "fight_result": r.fight_result}
+
+
+def test_relay_stats_winner_partial_hp_loser_dead(reg, cfg, conn, world):
+    teams = _teams(cfg)
+    p1 = _powers(reg, cfg, conn, world, teams)[0]
+    b = p1 // 4
+    out = _relay(reg, cfg, conn, world, teams, [b, 10**9, 1])
+    own, enemy = out.results[0].stats
+    hp = max(1, round(100 * (p1 - b) / p1))
+    assert hp < 100
+    assert {(s.hp, s.max_hp, s.died) for s in own.stats} == {(hp, 100, False)}
+    assert {s.position for s in own.stats} == {0, 1, 2, 3, 4, 5}
+    assert {(s.hp, s.died) for s in enemy.stats} == {(0, True)}
+    own2, enemy2 = out.results[1].stats     # the bot's second team beats the remainder
+    assert {(s.hp, s.died) for s in own2.stats} == {(0, True)}
+    assert all(1 <= s.hp <= 100 and not s.died for s in enemy2.stats)
+
+
+def test_record_teams_json_round_trips(reg, cfg, conn, world):
+    team_bots = tournament.bot_teams(reg, cfg, conn, world, 40, {})
+    teams = [tournament.simple_team(reg, b) for b in team_bots]
+    teams.append(tournament.own_simple_team(reg, cfg, conn, world, _teams(cfg)[0]))
+    teams.append(tournament.own_simple_team(reg, cfg, conn, world,
+                                            {"heros": [0] * 6, "angel": 0}))
+    s = tournament.teams_to_json(teams)
+    assert isinstance(s, str)
+    back = tournament.teams_from_json(reg, s)
+    assert back == teams
+    assert back[0].heroes[0].fightAbility == teams[0].heroes[0].fightAbility > 0
+    assert back[0].angel.angelEntry == teams[0].angel.angelEntry > 0
+
+
+def test_enemy_info_fields(reg, cfg, conn, world):
+    cache: dict = {}
+    team_bots = tournament.bot_teams(reg, cfg, conn, world, 700, cache)
+    e = tournament.enemy_info(reg, cfg, conn, world, {"rank": 700, "star": 2, "win": 1}, cache)
+    assert (e.id.H32, e.id.L32) == (1, bots.BOT_OBJ_BASE + 700)
+    assert (e.name, e.level, e.star, e.win, e.district_name) == (
+        team_bots[0].nickname, 75, 2, True, "")
+    assert e.ability == sum(b.power for b in team_bots)
+    strongest = max((u for u in team_bots[0].units if u.type == bots.UNIT_TYPE_HERO),
+                    key=lambda u: u.ability)
+    assert (e.hero.entry, e.hero.fightAbility) == (strongest.refer, strongest.ability)
+    m = tournament.master_enemy_info(reg, cfg, conn, world, 700, cache)
+    assert (m.id.L32, m.rank, m.ability, m.district_name) == (
+        bots.BOT_OBJ_BASE + 700, 700, e.ability, "")
+
+
+def test_board_row_fields(reg, cfg, conn, world):
+    cache: dict = {}
+    team_bots = tournament.bot_teams(reg, cfg, conn, world, 10, cache)
+    lead = team_bots[0]
+    p = tournament.board_row(reg, cfg, conn, world, 10, cache, points=500)
+    assert (p.id.H32, p.id.L32) == (1, bots.BOT_OBJ_BASE + 10)
+    assert (p.name, p.level, p.avatar, p.avatar_type, p.points, p.district_name) == (
+        lead.nickname, lead.level, lead.avatar, lead.avatar_type, 500, "")
+    assert p.ability == sum(b.power for b in team_bots)
+    m = tournament.board_row(reg, cfg, conn, world, 10, cache)
+    assert (m.id.L32, m.ability, m.change) == (bots.BOT_OBJ_BASE + 10, p.ability, 0)
+    assert p.IsInitialized() and m.IsInitialized()
+
+
+def test_board_rows_build_each_bot_once_per_cache(reg, cfg, conn, world, monkeypatch):
+    calls = []
+    real = bots.bot
+
+    def counting(registry, c, cn, player, rank):
+        calls.append(rank)
+        return real(registry, c, cn, player, rank)
+
+    monkeypatch.setattr(bots, "bot", counting)
+    cache: dict = {}
+    tournament.board_row(reg, cfg, conn, world, 10, cache, points=1)
+    tournament.board_row(reg, cfg, conn, world, 11, cache, points=1)
+    assert sorted(calls) == [10, 11, 12, 13]
