@@ -1,0 +1,211 @@
+# Roadmap: from Wave 9 to a complete single-player game with bots
+
+> Written against `master` **`2009d08`** (02-12-2026, Wave 8 done and pushed, full suite 1619 passed / 0 failed as reported for that commit). Docs only; no code changes with it. Each wave below gets its own detailed plan in the Wave 8 format when it starts; the first, Wave 9, is `docs/superpowers/plans/2026-12-02-plan-b2-wave9.md`.
+
+**Goal.** Finish the game for its one real player: every screen a solo player can reach answers with honest data, every currency has something to spend it on, and every multiplayer mode the stock client ships works against bots. Bots take the other side, as the arena (`bots.py`), the ancient arena (`toparena.py`) and the Divine Ruins mercenaries (Wave 8 B5) already do. There is never a server-to-server link. The waves below cover the 133 client-sent ids that have no handler, the Wave 8 plan's "Wave 9+" list (`2026-12-01-plan-b2-wave8.md:373-375`) and the open items of `docs/TODO.md`. They are ordered by what the player meets next and by what each one unlocks. Each wave is sized like Wave 8 (five or six parallel Phase B tasks with disjoint files).
+
+---
+
+## Assumptions and open questions
+
+- The player is the level-72, VIP-0 account of runs 20-23 in a guild of one at guild level 1 (arena rank 1805). Player max level is 105 (`xp_for_level` max `lvl`).
+- **Rule: never block on the owner.** Every owner question has a default the plans build. The owner may overrule before a task starts.
+- **Stock data first.** A number the client or the config ships is used verbatim, and a missing one raises (standing rule 1 of every wave). Only the defaults named O-W*/O-R* below are invented, each as a named constant with its number in the comment.
+- Later waves' gates were checked against the config and the senders here (file:line below). Their detailed Lua reads happen in each wave's own Triage, never in this roadmap.
+
+### Owner questions (each with the default the plans use)
+
+| Id | Question | Default used | Wave |
+|---|---|---|---|
+| **O-W5-7** (pending since run 17) | A guild of one never reaches guild level 15 (Academy, donations), 22 (wharf, island war) or 30 (crusade). Today's activity sources give at most ~1,300 exp a day against 57,500 to level 15 (`guild_level_info`, `server/modules/guild.py:274-363`). | **Bot members mirror the player.** Every point of guild activity the player earns also counts once for each empty member slot (`guild_level_info.member_max` of the current level − 1). It counts toward guild exp and `tdy_total_actives`; the member list stays the player alone. At ~1,300/day × 25 that is level 15 in ~2 days, 22 in ~5 and 30 in ~12. Alternatives: start at a fixed level (15/22/30); accept. | W10 |
+| **O-W8-2** (pending, TODO line 474) | Carnival kind 4 (daily login) counts a day as done once it is open, so a returning player is mailed every unclaimed login day. | **Keep as built** (no code). Alternative: record login days and count only those (a `carnival_logins` table). | — |
+| O-R-1 | When the tournament (`151_*`) runs. | Weekly: score match Mon 10:00 - Thu 22:00, master Fri 10:00 - Sun 22:00 (Wave 9 O-W9-1). | W9 |
+| O-R-2 | When the peak cross-server PvP (`153_*`) runs. | Weekly, mirrored on the stock phase strings h13080-h13087 (sign-up, groups, knock-out, final, off-season); detail in W11's plan. | W11 |
+| O-R-3 | Who the other guilds are in the island wars (`150_*`, `148_*`) and the crusade (`152_*`). | Bot guilds built from arena bots. A room holds `GUILDWAR_ROOM_LIMIT` 8 guilds (`variables.db`), so 7 are bots. A bot guild's members are arena bots at consecutive ranks; bots never attack. | W12-W15 |
+| O-R-4 | Where nobility (`nobility_level_info`, always 0 today, `server/modules/player.py:86-87`) comes from. | Island-war merit, as the stock client shows it (`view/scenes/GuildBattleScene.lua:699-706`). | W13 |
+| O-R-5 | Card Master leaves the city when the red-point push sends slot 24 = 0 (TODO line 256). | Stays hidden (function 90010 blacklisted, `server/modules/activity.py:69-74`). | — |
+| O-R-6 | The 31 server-run activities in `activity.CLOSED_IDS` (`server/modules/activity.py:48-64`). | **Stay closed.** The client ships none of their numbers. Only `money_cat_info` and `open_server_prize` exist, and both functions are blacklisted. Alternative: a wave of invented-number activities. | — |
+| O-R-7 | VIP never rises (no payment path). | **No VIP progression.** VIP-gated content stays locked: mystic divination card 3, VIP Pack, energy purchases at VIP 0 (TODO line 484). | — |
+| O-R-8 | Client Lua error upload `134_2001` (dropped by run 22a: `protobuf.encode` raises in the error handler). | **Off.** Alternative: a client patch that fixes the encode (`attachments` sent as `""` for a repeated field), then Wave 7's O-W7-2. | W16 (optional) |
+| O-R-9 | Demon Onslaught roster (TODO 197), divinity applied flat (TODO 250). | Accept as is. | — |
+| O-R-10 | The old island war and guild boss (`148_*`). Wave 6 settled 6: reachable only from a `GUILD_BATTLE_RES` return into `Sociaty_Wharf` (55006). | Probe first; build only the sub-flows a solo player reaches. | W15 |
+| O-R-11 | Red envelopes (`5_2079`-`5_2091`). | Not built (O-W7-8: the window never opens, no config). | — |
+
+---
+
+## Inventory (02-12-2026, `2009d08`)
+
+**Method** (reproducible; `$S` is a scratch folder, run from the repo root):
+
+```
+cd .stock/assets/scripts
+grep -rnE "sendMsg\(\s*[\"'][0-9]+_[0-9]+[\"']" --include=*.lua . > $S/sends_lines.txt   # 760 lines
+grep -vE ":[0-9]+:.*--.*sendMsg" $S/sends_lines.txt > $S/sends_live.txt                    # 665 lines
+grep -oE "sendMsg\(\s*[\"'][0-9]+_[0-9]+" $S/sends_live.txt | grep -oE "[0-9]+_[0-9]+" | sort -u > $S/sent.txt   # 419 ids
+# registered: dump sorted(build_handlers(Registry.load(Path(".stock")), Settings(..., db_path=<scratch>.db,
+#             english_dir=Path("data/en")))) -> 309 keys -> $S/reg_ids.txt
+comm -23 $S/sent.txt $S/reg_ids.txt   # 133
+```
+
+**133 sent ids have no handler** (Wave 8's Triage counted 135 at `7ff8ac4`; Wave 7 B1 registered `5_2699` and `5_2817` since). 104 are in the multiplayer families. The other 29 are Wave 7's 28 "unreachable solo" ids plus `134_2001`, which stayed unregistered after run 22a dropped Wave 7 B2.
+
+### 1. Multiplayer families (104 ids)
+
+| Family | Ids (count) | Entry and gate (verified) | Config shipped | Wave |
+|---|---|---|---|---|
+| `151_*` cross-server tournament 跨服争霸 | 2001, 2003, 2005, 2009, 2011, 2013, 2015, 2017, 2019, 2021, 2025, 2029, 2031, 2033, 2035, 2037 (16) | Arena selector card 3 (`view/ui/arenaTypeSelect/ArenaTypeSelectPanelNew.lua:29-37`), function 80000, **level 75** (`functions.db`); entry sends `151_2001` (`type/FunctionType.lua:1601-1606`). Shops 10700/10710 at 75. **Reachable today at 75 and hollow:** `151_2041` answers season state 0 (`server/modules/player.py:388-391`), so the card lets the player in (`ArenaTypeRenderNew.lua:218-252`). `151_2001`'s zero stub then opens a window with no panel (`CrossServerUI.lua:77-93`). From the Lua, closing it should raise at `CrossServerUI.lua:689` (`self.aranaPanel` nil); not yet seen on the emulator (Wave 9 run 24a row d). | 20 `TOUNAMENT_*` variables, stores 15-18 (`store_info`, 99 rows in `merchandise_info`), drops 2700000-2702000 and 2500000-2509000, mails 100370/100390 | **W9** |
+| `153_*` peak cross-server PvP 巅峰跨服赛 | 2003, 2005, 2011, 2013, 2015, 2017, 2019, 2021, 2023 (9) | Card 4 of the same selector, function 90080, level 60, not blacklisted. Today `153_2001` answers off-season 99 (`player.py:383-386`), so the card reads h13087 and entry pops s00072 (`ArenaTypeRenderNew.lua:255-279`; `type/FunctionType.lua:1628-1634`). **Visible today, cleanly closed.** | store 22 (57 rows, type 79 `magic_money`), `MAGIC_STORE_DISCOUNT`, `MAGIC_DISCOUNT_LIMIT_TIMES`, mails 101500-101620, fight type 32 | W11 |
+| `150_*` new island war (Sparda) and its boss 魔王入侵 | 2001-2057 (26 ids), 2065, 2067, 2069, 2073, 2075, 2077 (30 in total) | Guild building 18000 码头 at **guild level 22** (`guild_building_info`) → `Sociaty_Wharf2` 20080 (`view/scenes/consortiaScene/ConsortiaBuild.lua:240`) → `150_2001` (`type/FunctionType.lua:1752`). Boss via `Sociaty_Battle_Boss2` 57004 (`view/scenes/guildBattle/GuildBattleBoss.lua:242`, `FunctionType.lua:1588-1590`). The four player-panel ids 2065/2069/2073/2077 go out only for another district (Wave 7 Triage), so they stay unreachable. | `sparda_*` (9 tables), `guild_war_rank`, `nobility_level_info`, `GUILDWAR_*` variables | W12, W13 (after W10) |
+| `152_*` crusade GVG 公会争霸 | 2001-2013, 2017-2023, 2029, 2031, 2037, 2045 (15) | Guild building 23000 at **guild level 30**; function 60030 level 60, guild 30 (`functions.db`); `152_2001` (`FunctionType.lua:1610-1613`) | `crusade_building_info`, `crusade_npc_level_info`, `CRUSADE_*`, store 19 (`GVG随机商店`), currency 74 `crusade_point`, mails 101070-101100 | W14 (after W10) |
+| `148_*` old island war and guild boss | 34 ids (2001-2095) | `Sociaty_Wharf` 55006, `ConsortiaBattleScene`; Wave 6 settled 6: reached only from a `GUILD_BATTLE_RES` return; guild boss `148_2039` from `view/scenes/consortiaBattleScene/ConsortiaBattleBoss.lua:241` inside that scene | `guildwar_*` (8 tables), `boss_coming_*` | W15 (probe first, O-R-10) |
+
+### 2. The other 29 ids (dispositions; no wave builds them unless noted)
+
+| Ids | Why | Disposition |
+|---|---|---|
+| `134_2001` | Client error upload; the encode raises inside the error handler (run 22a) | O-R-8: off; optional client patch in W16 |
+| `211_2253` | Needs `reporterId`, which no Lua sets (Wave 7 Triage, run 17a) | unreachable |
+| `211_2255`, `211_2261` | Debug battle tester (`^testFight` cheat) | unreachable in play |
+| `5_2021`, `5_2311` | No `msgIDMap.lua` entry, so nothing leaves the client | unreachable |
+| `5_2079`-`5_2091` (7) | Red envelopes; the window never opens | O-R-11 / O-W7-8: not built |
+| `5_2133` | "Keep the merchant": VIP ≥ 14 | O-R-7: locked |
+| `5_2853`-`5_2859` (4) | Charity; opener commented out, 90230 blacklisted | unreachable |
+| `5_2903` | Facebook invite (SDK) | unreachable |
+| `5_2917`-`5_2929` (7) | Gemstones, function 90300 at level 999 | unreachable |
+| `5_2935` | Real-name check, 90310 blacklisted | unreachable |
+| `154_2001`, `154_2003` | 2048 mini-game, opener commented out, 90290 blacklisted | unreachable |
+
+The seven `Battlefield*Req` name sends (`149_*`) have no `msgIDMap.lua` entry and never leave the client (Wave 7 Triage); out.
+
+### 3. Registered but placeholder
+
+- `activity.CLOSED_IDS` (31 ids, `server/modules/activity.py:48-64`): O-R-6, stay closed. `150_2059` stays "no red point" until W13.
+- `151_2041` (season state 0, `player.py:388-391`): replaced in W9 (moved to the tournament).
+- `153_2001` (off-season 99, `player.py:383-386`): replaced in W11.
+- `150_2071` (otherplayer, any-player artifact view): unchanged.
+
+### 4. Wave 8 "Wave 9+" list (`2026-12-01-plan-b2-wave8.md:373-375`) → wave
+
+| Item | Wave |
+|---|---|
+| Tournament `151_*` and its shops 15-18 (currency 72/73) | W9 |
+| Guild start level (O-W5-7): Academy, donations, research lines 18+ | W10 |
+| Carnival ident-18 progress push and its city red point (`model/RoleData.lua:346-347`, `view/ui/mainUI/GameToolsBtnPanel.lua:823`) | W10 |
+| Island war and guild boss `150_*`; category 60 guild merit (TODO 369); nobility | W12, W13 |
+| Crusade `152_*` | W14 |
+| `148_*` | W15 (probe) |
+| Cross-server `153_*` | W11 |
+| Red envelopes (O-W7-8); battlefield `149_*` | not built (O-R-11; no `msgIDMap` entries) |
+| Mystic divination daily/weekly souls if VIP rises | not built (O-R-7) |
+
+### 5. Open items of `docs/TODO.md` → disposition
+
+| TODO line | Item | Disposition |
+|---|---|---|
+| 62 | The owner's own emulator pass | owner, out of every wave |
+| 66 | "Plan B2: heroes" umbrella | docs: W9 ACC marks it historical |
+| 172, 197 | Demon Onslaught won only at protocol level; roster problem | O-R-9 accept |
+| 175, 195, 248 | Logcat client errors (`battleSce...:61`, `MainScene:1040`, `GameSceneOtherPanel:471`) | W16 client sweep: reproduce, patch only what reproduces |
+| 214 | Refused purchase shows "Purchase successful" (stores 3, 11) | **Likely stale** since the Wave 6 header status (a refused `5_2136` floats and skips the listener). W9 ACC row checks a short store-15 buy |
+| 238 | Catacombs rest the angel | game rule, accept |
+| 250 | Divinity flat | O-R-9 accept |
+| 256 | Card Master hidden | O-R-5 |
+| 261 | Slot 19 is the only red-point slot sent | W10 (carnival red point is the first second caller) |
+| 263 | Chronicles chapter without its hero: no message | W16 optional client patch |
+| 271 | O-W5-1 | **stale** (decided by power, amendment 30-11-2026); W9 ACC closes it |
+| 289 | A new guild cannot donate | W10 (O-W5-7) |
+| 297-300 | Cosmetics: ancient-arena coins header, GVE replay counter, arena header Power 5000, profile "Guild: None" until relogin, Hall of Merit 0/300 | W10 (Hall of Merit, guild name), W16 (rest) |
+| 301 | `docs/dev-loop.md` §3/§6 name the gone `jbr` | W9 ACC docs edit |
+| 313 | Arena ladder popup Lua error for a bot | **stale** (closed by run 19, `a2b10a8`); W9 ACC closes it |
+| 325 | Friends search floats "Player found..." for any name | verify in W9 ACC (likely closed by Wave 6's header refusal plus patch 31) |
+| 328 | Ancient-arena mails 1170/1171 | **stale** (1171 sent by `arena.roll_day`; 1170 is O-W5-4's coins rule); W9 ACC closes it |
+| 335 | Guild vault: a refused chapter pick floats success; training dummy (chapter type 10) and 338008 not built | W10 |
+| 339 | `5_2437` zero stub | **stale** (picnic registered in Wave 6); W9 ACC closes it |
+| 369 | Category 60 guild merit skipped | W13 |
+| 376, 378, 408 | `5_2140` unlock note; `5_2204` retry dialog accepted; `5_2140` never floated | accepted notes, no work |
+| 411 | Banquet chest float shows the contents; `mercenary.py` logs as `server.modules.mercenary` | logger: **W9 B5**; chest float: W16 |
+| 438 | Mass mail with `|` truncates | client behaviour, no fix |
+| 467, 470 | Carnival failure blocks login; corrupt goddess-trial config locks the trial | accepted (fail-loud by plan); no stock trigger |
+| 472 | `buy.buy_energy` spends in two commits (`buy_gold` has the same shape) | **W9 B5** |
+| 474 | O-W8-2 kind 4 | default kept (table above) |
+| 477 | `guild.py:158-162` docstring stale after patch 36 | **W9 B5** |
+| 480 | Cosmetics: Add Friend hint width, rent "From" line overlap, carnival "Yesterday" wording | W16 client sweep |
+| 484 | Energy purchases need VIP ≥ 1 | O-R-7 |
+| 527 | Phone build | owner, out |
+| 531 | "Wave 4: rune engraving" | **stale** (`5_2841` registered in `runeseal`); W9 ACC closes it |
+| 534 | "Restore guides 11700/14202" | **stale** (14202 restored by Wave 5 C2; 11700 stays reported, run 22a); W9 ACC closes it |
+| 537 | `.gitattributes` and small repo chores | W16 |
+
+---
+
+## The waves
+
+Order: by what the player meets next, then by what a wave unlocks. The player is level 72; the next new unlock is level 75, the tournament, which today opens a hollow window. Guild-level content needs W10 first. The peak PvP is visible today but closes cleanly, so it waits.
+
+### Wave 9: cross-server tournament against bots (detailed plan: `2026-12-02-plan-b2-wave9.md`)
+
+- **Ids:** the 16 `151_*` above, with `151_2041` moved from `player.py`. 309 → 325 handlers; 133 → 117 unanswered.
+- **Tasks:** A1 probe (run 24a), A2 schema and coins 72/73, A3 tournament core. In parallel: B1 point match, B2 master ladder and shared player panels, B3 reports and boards, B4 shops 15-18, B5 carry-overs (`buy.py` transactions, `guild.py` docstring, mercenary logger). Then C1 wiring and run 24.
+- **Unlocks:** spending for currencies 72/73 (closes Wave 8's `151_2037` "out" row).
+
+### Wave 10: guild progression (O-W5-7) and the guild's own loose ends
+
+- **Ids:** none new; changes in registered guild, picnic, gve and carnival handlers.
+- **B tasks, disjoint:**
+  - B1 `guild.py`: O-W5-7 bot-member mirror in `_add_guild_exp` / the activity paths (`guild.py:274-363`); the Hall of Merit 0/300 and the profile guild name (TODO 297-300).
+  - B2 `picnic.py`: research effects 7 and 8 at guild level 18+ (O-W6-9 kept them at 0).
+  - B3 `gve.py`: training dummy (chapter type 10) and the join-day rule 338008.
+  - B4 `client/build_assets.py`: patch so a refused chapter pick floats its refusal (`GuildChapterSelectedUI.lua:137-144`, TODO 335).
+  - B5 `carnival.py` + `memory.py`: carnival ident-18 progress push and the city red point (second caller of the red-point slots, TODO 261).
+- **Probe:** A1 checks the Academy at 15 and the wharf building at 22 on a copy raised by the new rule.
+- **Unlocks:** W12-W14.
+
+### Wave 11: peak cross-server PvP 巅峰跨服赛 (`153_*`, 9 ids)
+
+- **Design:** a bot-simulated season (sign-up, group stage, knock-out, final) on O-R-2's calendar; `153_2001` and `153_2026` carry the real state. Fight type 32. Prize category 79 (`magic_money`) in A2. Store 22 with its discount rules. Mails 101500-101620.
+- **B tasks:** core module (A3), group stage (`153_2005`, `2011`, `2013`), knock-out and final (`2015`, `2017`, `2019`), inspire and red packets (`2021`, `2023`), store 22 in `shop.py`, carry-overs.
+- **Probe:** every window, as run 24a does for W9.
+
+### Wave 12: island war I (`150_*`, map, islands, mines, defence, battles)
+
+- **Needs:** W10 (guild level 22) and O-R-3 bot guilds.
+- **Design:** `sparda_schedule`, `sparda_island_info`, `sparda_efficiency(_fix)`; `GUILDWAR_*` timing, activity and protection variables.
+- **B tasks:** core (A3: schedule, bot guilds, mine output); queue/world/land/guild island (`150_2001`, `2005`, `2035`, `2011`); mines (`2009`, `2015`, `2029`, `2057`, `2067`, `2075`); defence (`2013`, `2019`); battles (`2017`, `2021`, `2023`, `2025`, `2027`); records (`2031`).
+
+### Wave 13: island war II, merit and nobility
+
+- **Ids:** boss 魔王入侵 (`150_2043`-`2049`, `sparda_boss_coming_*`), random events (`2037`, `2039`), ranks (`2053`, `2055`).
+- **Merit and nobility:** category 60 guild merit (closes TODO 369; `picnic.py` treasure stops skipping it); nobility from merit (O-R-4; `player.py:86-87` sends real values; arena counts gain the nobility bonus, `arena.py:78-80`); `150_2059` red point.
+- `2065/2069/2073/2077` stay unreachable (another district).
+
+### Wave 14: crusade GVG (`152_*`, 15 ids)
+
+- **Needs:** W10 (guild level 30).
+- **Design:** bot guilds on the crusade map (`crusade_building_info`, `crusade_npc_level_info`, `CRUSADE_POINT_*`); prize category 74 (`crusade_point`) and store 19; mails 101070-101100.
+
+### Wave 15: old island war and guild boss (`148_*`, 34 ids), probe first
+
+- **Probe (A1):** can a solo player reach `ConsortiaBattleScene` at all (O-R-10)?
+- **If not:** nothing is built and the zero stubs stay (no listener breaks today, because nothing is sent). **If so:** only the reachable sub-flows are built, reusing W12-W13's core.
+
+### Wave 16: closure
+
+- Client sweep: the logcat errors that reproduce (TODO 175, 195, 248), the cosmetics (TODO 297-300 remainder, 480, banquet chest float), optional patches (chronicles hero message, O-R-8's error upload).
+- TODO hygiene; repo chores (TODO 537).
+- A last full inventory run that lists every still-unanswered id with its reason.
+
+---
+
+## Risks
+
+1. **Invented numbers.** Every wave from W9 on needs values the client never shipped (calendars, free attempts, points per win, bot guild sizes). Each is a named O-W/O-R constant, so the owner can tune it without a code hunt.
+2. **Bot strength at the top.** Master ladders and island rooms field the arena's strongest bots (ranks 1-300, scale up to 1.3, `bots.py:60-64, 119`). A level-72 to 80 account may rarely win there. That is the elite tier by design; it is not a bug.
+3. **Import cycles grow with every module that imports `bots`/`team`** (`bots`→`signet`→`player`, `team`→`level`→`player`, `arena`→`player`/`shop`; Wave 8 risk 1). Every wave keeps the fresh-interpreter import test.
+4. **Guild-level dependency.** W12-W14 all hang on O-W5-7. If the owner overrules the default with "accept", those waves become unreachable and drop to "not built".
+5. **Junctions and the other session on `master`:** as every wave (standing rule 4, Wave 7 risk 8).
+
+## Out of scope (for the whole roadmap)
+
+- Anything server-to-server, real other players, payments and VIP progression (O-R-7), the server-run activities without data (O-R-6), red envelopes and battlefield (O-R-11).
+- The owner's own emulator pass and the phone build (TODO 62, 527).
+- `git push` (never by an agent).
