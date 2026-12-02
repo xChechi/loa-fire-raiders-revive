@@ -51,6 +51,7 @@ STATUS_NOT_ENOUGH_ARENA_COIN = 327947  # language.db 竞技场代币不足
 STATUS_NOT_ENOUGH_TOPARENA_COIN = 327980  # language.db 巅峰竞技场代币不足
 STATUS_NOT_ENOUGH_GUILD_COIN = 327976  # language.db 公会代币不足
 STATUS_NOT_ENOUGH_GVE_COIN = 338005  # language.db 秘藏币不足
+STATUS_NOT_ENOUGH_ANGEL_COIN = 327946  # language.db 女神代币不足
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -69,7 +70,11 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # (all 123 rows type 59, guild_money, short 327976), store 10 远古斗技场商店
 # (all 124 rows type 55, toparena_money, short 327980) and store 12 公会秘藏
 # 商店 (193 rows type 70, gve_money, short 338005; 50 rows diamonds). Store 13
-# 秘藏钻石商店 is diamonds only.
+# 秘藏钻石商店 is diamonds only. Wave 8 B2 (O-W8-5) adds stores 4 女神试炼商店
+# (all 15 rows type 52) and 21 女神试炼装备 (123 rows type 52, 2 diamonds): the
+# goddess-trial coins in players.angel_money (ClientPlayer.lua:151, 654-655),
+# short 327946; the shop tab is AllShopUI.STORE_TYPE_TRIALS(_ITEM)
+# (AllShopUI.lua:30, 42, 142-146) and the live send is ShopBuyPanel.lua:493.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -82,6 +87,7 @@ CURRENCY_FIELDS = {
     item.CATEGORY_TOPARENA_MONEY: "toparena_money",
     item.CATEGORY_GUILD_MONEY: "guild_money",
     item.CATEGORY_GVE_MONEY: "gve_money",
+    item.CATEGORY_ANGEL_TRY_COIN: "angel_money",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
@@ -93,6 +99,7 @@ SHORT_STATUS = {
     item.CATEGORY_TOPARENA_MONEY: STATUS_NOT_ENOUGH_TOPARENA_COIN,
     item.CATEGORY_GUILD_MONEY: STATUS_NOT_ENOUGH_GUILD_COIN,
     item.CATEGORY_GVE_MONEY: STATUS_NOT_ENOUGH_GVE_COIN,
+    item.CATEGORY_ANGEL_TRY_COIN: STATUS_NOT_ENOUGH_ANGEL_COIN,
 }
 
 _default_rng = random.SystemRandom()

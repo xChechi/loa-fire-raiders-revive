@@ -823,3 +823,77 @@ def test_failed_buy_rolls_back_the_charge(reg, cfg, world, monkeypatch,
     assert _slot_bought(conn, pid, store) == 0
     assert items_of(conn, pid) == []
     assert session.outbox == []
+
+
+# --- Wave 8 B2 commit 1b: stores 4 and 21 sell for goddess coins (O-W8-5) ------
+# Store 4 女神试炼商店: all 15 rows price type 52; store 21 女神试炼装备: 123 rows
+# type 52 and 2 diamonds. Type 52 is players.angel_money (ClientPlayer.lua:151,
+# 654-655); short answers 327946 女神代币不足.
+
+
+def _angel_money(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT angel_money FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def test_store4_sells_for_goddess_coins(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 4, 52, "angel_money", short=327946)
+
+
+def test_store21_sells_for_goddess_coins(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 21, 52, "angel_money", short=327946)
+
+
+def _goddess_store(reg, cfg, world, coins):
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(4) if int(r["price_type"]) == 52)
+    _query(reg, handlers, session, store=4)
+    _seed_slots(conn, pid, 4, [int(merch["entry"])])
+    conn.execute("UPDATE players SET angel_money = ? WHERE id = ?",
+                 (coins(int(merch["price"])), pid))
+    conn.commit()
+    session.outbox.clear()
+    return conn, pid, handlers, session, merch
+
+
+def test_goddess_coins_short_refused_327946(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch = _goddess_store(
+        reg, cfg, world, lambda price: price - 1)
+    before = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=4, index=0).status == 327946
+    assert _angel_money(conn, pid) == int(merch["price"]) - 1
+    assert _wallet(conn, pid) == before
+    assert items_of(conn, pid) == []
+    assert _slot_bought(conn, pid, 4) == 0
+    assert session.outbox == []
+
+
+def test_goddess_coin_buy_pushes_angel_money(reg, cfg, world) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session, merch = _goddess_store(
+        reg, cfg, world, lambda price: price + 7)
+    assert _buy(reg, handlers, session, store=4, index=0).status == 0
+    assert _angel_money(conn, pid) == 7
+    assert _slot_bought(conn, pid, 4) == 1
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["angel_money"])]
+    assert [list(m.data) for m in pushed] == [[7.0]]
+
+
+def test_failed_goddess_coin_buy_keeps_the_coins(reg, cfg, world, monkeypatch) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session, merch = _goddess_store(
+        reg, cfg, world, lambda price: price + 7)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=4, index=0)
+    assert _angel_money(conn, pid) == int(merch["price"]) + 7
+    assert _slot_bought(conn, pid, 4) == 0
+    assert items_of(conn, pid) == []
+    assert session.outbox == []
