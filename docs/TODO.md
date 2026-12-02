@@ -483,6 +483,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             you completed" (stock 100340 wording).
       - [ ] Energy purchases (carnival kind 10) need VIP ≥ 1: at VIP 0 the Buy Stamina dialog reads
             "Daily use limit reached (0/0)" (client data); run 23 checked the progress on a VIP 3 copy.
+      **Status 02-12-2026 (run 24a = Wave 9 A1 in `docs/dev-loop.md` section 7; export of `6f64a6b`,
+      `data/player.db` SHA-1 unchanged):** B1, B2, B3 (with reports) and B4 are built. Score window,
+      relay fight (four rounds, award float, replay to Victory), ladder (clock right, `defender_rank`
+      114), defence save (21 units, angel then heroes 1-6) and report list/detail all draw with `LUA
+      ERROR` 0; a store-15 buy succeeds with type 72 mapped and store 16 locks every row at rank 120.
+      The stock server opens an empty window and raises `CrossServerUI.lua:689` on close; a 328050
+      header refusal on `151_2041` shows no float and leaves card 3 blank with entry allowed.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

@@ -2340,6 +2340,115 @@ with paths changed (`h.sh`, `c.sh`, `save.sh`, `start.sh` on `throwaway_server.p
 `snap.py`, `dbdiff.py`), plus `mkprep.py` and `apkcheck.py` (patches 35 and 36). Frames:
 `C:/tmp/loa-run23/frames/` (80 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 24a (02-12-2026): the tournament windows, the relay fight, the defence and the cross-server shop tabs (Plan B2 Wave 9 A1)
+
+Server: `master` HEAD **`6f64a6b`**, exported with `git archive HEAD` into `C:/tmp/loa-run24a/srv/`
+(`settings.toml` copied from run 23's `C:/tmp/loa-run23/srv/`, no junctions). The launcher is
+`srv/probe_24a.py`, run 8's `throwaway_server.py` plus canned handlers **in the export only**
+(`QA-DELETE-ME-probe_24a.txt`): `151_2041`/`151_2001` answer the state of the launch flag (`state3`,
+`state5`) and an end of now + 1 day; `151_2003` six arena bots at 1500, 1600, 900, 1000, 200, 300 (stars
+1, 1, 2, 2, 3, 3; `ability` = the sum of bots r, r+1, r+2), point 120, star 4, rank 812, treasures
+[T, F, F], refresh 100, fights 7/10, buys 0/30; `151_2017` the tapped bot's three teams (own id → the
+`top_arena` line-ups, rank 120); `151_2015` logs the decoded body, answers `final_result 1` with rounds
+W, L, W, W, each a `fightreport.save` report of fight type 22 and O-W9-7 `stats` (winner hp 60/100,
+loser 0 and died), plus `point_award 20, money_award 100, now_point 140, now_point_rank 700` (state
+3) or `master_rank 114` and four new enemies 108, 102, 91, 80 (state 5); `151_2029` rank 120, refresh
+100, enemies 114, 108, 96, 84, `hour_award 70`, `timestamp` now and the login `time_zone_offset`
+(7200); `151_2019`/`151_2025` the last probe fight and its detail; `151_2031`/`151_2033` 50 bot rows;
+`151_2021` logs the units and answers empty; `151_2037` logs the body and answers `{812, 812, 120}`;
+`shop.CURRENCY_FIELDS[72] = "cross_money"`, `SHORT_STATUS[72] = 338033`, and `ClientPlayer.
+tounament_point` = `players.cross_money` when the copy has that column (deviation 1). Flag
+`refuse2041`: `151_2041` answers with `session.reply_status = 328050`. The handlers were dry-run
+offline first (`dry.py`, on a scratch copy since deleted). No repo code changed, no APK rebuild
+(installed `lastUpdateTime` 02-12-2026 09:44:09, run 23's). AVD `LOA_API30` was running (left by
+run 23) and is left running; the app was force-stopped between rows and at the end. `data/player.db`
+SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `12:16:07` and the same at `12:43:49`. The rows ran
+from `12:23` to `12:43`. Single deliberate taps with a screenshot each, except frame series after one
+tap (fight end float, login) and short back/close chains.
+
+The copies (`mkprep.py`, from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, migrated by the export's
+`db.connect`): `prep-c75.db` = `level` 75 (`QA-DELETE-ME-prep-c75.txt`, SHA-1 `a4abaee8...`);
+`prep-c75-s.db` = that plus a temporary `players.cross_money` column (`ALTER TABLE` on this copy only)
+at 5000 (`QA-DELETE-ME-prep-c75-s.txt`). Served as `throwaway-a` (state 3, launcher 40064 / listener
+27900), `throwaway-b` (state 5, 23072 / 44096), `throwaway-s` from `prep-c75-s` (state 5, 42404 /
+28344), `throwaway-d` on the **stock** export with `throwaway_server.py` (30732 / 35464) and
+`throwaway-e` (`refuse2041`, 10656 / 40064). Every listener was killed with `stop.sh`; no launcher was
+left running.
+
+**Outcome: (a) PASS, B1 is built. (b) PASS, B2 is built and B3 keeps `151_2019`/`151_2025`.
+(c) PASS, B4 as planned. (d) as the Lua predicted: an empty window and `CrossServerUI.lua:689` on
+close. (e) differs from the plan: no float at login, card 3 is blank (not s00071), and the entry is not
+blocked. Server `Traceback|ERROR` 0 in all 10 logs, logcat `LUA ERROR` 3 (all in row d, the stock
+close) in 49 captures, `FATAL` 0.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | State 3: card 3, score window, opponent, relay fight, replay, boxes, rank board (gates B1) | **PASS** | Login `12:23:35`, `PROBE 151_2041 player 1: state 3`, `key=151_2042 len=8`. Arena: card 3 **"Cross-Server Showdown / Current Points Stage"** (s00001). Tap → `151_2001`/`151_2003`, `151_2002(8)`, `151_2004(406)`. The window draws **six opponents** (one, one, two, two, three, three stars; names "-Guardian 1500" ... "-Snow Empress 300", the empty `district_name` prints a leading "-"), Power = the sum sent, the star bar **4/10** with box 1 stamped 已领取, **"Points: 120 Rank: 812"**, refresh 100, **"Qualifiers end in 23 Hou[r]..."**, attempts **7/10**. Dark Knight 200 → `151_2017 {player_id {H32 1, L32 2000000200}}`, `151_2018(377)`: three teams with powers 84934/42716/42685, Skip (10 diamonds), Challenge, View, "Remaining 7/10 times". Challenge → stand-to panel (own three teams from the client's saved file, "Power 5000" each, vs the three bot teams); Challenge → `151_2015` **decoded**, 349 bytes (below), `151_2016(504)`. The fight panel plays **Match 1-4** (W, L, W, W), green hp bars on the winners, the beaten side greyed, **我方胜利!**; the end float **"Points Earned: 20    Ranked Match Tokens Earned: 100"** (second fight on Guardian 1500, frame `a-14-fight2-11`; the first fight's float fell between frames). Replay of match 4 → `211_2251`, `211_2252(3567)`, a **fight scene** (both teams), **Victory**; continue → the client re-sends `151_2001`/`151_2003` and reopens the fight panel as a report (Match 1-3 rows with replay buttons). Back → score window: the beaten opponent is a **tombstone**, star bar **5/10**, **Points 140, Rank 700**, attempts **6/10** (all local), the score-coin header still **0** (the fight listener adds nothing, settled 7). Box 1 → "Bronze Chest 5/3", score coins 125 + two items, **Claimed** (no send). Box 2 → "Silver Chest 5/7", Claim → **"Not enough Stars. Keep trying!"**, no `151_2009` sent. 排行 → `151_2031 {index 0}`, `151_2032(2328)`: Rank board, Rose Knight 1 2999 ..., **"My Rank: Outside Top 300  Points: 120"**, "Top 300 advance to the Masters"; behind it the score panel's rank turned back to **812** (the board's `self_rank` rewrites it). Back → city. `LUA ERROR` 0. | `a-01-city` to `a-20-closed`, `logcat-a-*.txt` |
+| (b) | State 5: ladder, clock, opponent, challenge, defence, reports (gates B2, B3) | **PASS** | Card 3 **"Current Masters Stage"** (s00002). Enter → `151_2001`, `151_2029`, `151_2030(271)`; `PROBE 151_2029 ... timestamp 1796207472, tz 7200`. The ladder draws **four opponents** "-Elf King 114" ... "-Last of the Vampires 84" with "R[ank] 114" (the number overprints the English label), LV.75 and powers; **"My Rank: 120 th"**, "Climb 20 more ranks to boost your rew[ards]", "Masters 23 Hour 59 ..."; Princess Lia's talk **"So far you've earned 70 Masters Tokens in milestone rewards"** (`hour_award`). Clock: city header 12:30 before entry, **12:33 after leaving at host 12:33:46**; the ladder countdown read 23:59 → 23:58 → 23:57 as minutes passed. Defence (the 防守 button, deviation 2) → `151_2017 {H32 1, L32 1}` → "Defense Lineup" with the three ancient-arena teams, Adjust, Confirm Lineup → `151_2021`, `151_2022(0)`, float **"Lineup Saved"**; logged units **`[502000, 206000, 315000, 0, 210000, 309000, 209000, 501000, 202000, 203000, 201000, 104000, 200000, 0, 500000, 101000, 102000, 100000, 300000, 103000, 0]`** = per team angel then heroes 1-6 (settled 10's order). Elf King 114 → `151_2017`, rank 114: teams 1-2 shown, **team 3 hidden ("?")** (`TOP_ARENA_TEAM_HIDE_RULE`); no Skip in the master match. Challenge → stand-to → Challenge → `151_2015` with **`"defender_rank": 114`**, `151_2016(737)`; Match 4 我方胜利!. Back → ladder **"My Rank: 114 th"**, the four `master_enemys` 108, 102, 91, 80 drawn, attempts 6/10. 战报 → `151_2019`, `151_2020(73)`: **"Battle Report"** row 胜, green ↑**6**, "-Elf King 114", "Just now", magnifier → `151_2025 {report_id 1}`, `151_2026(733)`: the report panel with Match 1-4, both sides' teams and replay buttons. Back to the city: no error. `LUA ERROR` 0. | `b-01-city` to `b-15-city-clock`, `logcat-b-*.txt` |
+| (c) | Shop: tournament tabs, store-16 locks, one store-15 buy (gates B4) | **PASS** | `throwaway-s` (cross_money 5000). Shop → tabs scrolled → **"Qualifier Shop"** → `151_2037`, `5_2129` for **store 17** (the tab opens on its "Mystic Soulstone" sub-tab; "Other" is store 15), header **5,000**, "Best Rank: 812". `PROBE 151_2037 player 1: body {'player_id': 1, 'player_district': 1}`. Other → store 15 (artifact shards at 1000) → Frostheart Greaves Shard ×10 → Confirm Purchase → `5_2135`, `5_2136(2)`, two `5_2008`; `12:36:36 INFO loa.shop player 1 bought merchandise 1500190 (store 15 slot 0) for 1000 in 72`; float **"Frostheart Greaves ShardX10 Purchase successful"**, header **4,000**, logcat `"cross_money" = 4000`; `dbdiff` `cross_money` 5000 → 4000, `items` new row (…, 10). **"Masters Shop"** → `151_2037`, store **18** first ("Final Rank: 120", master-coin header 0, prices red, the six rows seen open); Other → store **16**: every row seen (12 of 24, two pages) greyed with "Unlocks at final rank..." (the number cut off), as the client's strict rule gives for `min_rank` 1-100 at rank 120. | `c-01-shop` to `c-10-store16-s4`, `logcat-c-*.txt`, `db-after-c.db` |
+| (d) | Stock server of this export, `prep-c75` copy | **recorded** | Login: `151_2042(4)` (season 0/0). Card 3 reads **"Cross-Server Showdown"** with **no status line**. Tap → `12:40:04 INFO loa.net no handler for 151_2001 TounamentQueueReq, answering a zero stub`, `151_2002(4)`: a window with the background, the coin bar, "Tap an opponent to view and challenge" and **no panel**. Back → **`LUA ERROR: CrossServerUI.lua:689: attempt to index field 'aranaPanel' (a nil value)`** ×3 (`onExit` ← `removeFromParent` ← `BaseUI close` ← `RPGGame.lua:660 switchUI`); the selector redraws and stays usable. | `d-01-arena-select`, `d-02-enter`, `d-03-back`, `logcat-d-03-back.txt` |
+| (e) | `refuse2041`: 328050 in the header at login | **recorded, not as the plan expected** | `PROBE 151_2041 player 1: refused 328050 in the header`; logcat `151_2042 len=4`, dumped `{season_state = 0, season_state_end_time = 0}`. **No float** in the login frames (+1 s loading screen, +6 s city): the `151_2042` listener is registered with `isRecError = true` (`view/RPGGame.lua:328-332`, 4th argument), which suppresses the dispatcher's float (`net/MMMsgDispatcher.lua:98-116`), and it still caches the answer. Card 3: **blank, as on the stock server**, not s00071: the Res's required `season_state` decodes as 0, so `ArenaTypeRenderNew:getInfoStr` takes the `season_state ~= nil` branch and never reads `status` (`:218-252`); `noEntry` stays false. Tap → `151_2001` sent (the probe still answers it, state 3) → the score window opens. | `e-01-login-1`, `e-01-login-2`, `e-02-arena-select`, `e-03-enter-fast`, `e-03b-enter`, `logcat-e-*.txt` |
+| greps | Server and logcat | server 0 / logcat 3 (row d) | `grep -cE "Traceback\|ERROR"` = **0** in `server-{a,b,s,d,e}.{err,out}.log`; "undecodable" 0; "no handler" 1 (row d's `151_2001`, by design). WARNINGs other than `PROBE`: the five post-replay `5_2041 guide_id 10159/10330/10500/10540/10580 ... refused` (as run 23a d2). Logcat `FATAL` 0 in all 49 captures; `LUA ERROR` 3 in `logcat-d-03-back.txt`, 0 elsewhere. | the logs above |
+
+The decoded bodies (server log, verbatim):
+
+- `151_2015`, state 3 (`12:25:18`, 349 bytes): `{"defender_id": {"H32": 1, "L32": 2000000200}, "attacker_teams": [{"heroes": [{"entry": 206000, "level": 72, "star": 6, "quality": 53, "fightAbility": 1000, "position": 1}, {"entry": 315000, ... "position": 2}, {"entry": 0, "level": 0, "star": 0, "quality": 0, "fightAbility": 0, "position": 3}, {"entry": 210000, ... "position": 4}, {"entry": 309000, ... "position": 5}, {"entry": 209000, "level": 74, ... "position": 6}], "angel": {"angelEntry": 502000, "level": 72, "star": 1, "fightAbility": 0}}, {"heroes": [202000, 203000, 201000, 104000 (level 74), 200000, entry 0 at 6], "angel": 501000}, {"heroes": [101000, 102000, 100000, 300000 (level 1), 103000, entry 0 at 6], "angel": {"angelEntry": 500000, "level": 60, ...}}]}`; **no `defender_rank`** (unset).
+- `151_2015`, state 5 (`12:32:21`, 351 bytes): the same teams, `defender_id {H32 1, L32 2000000114}`, **`"defender_rank": 114`**.
+- `151_2021` (`12:31:40`): 21 units, above.
+- `151_2037` (`12:36:01`, again on the Masters tab): `{'player_id': 1, 'player_district': 1}`.
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) passes** → **B1 is built.** Notes for B1 from the client: `attacker_teams` always holds
+   **six** `heroes` per team, empty slots as `entry 0` at their `position`, and an angel; the levels
+   and `fightAbility` (1000 per hero, 0 per angel) come from the client's saved line-up file and are
+   stale, so O-W9-7's "owned rows only" is required, not optional. The score match sends **no
+   `defender_rank`**. After a fight the client marks the opponent beaten, adds its stars, takes one
+   attempt and sets point/rank from the answer by itself; after a replay it re-asks `151_2001` and
+   `151_2003`, so `151_2003` must already hold the fight's result. A box claim with too few stars is
+   refused by the client (no `151_2009`).
+2. **(b) passes** → **B2 is built** (`MASTER_PHASE = True`). The `151_2030` timestamp left the
+   clock right; `defender_rank` arrives; the defence save sends 21 units in settled 10's order; the
+   own info is asked as `{H32 1, L32 <own id>}`.
+3. The report list and detail draw → **B3 keeps `151_2019`/`151_2025`** and the boards. Note for B3:
+   `151_2032.self_rank` overwrites the score panel's rank, so it must equal `151_2003.rank`.
+4. **(c) the buy succeeds** → **B4 as planned.** The client needs `QueryMyselfRes.tounament_point`
+   to hold the coins (A2) or it shows 0 and prices red; store 16 locks every row at rank 120 (all
+   `min_rank` ≤ 100), consistent with the strict `<`.
+5. **(d)** recorded: today's stock server opens an empty window and raises `CrossServerUI.lua:689`
+   on close (three `LUA ERROR` lines), as the plan read it.
+6. **(e)** recorded: a header refusal on `151_2041` shows **no float** and leaves card 3 **blank**
+   with entry allowed, because the cached Res always carries `season_state`. The plan's drop
+   fallback ("answer `151_2041` with 328050 if no login float") would not show s00071 or block entry;
+   a `season_state` the client does not know is what the card treats as blank. Moot while B1 is built.
+
+Findings (no repo code was changed):
+
+1. Cosmetic: an empty `district_name` prints a leading "-" before every bot name ("-Guardian
+   1500"); the ladder's "Rank" label is overprinted by the number ("R114k"); store 16's "Unlocks at
+   final rank" runs past the cell and the rank is cut off; the stand-to and defence panels show
+   "Power 5000" per own team (the client's own file, five heroes × 1000), not the server's powers.
+2. The Qualifier Shop tab opens on store 17, the Masters Shop tab on store 18; stores 15 and 16 are
+   their "Other" sub-tabs. `151_2037` is sent on each tab open.
+
+Deviations: (1) the probe sets `ClientPlayer.tounament_point` from the copy's temporary
+`cross_money` column, since without it the client shows 0 coins and would refuse the buy before
+sending; (2) the defence panel was opened by a tap meant to dismiss the hour-award talk (it landed on
+防守); Confirm Lineup saved the shown line-up, the Adjust editor was not opened, so no line-up was
+edited; (3) row (a) fought twice (Dark Knight 200, then Guardian 1500) because the first fight's end
+float fell between frames; (4) row (e)'s probe still answered `151_2001` with state 3, so the entry
+opened the score window (the plan expected a s00072 popup, which needs a cached `status` the client
+never reads, see e); (5) store 16: 12 of 24 rows seen, store 18: the first six; (6) `151_2033` (the
+ladder's rank board) and the ladder's refresh were not tapped.
+
+Copies (all in `C:/tmp/loa-run24a/`, never served from `data/`): `prep-c72.db` (run 22's,
+unchanged), `prep-c75.db`, `prep-c75-s.db`, `throwaway-{a,b,s,d,e}.db`, `db-after-{a,b,c,e}.db`;
+`QA-DELETE-ME-prep-c75.txt`, `QA-DELETE-ME-prep-c75-s.txt`, `QA-DELETE-ME-probe_24a.txt`. Logs:
+`server-{a,b,s,d,e}` (`.err.log`/`.out.log`), `logcat-*.txt` (49), `sha1-before.txt`,
+`sha1-after.txt`, `startpid-*.txt`. Helpers as run 23 with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`start.sh`, `stop.sh`, `snap.py`, `dbdiff.py`), plus `mkprep.py`, `dry.py` and `srv/probe_24a.py`.
+Frames: `C:/tmp/loa-run24a/frames/` (65 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
