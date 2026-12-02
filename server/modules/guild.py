@@ -156,10 +156,10 @@ Mass mail (5_2817 PresidentMassMailReq, Wave 7 B1, O-W7-4):
 - The president taps the own member row (sociatyMain/SociatyMainSelectedBox.
   lua:167-172) -> 群发邮件 -> SociatyMainEditEmailPanel (MAX_LENGTH 70,
   :20, 123-124). SociatyMainEmailDetailedPanel:sendEmail floats h12015 for
-  an empty content (:51-55), sends 5_2817 {content} (:64) and floats h12042
-  公会邮件已发送！ right away (:66-67). Nothing listens to 5_2818 and
-  PresidentMassMailRes is empty, so a refusal's header float shows after
-  the "sent" one.
+  an empty content (:51-55) and sends 5_2817 {content} (:64). Client patch
+  36 registers a one-shot 5_2818 listener first and floats h12042
+  公会邮件已发送！ only on success; a refusal floats its header code instead
+  (run 23 row 7).
 - Mail 101300 (mail_info): sender_nickname |, subject |公会邮件, body
   "全体会员：\n       |", expires 7. The client fills each | from the mail's
   own sender / subject / body (mail.py docstring, "Text").
