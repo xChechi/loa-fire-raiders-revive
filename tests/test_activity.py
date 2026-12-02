@@ -60,7 +60,7 @@ def test_every_closed_id_refuses_327974(reg, world, caplog) -> None:
     _, _, handlers, session = world
     assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059)}
     # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
-    assert {(5, 2319), (5, 2581), (5, 2583), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
+    assert {(5, 2319), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
     with_status = set()
     with caplog.at_level(logging.INFO, logger="loa.activity"):
         for key in activity.CLOSED_IDS:
@@ -88,10 +88,11 @@ def test_every_closed_id_refuses_327974(reg, world, caplog) -> None:
 
 
 def test_status_less_closed_answer_carries_327974_in_the_header(reg, settings, cfg) -> None:
-    """OpenActivityQueryRes has no status field: the refusal rides in the header
+    """QueryActivity2OpenRes has no status field: the refusal rides in the header
     (flag 2 at offset 16, the code at 20), so MMMsgDispatcher floats 327974
-    instead of running the success branch on an empty answer."""
-    key = (5, 2581)
+    instead of running the success branch on an empty answer. (5_2581 was the
+    example until Wave 8 C1 moved it to carnival.)"""
+    key = (5, 2885)
     res_key = msgmap.res_key(reg.ids, *key)
     assert not _has_status(reg.class_for(*res_key)())
     assert key not in activity.EMPTY_ANSWER_IDS

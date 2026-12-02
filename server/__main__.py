@@ -11,7 +11,7 @@ from server import db
 from server.config import Config
 from server.modules import (
     activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
-    bag, bless, breakthrough, buy, chat, checkin, devilpalace, events, fightreport,
+    bag, bless, breakthrough, buy, carnival, chat, checkin, devilpalace, events, fightreport,
     friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
     hero, herodevelop, herotrial, level, login, mail, memory, mercenary, mojun,
     otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet, starsoul,
@@ -117,6 +117,8 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(friends.handlers(registry, settings, conn, cfg))
     handlers.update(picnic.handlers(registry, settings, conn, cfg))
     handlers.update(mercenary.handlers(registry, settings, conn, cfg))
+    # Wave 8 (plan 2026-12-01, C1).
+    handlers.update(carnival.handlers(registry, settings, conn, cfg))
     return handlers
 
 

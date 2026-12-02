@@ -66,7 +66,6 @@ CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
         2819, 2821, 2947, 2949,              # turntables
         2895, 2897, 2899,                    # flip cards
         2901, 2905, 2907,                    # share
-        2581, 2583,                          # 7-day open activity (W1b follow-up)
         2037,                                # gift-code exchange
         2643, 2649,                          # discount shop
     )

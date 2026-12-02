@@ -701,7 +701,8 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     spar (arena) to 287; Wave 6 B4 moves 5_2435 from guild to picnic
     (registered in C1): 286; Wave 6 C1 registers friends (8), picnic (6) and
     mercenary (5) and answers 150_2071 (otherplayer) and 211_2257
-    (fightreport): 286 + 19 + 2 = 307; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309."""
+    (fightreport): 286 + 19 + 2 = 307; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
+    Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
@@ -747,8 +748,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # 5_2817 (guild)), plus activity's 150_2059
     # (run 17); its 5_2619, 5_2613 and 5_2611 moved to friends (Wave 6 B1);
     # Wave 6 B2's 11_2001 and 11_2019 (chat); and the 19 keys of the three
-    # Wave 6 modules (WAVE6_IDS).
-    assert len(handlers) == 222 + 65 + 1 + 2 + 19 == 309
+    # Wave 6 modules (WAVE6_IDS); Wave 8 C1 moves 5_2581 and 5_2583 out of
+    # the 222 (activity) into carnival (WAVE8_IDS).
+    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 == 309
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -785,8 +787,72 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     assert reg.name_for(5, 2601) == "PicnicInviteeListReq"
     assert reg.name_for(5, 2605) == "FriendAddReq"
     assert reg.name_for(5, 2607) == "FriendDelReq"
-    # 307 after Wave 6 C1; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309.
+    # 307 after Wave 6 C1; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
+    # Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309.
     assert len(handlers) == 309
+
+
+# Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
+# both ids moved from activity.CLOSED_IDS.
+WAVE8_IDS = {"carnival": [(5, 2581), (5, 2583)]}
+
+
+def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+    from server.modules import activity
+
+    ids = [k for keys in WAVE8_IDS.values() for k in keys]
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE8_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+    closed = activity.handlers(reg, settings, conn, cfg)
+    for key in ids:
+        assert key not in closed
+        assert handlers[key].__module__ == "server.modules.carnival"
+    assert len(handlers) == 309
+
+
+def test_login_rolls_the_goddess_trial_day(reg, settings, cfg) -> None:
+    from datetime import datetime
+
+    from server.db import day_key
+
+    clock = [datetime(2026, 11, 30, 10, 0).timestamp()]
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+    # A trial played today with points: its reset mails 1160 (O-W8-4).
+    conn.execute(
+        "INSERT INTO angeltrials (player_id, points, stars, level, day)"
+        " VALUES (?, 300, 12, 9, ?)",
+        (pid, day_key(5, clock[0])),
+    )
+    conn.commit()
+
+    def mails():
+        return [r["entry"] for r in conn.execute(
+            "SELECT entry FROM mails WHERE player_id = ? ORDER BY id", (pid,))]
+
+    before = mails()
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert mails() == before  # same day: no reset
+    clock[0] = datetime(2026, 12, 1, 5, 30).timestamp()
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert mails()[len(before):] == [1160]
+    row = conn.execute(
+        "SELECT points, day FROM angeltrials WHERE player_id = ?", (pid,)
+    ).fetchone()
+    assert (int(row["points"]), row["day"]) == (0, day_key(5, clock[0]))
 
 
 def test_login_after_21h_with_an_arena_row_mails_1110_once(reg, settings, cfg) -> None:
