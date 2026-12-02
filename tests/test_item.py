@@ -522,6 +522,49 @@ def test_grant_category55_and_59_raise_coins_and_notify(reg, cfg, conn) -> None:
     assert list(msg.data) == [300.0, 100.0]       # PLAYER_FIELDS order: guild_money first
 
 
+def test_cross_coins_are_prize_categories_72_and_73(reg, cfg, conn) -> None:
+    # Plan B2 Wave 9 settled 6: COST_CROSS_SERVER 72 积分赛代币 and
+    # COST_CROSS_SERVER_RISE 73 大师赛代币 (ClientPlayer.lua:159-160, 670-673),
+    # the client's cross_money / cross_rise_money (PLAYER_FIELDS).
+    from server.modules import item, notify
+
+    assert (item.CATEGORY_CROSS_MONEY, item.CATEGORY_CROSS_RISE_MONEY) == (72, 73)
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_prizes(conn, cfg, pid, [(72, 0, 25), (73, 0, 7)])
+    out = grant_prizes(conn, cfg, pid, [(72, 0, 100), (73, 0, 3)])
+    row = conn.execute("SELECT cross_money, cross_rise_money FROM players").fetchone()
+    assert (int(row[0]), int(row[1])) == (125, 10)
+    assert out["coins"] == {"cross_money": 125, "cross_rise_money": 10}
+    session = _session()
+    item.announce(reg, session, out)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert msg.flags == notify.flags_for(["cross_money", "cross_rise_money"])
+    assert list(msg.data) == [125.0, 10.0]
+
+
+@pytest.mark.parametrize("drop_id, coins", [
+    (2702000, (125, 50, 20)), (2701000, (250, 100, 50)), (2700000, (500, 200, 100)),
+])
+def test_score_box_drops_pay_cross_money(cfg, conn, drop_id, coins) -> None:
+    """Settled 6: a drop pays every group (each probability 1); the star boxes
+    of TOUNAMENT_POINT_TREASURE pay type 72, 61 and 86 coins, all three."""
+    from server.modules import drops
+
+    cross, smelt, pet = coins
+    rolled = drops.as_triples(drops.roll(cfg, drop_id))
+    assert sorted(rolled) == [(61, 0, smelt), (72, 0, cross), (86, 0, pet)]
+    assert [int(g["probability"]) for g in cfg.drop_groups(drop_id)] == [1, 1, 1]
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, rolled)
+    assert out["coins"] == {"cross_money": cross, "artifact_smelt": smelt, "pet_money": pet}
+    row = conn.execute(
+        "SELECT cross_money, artifact_smelt, pet_money, cross_rise_money FROM players"
+    ).fetchone()
+    assert tuple(int(v) for v in row) == (cross, smelt, pet, 0)
+    assert (out["items"], out["heroes"], out["mails"]) == ([], [], [])
+
+
 def test_every_wave5_drop_category_is_grantable(cfg) -> None:
     """Every Wave 5 prize source passes grant_prizes' vetting: the arena
     daily rank drops and ARENA_SCORE_PRIZE drops (1, 9, 20, 51), the guild

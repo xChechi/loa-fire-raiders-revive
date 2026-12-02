@@ -482,6 +482,43 @@ CREATE TABLE IF NOT EXISTS carnival_claims (
     claimed_at INTEGER NOT NULL,
     PRIMARY KEY (player_id, event_id)
 );
+-- Wave 9 A2, O-W9-1..10: the cross-server tournament against bots. One
+-- state row per player (season = ISO date of the season's Monday, the daily
+-- counters on day = day_key(5)), one record per fight.
+CREATE TABLE IF NOT EXISTS tournament (
+    player_id            INTEGER PRIMARY KEY,
+    season               TEXT    NOT NULL DEFAULT '',
+    day                  TEXT    NOT NULL DEFAULT '',
+    fight_used           INTEGER NOT NULL DEFAULT 0,
+    buy_count            INTEGER NOT NULL DEFAULT 0,
+    refresh_count        INTEGER NOT NULL DEFAULT 0,
+    master_refresh_count INTEGER NOT NULL DEFAULT 0,
+    point                INTEGER NOT NULL DEFAULT 0,
+    star                 INTEGER NOT NULL DEFAULT 0,
+    treasures            TEXT    NOT NULL DEFAULT '000',  -- one flag per box, '1' = claimed
+    enemies              TEXT    NOT NULL DEFAULT '',     -- JSON [{"rank": r, "star": s, "win": 0|1}]
+    max_point_rank       INTEGER NOT NULL DEFAULT 0,
+    decided              INTEGER NOT NULL DEFAULT 0,      -- the score end ran (qualification)
+    master_rank          INTEGER NOT NULL DEFAULT 0,      -- 0 = not qualified
+    master_offer         TEXT    NOT NULL DEFAULT '',     -- comma-separated ranks
+    coins_at             INTEGER NOT NULL DEFAULT 0,      -- hour awards counted up to here
+    settled              INTEGER NOT NULL DEFAULT 0,      -- mail 100370 sent
+    defence              TEXT    NOT NULL DEFAULT ''      -- JSON [{"heros": [6], "angel": e}] x 3
+);
+CREATE TABLE IF NOT EXISTS tournament_records (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id      INTEGER NOT NULL,
+    season         TEXT    NOT NULL,
+    phase          INTEGER NOT NULL,          -- 3 score, 5 master
+    defender_id    INTEGER NOT NULL,          -- the lead bot's id
+    defender_rank  INTEGER NOT NULL,          -- master rank, 0 in the score match
+    final_result   INTEGER NOT NULL,
+    change_rank    INTEGER NOT NULL,
+    rounds         TEXT    NOT NULL,          -- JSON [{"reporter", "attacker_index", "defender_index", "fight_result"}]
+    attacker_teams TEXT    NOT NULL,          -- JSON, three simple teams as sent in 151_2026
+    defender_teams TEXT    NOT NULL,
+    fight_time     INTEGER NOT NULL
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -733,6 +770,10 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("players", "energy_buys_total", "INTEGER NOT NULL DEFAULT 0"),
     ("players", "mystery_diamond_buys_total", "INTEGER NOT NULL DEFAULT 0"),
     ("angeltrials", "best_level", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 9 A2, settled 6: score coins (category 72, ClientPlayer.cross_money)
+    # and master coins (73, cross_rise_money), ClientPlayer.lua:159-160, 670-673.
+    ("players", "cross_money", "INTEGER NOT NULL DEFAULT 0"),
+    ("players", "cross_rise_money", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

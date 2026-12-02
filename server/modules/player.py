@@ -129,6 +129,11 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     msg.change_nickname = int(row["change_nickname"])
     # Wave 4 A8: category 81 魔王地宫代币 (ClientPlayer.lua:454, field 67).
     msg.devil_money = int(row["devil_money"])
+    # Wave 9 A2, settled 6: score coins (category 72) and master coins (73)
+    # travel as tounament_point (54) and tounament_master_point (57)
+    # (allProtos.proto:3380, 3383; ClientPlayer.lua:438-439).
+    msg.tounament_point = int(row["cross_money"])
+    msg.tounament_master_point = int(row["cross_rise_money"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg

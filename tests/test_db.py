@@ -1324,3 +1324,106 @@ def test_wave7_world_migrates_without_loss(tmp_path) -> None:
         r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
     conn.close()
+
+
+# --- Wave 9 A2: the tournament tables and the cross-server coins ---------------
+
+TOURNAMENT_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL (plan B2 Wave 9, "Schema changes")
+    "season": ("TEXT", "''"), "day": ("TEXT", "''"),
+    "fight_used": ("INTEGER", "0"), "buy_count": ("INTEGER", "0"),
+    "refresh_count": ("INTEGER", "0"), "master_refresh_count": ("INTEGER", "0"),
+    "point": ("INTEGER", "0"), "star": ("INTEGER", "0"),
+    "treasures": ("TEXT", "'000'"), "enemies": ("TEXT", "''"),
+    "max_point_rank": ("INTEGER", "0"), "decided": ("INTEGER", "0"),
+    "master_rank": ("INTEGER", "0"), "master_offer": ("TEXT", "''"),
+    "coins_at": ("INTEGER", "0"), "settled": ("INTEGER", "0"),
+    "defence": ("TEXT", "''"),
+}
+
+TOURNAMENT_RECORD_COLUMNS = {
+    "player_id": "INTEGER", "season": "TEXT", "phase": "INTEGER",
+    "defender_id": "INTEGER", "defender_rank": "INTEGER", "final_result": "INTEGER",
+    "change_rank": "INTEGER", "rounds": "TEXT", "attacker_teams": "TEXT",
+    "defender_teams": "TEXT", "fight_time": "INTEGER",
+}
+
+WAVE9_COLUMNS = (("players", "cross_money"), ("players", "cross_rise_money"))
+
+
+def test_tournament_tables_exist(tmp_path) -> None:
+    """Plan B2 Wave 9 A2, O-W9-1..10: one tournament row per player (every
+    column NOT NULL with its default) and one tournament_records row per fight."""
+    conn = connect(tmp_path / "player.db")
+    t = _columns(conn, "tournament")
+    assert set(t) == {"player_id"} | set(TOURNAMENT_COLUMNS)
+    assert (t["player_id"]["type"], t["player_id"]["pk"]) == ("INTEGER", 1)
+    for name, (kind, default) in TOURNAMENT_COLUMNS.items():
+        col = t[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, 0), name
+    r = _columns(conn, "tournament_records")
+    assert set(r) == {"id"} | set(TOURNAMENT_RECORD_COLUMNS)
+    assert (r["id"]["type"], r["id"]["pk"]) == ("INTEGER", 1)
+    for name, kind in TOURNAMENT_RECORD_COLUMNS.items():
+        col = r[name]
+        assert (col["type"], col["notnull"], col["dflt_value"]) == (kind, 1, None), name
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name = 'tournament_records'").fetchone()[0]
+    assert "AUTOINCREMENT" in sql
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO tournament (player_id) VALUES (?)", (pid,))
+    row = conn.execute("SELECT * FROM tournament").fetchone()
+    assert (row["treasures"], row["season"], row["master_rank"]) == ("000", "", 0)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO tournament (player_id) VALUES (?)", (pid,))
+    conn.close()
+
+
+def test_cross_coin_columns_exist(tmp_path) -> None:
+    """Settled 6: players.cross_money (category 72) and cross_rise_money (73),
+    INTEGER NOT NULL DEFAULT 0, through ADDED_COLUMNS."""
+    conn = connect(tmp_path / "player.db")
+    for table, name in WAVE9_COLUMNS:
+        col = _columns(conn, table)[name]
+        assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0"), name
+    assert set(WAVE9_COLUMNS) <= {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    conn.close()
+
+
+def test_wave8_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 23 opens in a COPY, keeps every row of every
+    table, and gains the Wave 9 tables and the two coin columns at 0. Skips
+    where the file is not in the tree (a worktree without data/)."""
+    import shutil
+
+    src = Path("data") / "player.db.pre-w8-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w8-acc is not in this tree")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    for table, name in WAVE9_COLUMNS:
+        assert all(int(r[0]) == 0 for r in conn.execute(f"SELECT {name} FROM {table}")), name
+    assert {"tournament", "tournament_records"} <= {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    conn.close()
