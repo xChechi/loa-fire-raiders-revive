@@ -894,3 +894,39 @@ def test_daily_stats_pk_num_after_two_spars(reg, cfg, row) -> None:
     conn.commit()
     assert _query(reg, cfg, conn).stats.pk_num == player.SPAR_DAILY - 2 == 8
     assert player.SPAR_CD == 60
+
+
+# --- Wave 8 B1: the Launch Carnival (O-W8-1, O-W8-2) ---------------------------
+def test_query_myself_sends_open_day_and_delay(reg, cfg, row) -> None:
+    """The first query starts the carnival on day 1; a later one counts the
+    05:00 days since. The delay is variables.OPEN_ACTIVITY_DELAY_DAY (0)."""
+    from datetime import datetime
+
+    conn, r = row
+    start = datetime(2026, 12, 2, 12, 0).timestamp()
+    res = player.build_query_myself_res(reg, cfg, conn, r, now=start)
+    assert res.player.HasField("open_day") and res.player.open_day == 1
+    assert res.player.HasField("open_activity_delay_day")
+    assert res.player.open_activity_delay_day == 0
+    later = player.build_query_myself_res(
+        reg, cfg, conn, find_player(conn, "stefan"), now=start + 3 * 86400)
+    assert later.player.open_day == 4
+    res.SerializeToString()
+
+
+def test_query_myself_counts_the_end_mail_in_mail_new(reg, cfg, row) -> None:
+    """After the end the done, unclaimed tasks are mailed (100340) before
+    `unread` is read, so the same answer already says mail_new 1."""
+    from datetime import datetime
+
+    conn, r = row
+    start = datetime(2026, 12, 2, 12, 0).timestamp()
+    assert player.build_query_myself_res(reg, cfg, conn, r, now=start).mail_new == 0
+    res = player.build_query_myself_res(
+        reg, cfg, conn, find_player(conn, "stefan"), now=start + 8 * 86400)
+    assert res.mail_new == 1
+    assert res.player.open_day == 9          # past delay + 7: the button hides
+    mails = conn.execute(
+        "SELECT count(*) FROM mails WHERE player_id = ? AND entry = 100340",
+        (int(r["id"]),)).fetchone()[0]
+    assert mails == 7                         # the seven daily logins

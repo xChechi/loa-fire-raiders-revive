@@ -205,17 +205,26 @@ def build_client_level(registry: Registry, row: sqlite3.Row):
 
 def build_query_myself_res(
     registry: Registry, cfg: Config, conn: sqlite3.Connection, row: sqlite3.Row,
-    today: str | None = None,
+    today: str | None = None, now: float | None = None,
 ):
     """`today` is the ISO day the daily counters belong to (injectable for
-    tests); it defaults to the server's local date."""
+    tests); it defaults to the server's local date. `now` (epoch seconds,
+    injectable for tests) defaults to the clock."""
+    # Lazy: carnival -> (bots, team) -> player would be a cycle at module
+    # level (plan B2 Wave 8 B1).
+    from server.modules import carnival
     player_id = int(row["id"])
     today = today or date.today().isoformat()
     db.ensure_today(conn, player_id, today)
     # Monday 05:00 clears the breakthrough scores before the heroes go out.
     breakthrough.ensure_week(conn, player_id, time.time())
     row = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
-    now = int(time.time())
+    now = int(time.time()) if now is None else int(now)
+    # The Launch Carnival starts on the first query (O-W8-1) and, once over,
+    # mails its done and unclaimed tasks before `unread` is read, so mail_new
+    # counts them (O-W8-2).
+    carnival.ensure_started(conn, player_id, now)
+    carnival.settle_end(registry, cfg, conn, player_id, now)
     unread = conn.execute(
         "SELECT 1 FROM mails WHERE player_id = ? AND checked = 0 AND expires > ?"
         " LIMIT 1", (player_id, now),
@@ -234,6 +243,11 @@ def build_query_myself_res(
             )
         guild_name = str(guild["name"])
     msg.player.CopyFrom(build_client_player(registry, row, guild_name))
+    # ClientPlayer.open_day (48) and open_activity_delay_day (49): the city
+    # shows the carnival button while open_day <= delay + 7
+    # (GameActivityBtnPanel.lua:482, ClientPlayer.lua:431-432).
+    msg.player.open_day = carnival.open_day(carnival.row_of(conn, player_id), now)
+    msg.player.open_activity_delay_day = carnival.delay_days(cfg)
     msg.player.signet_fight_cnt = signet_fight_count(cfg, row, now)
     msg.stats.CopyFrom(build_daily_stats(registry, row, today))
     for signet_row in conn.execute(

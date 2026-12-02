@@ -672,6 +672,29 @@ class Config:
         self._memo["stock_angels"] = list(rows)
         return list(rows)
 
+    # --- Wave 8 B1: the Launch Carnival ----------------------------------------
+    # Every column of both tables is TEXT (opened 01-12-2026): the order is
+    # cast here and callers int() the values they read.
+    def open_activities(self) -> list:
+        """open_activity (27 rows: entry, open_day 1-7, title, sort), by day
+        then sort, the order SevenActivityMain:initData sorts each day in."""
+        rows = self._all(
+            "open_activity", "open_activity",
+            "ORDER BY CAST(open_day AS INTEGER), CAST(sort AS INTEGER)", ())
+        if not rows:
+            raise KeyError("open_activity has no rows")
+        return rows
+
+    def open_activity_events(self) -> list:
+        """open_activity_event (88 rows: the tasks, activity_id, kind, drop,
+        num, arg0..arg4), by entry."""
+        rows = self._all(
+            "open_activity_event", "open_activity_event",
+            "ORDER BY CAST(entry AS INTEGER)", ())
+        if not rows:
+            raise KeyError("open_activity_event has no rows")
+        return rows
+
     # --- angels -------------------------------------------------------------
     # AngelManager.lua:79,295 only ever count angel_info rows whose
     # activation_item_num is not 0, so the same filter applies here.

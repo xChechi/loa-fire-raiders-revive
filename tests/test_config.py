@@ -766,3 +766,27 @@ def test_config_mercenary_slots_four_rows(cfg: Config) -> None:
     assert [int(r["idx"]) for r in rows] == [1, 2, 3, 4]
     assert [(int(r["vip_need"]), int(r["level_need"]), int(r["open_type"])) for r in rows] == [
         (0, 0, 1), (0, 0, 1), (5, 50, 2), (8, 50, 2)]
+
+
+# --- Wave 8 B1 (plan B2 Wave 8) ------------------------------------------------
+def test_open_activity_tables_load(cfg: Config) -> None:
+    """open_activity (27 rows) by open_day then sort, open_activity_event (88)
+    by entry. Every column is TEXT, so the order is cast; counted by full
+    scan, not count(*)."""
+    acts = cfg.open_activities()
+    events = cfg.open_activity_events()
+    assert len(acts) == 27 and len(events) == 88
+    keys = [(int(r["open_day"]), int(r["sort"])) for r in acts]
+    assert keys == sorted(keys)
+    assert [int(r["entry"]) for r in acts[:4]] == [10000, 10100, 10200, 10300]
+    assert int(acts[-1]["entry"]) == 70300     # day 7, sort 5
+    entries = [int(r["entry"]) for r in events]
+    assert entries == sorted(entries) and entries[0] == 10000 and entries[-1] == 70400
+
+
+def test_open_activity_tables_raise_when_empty(cfg: Config, monkeypatch) -> None:
+    monkeypatch.setattr(cfg, "_all", lambda *a, **k: [])
+    with pytest.raises(KeyError, match="open_activity"):
+        cfg.open_activities()
+    with pytest.raises(KeyError, match="open_activity_event"):
+        cfg.open_activity_events()
