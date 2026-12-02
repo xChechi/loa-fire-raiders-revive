@@ -920,3 +920,155 @@ def test_failed_goddess_coin_buy_keeps_the_coins(reg, cfg, world, monkeypatch) -
     assert _slot_bought(conn, pid, 4) == 0
     assert items_of(conn, pid) == []
     assert session.outbox == []
+
+
+# --- Wave 9 B4: the cross-server shops sell (stores 15-18, O-W9-12) -----------
+# Stores 15 and 17 (积分赛商店) sell every row for type 72, players.cross_money,
+# short 338033 个人跨服战积分赛代币不足; their min_rank is always 0. Stores 16
+# and 18 (天梯赛/大师赛商店) sell for type 73, players.cross_rise_money, short
+# 338036 个人跨服战大师赛代币不足. A store 16/18 row with min_rank m > 0 sells
+# only when 0 < tournament.master_rank <= m (StoreDataHelp.lua:82-97), else
+# 338032 条件未达到,无法购买.
+
+
+def _cross_store(reg, cfg, world, store, coins, rank_row, master_rank=None):
+    """One slot of `store` (a row whose min_rank is > 0 when `rank_row`, else
+    0), the coin column at coins(price), and a tournament row at `master_rank`
+    (None = no row)."""
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(store)
+                 if (int(r["min_rank"]) > 0) == rank_row
+                 and cfg.item(int(r["item"])) is not None)
+    column = shop.CURRENCY_FIELDS[int(merch["price_type"])]
+    _query(reg, handlers, session, store=store)
+    _seed_slots(conn, pid, store, [int(merch["entry"])])
+    conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?",
+                 (coins(int(merch["price"])), pid))
+    if master_rank is not None:
+        conn.execute("INSERT INTO tournament (player_id, master_rank) VALUES (?, ?)",
+                     (pid, master_rank))
+    conn.commit()
+    session.outbox.clear()
+    return conn, pid, handlers, session, merch, column
+
+
+def _set_master_rank(conn, pid, rank) -> None:
+    conn.execute("UPDATE tournament SET master_rank = ? WHERE player_id = ?", (rank, pid))
+    conn.commit()
+
+
+def _coins(conn, pid, column) -> int:
+    return int(conn.execute(
+        f"SELECT {column} FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def _bought_ok(conn, pid, store, merch, column, left) -> None:
+    assert _coins(conn, pid, column) == left
+    assert _slot_bought(conn, pid, store) == 1
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        int(merch["item"]): int(merch["amount"])}
+
+
+def _refused_untouched(conn, pid, store, column, coins, session) -> None:
+    assert _coins(conn, pid, column) == coins
+    assert _slot_bought(conn, pid, store) == 0
+    assert items_of(conn, pid) == []
+    assert session.outbox == []
+
+
+def test_store15_sells_for_cross_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 15, 72, "cross_money", short=338033)
+
+
+def test_store17_sells_for_cross_money(reg, cfg, world) -> None:
+    _coin_buy(reg, cfg, world, 17, 72, "cross_money", short=338033)
+
+
+def test_store16_sells_inside_its_rank(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price + 3, rank_row=True,
+        master_rank=10_000)
+    m = int(merch["min_rank"])
+    assert _buy(reg, handlers, session, store=16, index=0).status == 338032
+    _set_master_rank(conn, pid, m + 1)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 338032
+    _refused_untouched(conn, pid, 16, column, int(merch["price"]) + 3, session)
+    _set_master_rank(conn, pid, 1)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 0
+    _bought_ok(conn, pid, 16, merch, column, 3)
+
+
+def test_store16_sells_at_rank_equal_to_min_rank(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price, rank_row=True, master_rank=0)
+    _set_master_rank(conn, pid, int(merch["min_rank"]))
+    assert _buy(reg, handlers, session, store=16, index=0).status == 0
+    _bought_ok(conn, pid, 16, merch, column, 0)
+
+
+def test_store16_rank_row_refused_338032_without_master_rank(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price + 3, rank_row=True, master_rank=0)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 338032
+    _refused_untouched(conn, pid, 16, column, int(merch["price"]) + 3, session)
+
+
+def test_store16_rank_row_refused_338032_without_a_tournament_row(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price + 3, rank_row=True)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 338032
+    _refused_untouched(conn, pid, 16, column, int(merch["price"]) + 3, session)
+
+
+def test_store18_rank_0_row_sells_without_master_rank(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 18, lambda price: price + 2, rank_row=False)
+    assert int(merch["min_rank"]) == 0
+    assert _buy(reg, handlers, session, store=18, index=0).status == 0
+    _bought_ok(conn, pid, 18, merch, column, 2)
+
+
+def test_cross_money_short_refused_338033(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 15, lambda price: price - 1, rank_row=False)
+    assert column == "cross_money"
+    before = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=15, index=0).status == 338033
+    _refused_untouched(conn, pid, 15, column, int(merch["price"]) - 1, session)
+    assert _wallet(conn, pid) == before
+
+
+def test_cross_rise_money_short_refused_338036(reg, cfg, world) -> None:
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price - 1, rank_row=True, master_rank=1)
+    assert column == "cross_rise_money"
+    before = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 338036
+    _refused_untouched(conn, pid, 16, column, int(merch["price"]) - 1, session)
+    assert _wallet(conn, pid) == before
+
+
+def test_cross_coin_buy_pushes_the_coin(reg, cfg, world) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price + 9, rank_row=True, master_rank=1)
+    assert _buy(reg, handlers, session, store=16, index=0).status == 0
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["cross_rise_money"])]
+    assert [list(m.data) for m in pushed] == [[9.0]]
+
+
+def test_failed_cross_coin_buy_keeps_the_coins(reg, cfg, world, monkeypatch) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session, merch, column = _cross_store(
+        reg, cfg, world, 16, lambda price: price + 9, rank_row=True, master_rank=1)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=16, index=0)
+    _refused_untouched(conn, pid, 16, column, int(merch["price"]) + 9, session)

@@ -52,6 +52,9 @@ STATUS_NOT_ENOUGH_TOPARENA_COIN = 327980  # language.db 巅峰竞技场代币不
 STATUS_NOT_ENOUGH_GUILD_COIN = 327976  # language.db 公会代币不足
 STATUS_NOT_ENOUGH_GVE_COIN = 338005  # language.db 秘藏币不足
 STATUS_NOT_ENOUGH_ANGEL_COIN = 327946  # language.db 女神代币不足
+STATUS_NOT_ENOUGH_CROSS_MONEY = 338033  # language.db 个人跨服战积分赛代币不足
+STATUS_NOT_ENOUGH_CROSS_RISE_MONEY = 338036  # language.db 个人跨服战大师赛代币不足
+STATUS_RANK_LOCKED = 338032          # language.db 条件未达到,无法购买
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -75,6 +78,13 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # goddess-trial coins in players.angel_money (ClientPlayer.lua:151, 654-655),
 # short 327946; the shop tab is AllShopUI.STORE_TYPE_TRIALS(_ITEM)
 # (AllShopUI.lua:30, 42, 142-146) and the live send is ShopBuyPanel.lua:493.
+# Wave 9 B4 (O-W9-12) adds the cross-server shops (AllShopUI.lua:37-40):
+# stores 15 and 17 积分赛商店 (24 and 28 rows, all type 72 cross_money, short
+# 338033, min_rank always 0) and 16 and 18 大师赛商店 (24 and 23 rows, all type
+# 73 cross_rise_money, short 338036); a 16/18 row with min_rank m > 0 sells
+# only when 0 < tournament.master_rank <= m, the client's own lock rule
+# (StoreDataHelp.lua:82-97, rank from 151_2038 at AllShopUI.lua:670-673), else
+# 338032. The rank is read by SQL, not through the tournament module.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -88,6 +98,8 @@ CURRENCY_FIELDS = {
     item.CATEGORY_GUILD_MONEY: "guild_money",
     item.CATEGORY_GVE_MONEY: "gve_money",
     item.CATEGORY_ANGEL_TRY_COIN: "angel_money",
+    item.CATEGORY_CROSS_MONEY: "cross_money",
+    item.CATEGORY_CROSS_RISE_MONEY: "cross_rise_money",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
@@ -100,7 +112,10 @@ SHORT_STATUS = {
     item.CATEGORY_GUILD_MONEY: STATUS_NOT_ENOUGH_GUILD_COIN,
     item.CATEGORY_GVE_MONEY: STATUS_NOT_ENOUGH_GVE_COIN,
     item.CATEGORY_ANGEL_TRY_COIN: STATUS_NOT_ENOUGH_ANGEL_COIN,
+    item.CATEGORY_CROSS_MONEY: STATUS_NOT_ENOUGH_CROSS_MONEY,
+    item.CATEGORY_CROSS_RISE_MONEY: STATUS_NOT_ENOUGH_CROSS_RISE_MONEY,
 }
+MASTER_RANK_STORES = (16, 18)  # AllShopUI.STORE_TPYE_CROSSLADDER(2), AllShopUI.lua:38, 40
 
 _default_rng = random.SystemRandom()
 
@@ -368,6 +383,16 @@ def handlers(
         if merch is None or cfg.item(int(merch["item"])) is None:
             return _refused(name, STATUS_INTERNAL, f"merchandise {slots[index]} unknown")
         currency, price = int(merch["price_type"]), int(merch["price"])
+        min_rank = int(merch["min_rank"] or 0)
+        if store in MASTER_RANK_STORES and min_rank > 0:
+            ranked = conn.execute(
+                "SELECT master_rank FROM tournament WHERE player_id = ?", (pid,)
+            ).fetchone()
+            master_rank = 0 if ranked is None else int(ranked[0])
+            if not 0 < master_rank <= min_rank:
+                return _refused(name, STATUS_RANK_LOCKED,
+                                f"store {store} row needs master rank <= {min_rank},"
+                                f" has {master_rank}")
         # Wave 8 B2: the charge, the grant, the slot and the mystery counter
         # are one transaction; a failure anywhere rolls all of them back and
         # drops the pushes queued since `mark`.
