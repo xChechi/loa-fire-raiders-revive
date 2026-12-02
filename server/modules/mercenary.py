@@ -102,7 +102,7 @@ from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("loa.mercenary")
 
 STATUS_NO_GUILD = 333569      # 你还没有加入一个公会
 STATUS_NO_HERO = 327941       # 英雄不存在
