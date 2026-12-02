@@ -781,3 +781,45 @@ def test_failed_buy_does_not_count(reg, cfg, merchant) -> None:
     res = _store2_buy(reg, cfg, merchant, shop.CURRENCY_DIAMOND, lambda price: price - 1)
     assert res.status == 327938
     assert _mystery_total(conn, pid) == 0
+
+
+# --- Wave 8 B2 commit 1a: one transaction per purchase -------------------------
+
+
+def _slot_bought(conn, pid, store) -> int:
+    slots = json.loads(conn.execute(
+        "SELECT slots FROM stores WHERE player_id = ? AND store = ?", (pid, store)
+    ).fetchone()[0])
+    return int(slots[0]["buy"])
+
+
+@pytest.mark.parametrize("store, currency, column", [
+    (1, 1, "gold"),           # store 1 普通金币商店, gold through db.spend
+    (3, 51, "arena_point"),   # store 3 竞技场商店, a coin column
+])
+def test_failed_buy_rolls_back_the_charge(reg, cfg, world, monkeypatch,
+                                          store, currency, column) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session = world
+    merch = next(r for r in cfg.merchandise(store) if int(r["price_type"]) == currency
+                 and cfg.item(int(r["item"])) is not None)
+    _query(reg, handlers, session, store=store)
+    _seed_slots(conn, pid, store, [int(merch["entry"])])
+    conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?",
+                 (int(merch["price"]) + 5, pid))
+    conn.commit()
+    session.outbox.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=store, index=0)
+    balance = int(conn.execute(
+        f"SELECT {column} FROM players WHERE id = ?", (pid,)).fetchone()[0])
+    assert balance == int(merch["price"]) + 5
+    assert _slot_bought(conn, pid, store) == 0
+    assert items_of(conn, pid) == []
+    assert session.outbox == []

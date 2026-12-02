@@ -241,18 +241,21 @@ def handlers(
         fill_required(res)
         return res
 
-    def _charge(session: Session, pid: int, currency: int, amount: int) -> None:
-        """The caller checked the balance, so db.spend does not raise."""
+    def _charge(session: Session, pid: int, currency: int, amount: int,
+                commit: bool = True) -> None:
+        """The caller checked the balance, so db.spend does not raise.
+        commit=False leaves the commit (or rollback) to the caller."""
         field = CURRENCY_FIELDS[currency]
         if currency == CURRENCY_GOLD:
-            db.spend(conn, pid, gold=amount)
+            db.spend(conn, pid, gold=amount, commit=commit)
         elif currency == CURRENCY_DIAMOND:
-            db.spend(conn, pid, diamond=amount)
+            db.spend(conn, pid, diamond=amount, commit=commit)
         else:
             conn.execute(
                 f"UPDATE players SET {field} = {field} - ? WHERE id = ?", (amount, pid)
             )
-            conn.commit()
+            if commit:
+                conn.commit()
         value = conn.execute(
             f"SELECT {field} FROM players WHERE id = ?", (pid,)
         ).fetchone()[0]
@@ -358,52 +361,64 @@ def handlers(
         if merch is None or cfg.item(int(merch["item"])) is None:
             return _refused(name, STATUS_INTERNAL, f"merchandise {slots[index]} unknown")
         currency, price = int(merch["price_type"]), int(merch["price"])
-        if store == mystery.LEGENDS_STORE:
-            # Store 7 takes soul stones, not price_type: ceil(price /
-            # item_diamond_info[stone].diamond) of the stay's stone
-            # (LegendsUI.lua:200-206, ShopBuyPanel.lua:266-270).
-            stone = _stone(player)
-            if stone is None:
-                return _refused(name, STATUS_INTERNAL, "store 7 has no soul stone to take")
-            worth = cfg.item_diamond(stone) or 0
-            if worth <= 0:
-                return _refused(name, STATUS_INTERNAL, f"stone {stone} has no diamond value")
-            currency, price = stone, -(-price // worth)
-            have = next((int(r["amount"]) for r in db.items_of(conn, pid)
-                         if int(r["entry"]) == stone), 0)
-            if have < price:
-                return _refused(name, STATUS_NOT_ENOUGH_ITEMS, f"{price} x {stone}, have {have}")
-            left = db.take_item(conn, pid, stone, price)
-            notify.items_changed(registry, session, [(stone, left)])
-        else:
-            if currency not in SHORT_STATUS:
-                log.warning(
-                    "merchandise %d price_type %d is not tracked in Wave 1; refused",
-                    int(merch["entry"]), currency,
-                )
-                return _refused(name, STATUS_INTERNAL, f"price_type {currency}")
-            if _balance(player, currency) < price:
-                return _refused(name, SHORT_STATUS[currency], f"{price} in {currency}")
-            _charge(session, pid, currency, price)
-        granted = item.grant_prizes(
-            conn, cfg, pid,
-            [(item.CATEGORY_ITEM, int(merch["item"]), int(merch["amount"]))],
-        )
-        notify.items_changed(registry, session, granted["items"])
-        item.announce(registry, session, granted)
-        slots[index]["buy"] = 1
-        conn.execute(
-            "UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
-            (json.dumps(slots), pid, store),
-        )
-        if store == mystery.STORE and currency == CURRENCY_DIAMOND:
-            # Wave 8 A2, O-W8-2: carnival kind 11 counts diamond buys in the
-            # mystery merchant (store_info 2 特殊商店) only.
-            conn.execute(
-                "UPDATE players SET mystery_diamond_buys_total ="
-                " mystery_diamond_buys_total + 1 WHERE id = ?", (pid,),
+        # Wave 8 B2: the charge, the grant, the slot and the mystery counter
+        # are one transaction; a failure anywhere rolls all of them back and
+        # drops the pushes queued since `mark`. Store 7's db.take_item has no
+        # commit flag and still commits the stones on its own.
+        mark = len(session.outbox)
+        try:
+            if store == mystery.LEGENDS_STORE:
+                # Store 7 takes soul stones, not price_type: ceil(price /
+                # item_diamond_info[stone].diamond) of the stay's stone
+                # (LegendsUI.lua:200-206, ShopBuyPanel.lua:266-270).
+                stone = _stone(player)
+                if stone is None:
+                    return _refused(name, STATUS_INTERNAL, "store 7 has no soul stone to take")
+                worth = cfg.item_diamond(stone) or 0
+                if worth <= 0:
+                    return _refused(name, STATUS_INTERNAL, f"stone {stone} has no diamond value")
+                currency, price = stone, -(-price // worth)
+                have = next((int(r["amount"]) for r in db.items_of(conn, pid)
+                             if int(r["entry"]) == stone), 0)
+                if have < price:
+                    return _refused(name, STATUS_NOT_ENOUGH_ITEMS,
+                                    f"{price} x {stone}, have {have}")
+                left = db.take_item(conn, pid, stone, price)
+                notify.items_changed(registry, session, [(stone, left)])
+            else:
+                if currency not in SHORT_STATUS:
+                    log.warning(
+                        "merchandise %d price_type %d is not tracked in Wave 1; refused",
+                        int(merch["entry"]), currency,
+                    )
+                    return _refused(name, STATUS_INTERNAL, f"price_type {currency}")
+                if _balance(player, currency) < price:
+                    return _refused(name, SHORT_STATUS[currency], f"{price} in {currency}")
+                _charge(session, pid, currency, price, commit=False)
+            granted = item.grant_prizes(
+                conn, cfg, pid,
+                [(item.CATEGORY_ITEM, int(merch["item"]), int(merch["amount"]))],
+                commit=False,
             )
-        conn.commit()
+            notify.items_changed(registry, session, granted["items"])
+            item.announce(registry, session, granted)
+            slots[index]["buy"] = 1
+            conn.execute(
+                "UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
+                (json.dumps(slots), pid, store),
+            )
+            if store == mystery.STORE and currency == CURRENCY_DIAMOND:
+                # Wave 8 A2, O-W8-2: carnival kind 11 counts diamond buys in the
+                # mystery merchant (store_info 2 特殊商店) only.
+                conn.execute(
+                    "UPDATE players SET mystery_diamond_buys_total ="
+                    " mystery_diamond_buys_total + 1 WHERE id = ?", (pid,),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         log.info("player %d bought merchandise %d (store %d slot %d) for %d in %d",
                  pid, int(merch["entry"]), store, index, price, currency)
         res = registry.message_class(name)(status=STATUS_OK)
