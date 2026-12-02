@@ -2254,6 +2254,92 @@ Copies (all in `C:/tmp/loa-run23a/`, never served from `data/`): `prep-c72.db` (
 `srv/probe_23a.py`. Frames: `C:/tmp/loa-run23a/frames/` (46 frames, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 23 (02-12-2026): Wave 8 carnival, goddess-trial coins, closed activities and the client patches
+
+Plan B2 Wave 8 C2 and ACC-W8. Server: `master` HEAD **`63bd04f`** (Wave 8 B1-B5, C1 `5841f5a`, and
+`63bd04f` store 7 in one transaction; 309 handlers), exported with `git archive HEAD` into
+`C:/tmp/loa-run23/srv/` (`settings.toml` copied from run 22's `C:/tmp/loa-run22/srv/`, no junctions, no
+reparse point under `C:/tmp/loa-run23`), served by run 8's `throwaway_server.py`. No repo code changed.
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `09:39:04` and the same at
+`10:14:09`; `data/player.db.pre-w8-acc` copied at `09:39` (same SHA-1). The AVD was not running; it was
+booted the section 4 way (`Start-Process` pid 29800, `qemu-system-x86_64` pid 42096) and left running.
+The rows ran from `09:49` to `10:13`. Single deliberate taps with a screenshot each, except typing
+sequences (field, text, enter) and back-navigation chains; no tap loop.
+
+**Step 0 (C2), patches 35 and 36 in the APK.** No reparse point under
+`client/android/app/src/main/assets` (checked before the rebuild). `py -3.14 -m client.build_assets`
+(`09:39:18`-`09:40:43`): **46 `patched` lines**, `FriendFindPanel.lua` three times (31, 34, 35) and
+`SociatyMainEmailDetailedPanel.lua` twice (36). `JAVA_HOME="C:/Program Files/Java/jdk-21.0.10"
+./gradlew.bat --no-daemon :app:assembleRelease` **BUILD SUCCESSFUL in 3 m**, APK 364,217,237 bytes
+(SHA-1 `d204377f...`), copied to `~/Downloads/LOA-private-release.apk`. `adb install -r`: Success
+(`09:44:04`-`09:44:10`), `firstInstallTime` 27-11-2026 11:25:39, **`lastUpdateTime` 02-12-2026
+09:44:09**. The installed `base.apk` (pulled back, same SHA-1) reads, with `zipfile`
+(`apkcheck.py`): `FriendFindPanel.lua:84` `createMMTextField(24, g_lan:getTxt("h05009"), ...`, `d00135`
+0 left, `:88` `setMaxLength(27)`; `SociatyMainEmailDetailedPanel.lua:64-71` the module table
+`mailSent`, `removeEventListener("5_2818", ...)`, `addEventListener("5_2818", function ...
+floatMsg2(g_lan:getTxt("h12042")) end, ...)`, then `sendMsg("5_2817", ...)` at `:71`;
+`ChangeNamePanel.lua` still holds `d00135` once.
+
+The copies (`mkprep.py`, all from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, level 72, VIP 0, 50,389
+diamonds, guild 1 `QADELETE`, arena rank 1805; each migrated by the export's `db.connect`;
+`QA-DELETE-ME-prep-copies.txt`, `QA-DELETE-ME-prep-c72-v.txt`): `prep-c72.db` unchanged, served as
+`throwaway-r23.db` for rows 1, 2, 6-10 (`server-r23`, launcher 45192 / listener 25912; after the
+restart `server-r23b`, 45316 / 24208); `prep-c72-a.db` `angel_money` 3000 and `prep-c72-a0.db` 0 for
+row 4 (`server-a` 22348 / 21608, `server-a0` 30536 / 41588); `prep-c72-t.db` an `angeltrials` row of
+01-12-2026 with points 1200, stars 35 for row 5 (`server-t` 26880 / 23656); `prep-c72-c8.db` a
+`carnival` row with `day1` 24-11-2026 and `carnival_claims` for the 30 done tasks of kinds 4-14
+except 10100 for row 3 (`server-c8` 37060 / 37568); `prep-c72-v.db` VIP 3 for row 2's energy step
+(`server-v` 33560 / 31832; deviation, below).
+
+**Outcome: every Wave 8 change works in the client. The carnival opens on day 1, claims and sells
+once, keeps its claims across a relaunch and a restart, counts an energy purchase, and mails its one
+unclaimed task once after its end; the goddess shop sells for coins; the goddess-trial mail 1160 pays
+once at login; the refused mass mail floats only its refusal; the Add Friend field names the friend;
+a bot's hero fights in the Divine Ruins to Victory. Row 6 has nothing to show: no closed id is
+reachable from the level-72 city (as run 23a). Server `Traceback|ERROR` 0 in all 14 logs, logcat
+`LUA ERROR` 0 and `FATAL` 0 in all 47 captures, no unanswered id.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | APK: patches 35 and 36 read back; 46 `patched`; city with no Lua error | **PASS** | Step 0 above. Login on `throwaway-r23` `09:49:53`, city at level 72, 50,389 diamonds, the Launch Carnival button under Ranking; server `angel trials for player 1 reset for 02-12-2026` (the C1 roll, no mail: points 0) and `player 1 starts the Launch Carnival, day 1 = 2026-12-02`. `LUA ERROR` 0. | `r0-01-launch`, `r0-02-city`, `logcat-r1-city.txt`, `build-assets.log`, `gradle.log`, `install.log`, `apkcheck-installed.txt` |
+| 2 | (B1) Carnival: day 1, claim 10100, day 5, day 7, half-price once, relaunch, energy +1 | **PASS** | City → Launch Carnival → `5_2581`, `key=5_2582 len=1400`; the window opens on **day 1**, "Event Time Left: 6 Days 19 Hour", Daily Login Gift **(1/1) Claimable**, tabs Daily Rewards / Main Story / Hero Level Up / Half-Price, red points. Main Story: "Clear Normal Dungeon: Chapter 1 - Death Mine" **Claimable** → tap → `09:50:47 INFO loa.carnival 5_2583 player 1 claimed carnival event 10100 (kind 5, 0 diamonds): [(20, 207000, 5)]`; Rewards popup **Soul Stone (Little Witch) 5**; logcat `5_2584 len=10`, two `5_2008`; `dbdiff`: `items` new `(207000, 5)`, `carnival_claims` new `(1, 10100, 1, ...)`. OK → the row moves to the end marked **已领取**. Half-Price: Rune Crystal (M) ×25, Now 5000 / Original 10000 → Flash Sale → `09:51:31 ... claimed carnival event 10300 (kind 1, 5000 diamonds): [(20, 1210, 25)]`; popup Rune Crystal (M) 25, header diamonds 50,389 → **45,389**; `dbdiff`: diamond 50389 → 45389, `items` new `(1210, 25)`. Second tap on the grey Flash Sale → the client's own float **"Already purchased. Come back next time!"**, no `5_2583` sent (capture: `5_2139`, `3_2009` only). A tap between the day 3 and day 4 tabs and then day 5 → **"Event not open yet"** (z00412) in the 0.4 s frames. Day 7 → the **"Launch Day 7 Free 3-Star Hero"** preview (Silver Dragon Princess, 70 soul stones, "5 Days 19 Hour" until opening). Relaunch → carnival: 10100 and 10300 `status 2`, `open_day 1` (logcat dump of `5_2582`); the Main Story and Half-Price red points gone. Energy: at VIP 0 the Buy Stamina dialog reads "Daily use limit reached (Used Today 0/0 times)", so the step ran on `prep-c72-v` (VIP 3): Buy Stamina 250 → 150 → OK → `10:12:44 INFO loa.buy player 1 bought 150 energy for 250 diamonds (1/3 today)`; DB `energy_buys_total` 1, carnival `energy_base` 0; carnival → `5_2582` event 40100 ("Buy Stamina 5 Times", day 4) **`progress 1`**, `status 0` (before: 0 in `logcat-r2-reopen.txt`). `LUA ERROR` 0. | `r2-01-carnival` to `r2-18-carnival-again`, `r2e-01-energy-dialog` to `r2e-03-carnival`, `logcat-r2-*.txt` (8), `logcat-r2e-*.txt` (3), `db-before-r2-claim.db`, `db-after-r2-claim.db`, `db-before-r2-buy.db`, `db-after-r2-buy.db`, `db-after-r2e-energy.db` |
+| 3 | (B1) Carnival end: `prep-c72-c8` | **PASS** | Login `10:09:57`: `loa.mail mail 3 (template 100340) delivered to player 1: [[20, 207000, 5]]`, `Launch Carnival of player 1 is over: 1 unclaimed tasks mailed`; the city has **no Launch Carnival button**. Mailbox: "Launch Carnival Reward Notice", From Princess Lia, Soul Stone ×5; opened: "Yesterday you completed the Clear Normal Dungeon: Chapter 1 - Death Mine quest in the Launch ..." with the stone ×5. Relaunch → `template 100340` still once in the log, `mails` 3 rows, `carnival` `(1, '2026-11-24', 0, 0, ended 1)`. | `r3-01-city` to `r3-04-relogin-city`, `logcat-r3-*.txt` (3), `db-after-r3-login.db`, `db-after-r3-relogin.db` |
+| 4 | (B2) Goddess shop: buy; 0 coins | **PASS** / short buy: **client refuses first** | `throwaway-a`: Shop → Angel Trial: header **3,000**; Soul Stone (Idol Angel) ×5 for 400 → Confirm Purchase → `10:05:15 INFO loa.shop player 1 bought merchandise 400000 (store 4 slot 3) for 400 in 52`; float **"Purchase successful"**, slot **Sold**, header **2,600**; logcat `5_2136 len=2`, two `5_2008`, `"angel_money" = 2600`; `dbdiff` `angel_money` 3000 → 2600, `items` new `(500000, 5)`. `throwaway-a0` (0 coins): Soul Stone (Frost Goddess) 600 → Confirm Purchase → **"Trial Coins Insufficient"** in the 0.4 s frame, no `5_2135` sent (capture: `3_2009` only), no server line (as run 23a). Store 21 not opened. | `r4-01-shop` to `r4-09-short-1s`, `logcat-r4-*.txt` (7), `db-before-r4-buy.db`, `db-after-r4-buy.db` |
+| 5 | (B2) Goddess-trial mail 1160 at login; a second login | **PASS** | Login on `throwaway-t` `10:07:26`: `angel trials for player 1 reset for 02-12-2026`, `mail 3 (template 1160) delivered to player 1: [[20, 1200, 60], [1, 0, 120000], [52, 0, 2100]]`, body `1|35|0`. Mailbox: "Angel Trial Ranking Rewards", From Angel Trial Commander; opened (scrolled): "Yesterday you ranked **No.1** in the Angel Trial. Your **35** remaining Stars were converted into **0** Gold", attachments 60 / 120000 / 2100. `angeltrials` → day 2026-12-02, points 0. Relaunch → `template 1160` once in the log, `mails` (1120, 1110, 1160). | `r5-01-city` to `r5-05-relogin-city`, `logcat-r5-*.txt` (3), `db-after-r5-login.db`, `db-after-r5-relogin.db` |
+| 6 | (B4) Closed activities | **NOT REACHABLE** (as run 23a) | Ranking (`5_2465`), VIP Pack ("Feature locked", nothing sent), Sign In (`5_2015`), Assistant (`5_2769`), Packs (7-Day Login, nothing sent), Growth (menu, nothing sent): no id of `activity.CLOSED_IDS` sent; `server-run activity: answering closed` lines 0. With `5_2581`/`5_2583` moved to `carnival`, no city button reaches a closed id at level 72 / VIP 0, so the 327974 header float was not seen in the client; it rests on the B4 test (`test_status_less_closed_answer_carries_327974_in_the_header`) and run 23a row (c2). | `r6-01-ranking` to `r6-06-growth`, `logcat-r6-*.txt` (6) |
+| 7 | (B3) Mass mail; a spaces-only mail | **PASS** | Guild → Lobby → own row → Mass Mail → `QADELETEw8mail` → Send → `09:57:03 INFO loa.mail mail 3 (template 101300) delivered`, `player 1 mailed guild 1 (1 members)`; logcat `id_5_2817`, `key=5_2818 len=0`; **"Guild mail sent!"** in the 0.5 s frame. Spaces-only → `09:57:35 WARNING loa.guild PresidentMassMailRes refused 327681: empty content`, `key=5_2818 len=0`; frames: **"Internal system error"** at 0.4 s, nothing at 1 s and 3 s, **no "Guild mail sent!" in any frame**. Mailbox: "QADELETEGuild Mail" From stefan; no second guild mail stored (`mails` 3 rows). | `r7-01-guild` to `r7-14-mailbox`, `logcat-r7-mail.txt`, `logcat-r7-spaces.txt`, `logcat-r7-mailbox.txt`, `db-after-r7-spaces.db` |
+| 8 | (B3) Add Friend hint; Profile rename | **PASS** | Friends → Add Friend: the field reads **"Enter the nickname of the friend to add"** (yellow, wider than the field; cosmetic, below). City avatar → Change Name: **"Up to 6 characters"**, "First rename is free". | `r8-01-friends` to `r8-04-rename`, `logcat-r8-*.txt` (2) |
+| 9 | (B5) Divine Ruins: hire a bot's hero, fight | **PASS** | Trial → Divine Ruins → Challenge → Floor 2 Guard (14643) → line-up Power 2000 → 佣兵 + → `5_2347`, `key=5_2348 len=346`; **Select Hero** lists six bot heroes (Will of Frost "Lunar Priestess 1804" 5724, Vampire Prince "Skeleton Archer ..." 6134, Amazon Huntress "Mermaid 1802" 5602, Night Watchman, Medusa, Chrono Empress). Will of Frost → check → OK → the card joins marked **R / Mercenary**, Power **7724**. Start Battle → tip → OK → `10:01:14 INFO loa.team 5_2327 hired hero 333000 of bot 2000001804 joins at position 6`, `team of 3 unit(s) [(4, 209000), (5, 210000), (6, 333000)]`, `key=5_2328 len=1060`; the fight shows the Will of Frost with an R card; auto → `10:01:31 INFO loa.godtower 5_2531 floor 5000100 team 0 won by player 1`; **Victory**, the mercenary on the end screen; back → the guard reads 已击败, cooldown 04:11. `LUA ERROR` 0. | `r9-01-trial` to `r9-12-back`, `logcat-r9-*.txt` (8), `db-after-r9-fight.db` |
+| 10 | Relaunch and server restart | **PASS** | Force-stop, server stopped (listener 25912), `db-before-restart.db`, restarted (`server-r23b`, listener 24208, `10:03`), relaunch → login, city, Launch Carnival → 10100 and 10300 `status 2`, `open_day 1`. `dbdiff.py`: `carnival`, `carnival_claims` (2 rows), `angeltrials`, `mails` (3 rows) identical; `players`: `energy_at` only (regen). | `r10-01-relaunch-city`, `r10-02-carnival`, `logcat-r10-*.txt` (2), `db-before-restart.db`, `db-after-r10-relaunch.db` |
+| 11 | Greps and the unanswered ids | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in all 14 server logs (`server-{r23,r23b,a,a0,t,c8,v}.{err,out}.log`); "undecodable" / "no handler" 0. Logcat `LUA ERROR` 0 and `FATAL` 0 in all 47 captures. WARNINGs: `PresidentMassMailRes refused 327681: empty content` once, and the five post-fight `5_2041 guide_id 10159/10330/10500/10540/10580 ... refused` (as run 23a d2). Sent ids without an answer key: `5_2039` (no Res; answered by the `5_2008` ident-10 push) and `150_2059` (sends nothing, logged), both by design; none new against run 22. | the logs above |
+
+Findings (no repo code was changed in this run):
+
+1. **The mass-mail float now follows the answer** (patch 36): success floats h12042, a refusal floats
+   only its header code. This is also the client-side proof of the listener rule now in
+   `docs/protocol.md` open question 1: a header refusal floats only for an id with a listener.
+2. **Energy purchases need VIP ≥ 1** (client data, "Used Today 0/0" at VIP 0); the carnival's kind-10
+   tasks cannot progress on a VIP 0 account. Deviation 1 below.
+3. Cosmetic: the Add Friend hint is wider than its field; a bot rent's "From <name> <rank>" line
+   overlaps the next card's in the hire selector; the carnival end mail's stock text says "Yesterday".
+4. On the level-72 test copy the day-1 stage tasks seen besides 10100 (Elite Chapter 1, Normal and
+   Elite Chapter 3, Normal and Elite Chapter 12) read "Go": those stages are not cleared on that copy
+   (data, not a defect).
+
+Deviations: (1) the energy sub-step of row 2 ran on a sixth copy, `prep-c72-v` (VIP 3), because VIP 0
+cannot buy energy; (2) the first "day 5" tap landed between the day 3 and day 4 tabs (same z00412
+float), so a second tap was made on day 5 itself; (3) row 6 could not show the 327974 float, as no
+closed id is reachable.
+
+Copies (all in `C:/tmp/loa-run23/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-c72-{a,a0,t,c8,v}.db`, `throwaway-{r23,a,a0,t,c8,v}.db`, `db-before-*.db`, `db-after-*.db`;
+`QA-DELETE-ME-prep-copies.txt`, `QA-DELETE-ME-prep-c72-v.txt`. Logs: `server-{r23,r23b,a,a0,t,c8,v}`
+(`.err.log`/`.out.log`), `logcat-*.txt` (47), `build-assets.log`, `gradle.log`, `install.log`,
+`apkcheck-installed.txt`, `sha1-before.txt`, `sha1-after.txt`; `base-installed.apk`. Helpers as run 23a
+with paths changed (`h.sh`, `c.sh`, `save.sh`, `start.sh` on `throwaway_server.py`, `stop.sh`,
+`snap.py`, `dbdiff.py`), plus `mkprep.py` and `apkcheck.py` (patches 35 and 36). Frames:
+`C:/tmp/loa-run23/frames/` (80 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

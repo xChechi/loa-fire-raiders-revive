@@ -271,6 +271,17 @@ contract stands.
    listener registered without `isRecError`, and it stops the loop over that id's other
    listeners. The framing change is in: see "Encode rule", offsets 16 and 20. The client
    fix is still a follow-up (`docs/TODO.md`).
+
+   **A header refusal floats only through a listener (Plan B2 Wave 8, 02-12-2026).** The
+   dispatcher floats the offset-20 code from inside its loop over the listeners registered
+   for that id (`net/MMMsgDispatcher.lua:98-116`, `isAlert`); an id with no listener floats
+   nothing, and a listener registered without `isRecError` gets the float instead of its
+   callback (`:98-127`). Evidence: run 22 row 4, where `PresidentMassMailRes` refused 327681
+   for a spaces-only mass mail and no frame showed a float, because nothing listened to
+   `5_2818`; and run 23 row 7 (`docs/dev-loop.md` §7), where client patch 36 registers a
+   one-shot `5_2818` listener and the same refusal floats "Internal system error" with no
+   "Guild mail sent!". So a handler that refuses through the header must answer an id the
+   client listens to; otherwise the refusal is silent.
 2. **The constant `1` at offset 6.** Present in every frame in both directions and
    accepted by the client in every response, but never sent as anything other than `1`,
    so what it means — protocol version, compression flag, connection kind — is unknown.

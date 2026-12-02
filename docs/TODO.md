@@ -219,6 +219,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             160 bought for type 61, counter 250 → 90, item +20, slot Sold; too little currency is
             refused by the client itself ("Artifact Essence Insufficient", nothing sent).
             Store 3 (type 51, arena coins) stays refused on purpose: it belongs to the arena wave.
+            **Stale (Wave 8 Triage, 02-12-2026):** store 3 sells now; `shop.CURRENCY_FIELDS` maps
+            type 51 to `players.arena_point` (short: `STATUS_NOT_ENOUGH_ARENA_COIN`).
       - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
             `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never
@@ -325,7 +327,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             patch saying friends are not available; or leave it for Wave 6. Owner's call.
       - [ ] **Ancient arena mails 1170 (best rank) / 1171 (daily rank at 21:00) are never sent**
             and the plan has no rule for them (`plan:90` ties 1171 to store 10, likely misplaced).
-            Mirror the arena's daily 1110? Owner's call.
+            Mirror the arena's daily 1110? Owner's call. **Corrected (Wave 8 Triage, 02-12-2026):**
+            1171 is sent by `arena.roll_day` (`arena.py:223, 260-262`); only 1170 is never sent.
       - [x] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
             any rank in `[0.7·rank, rank)`, not only the four offered (`toparena.py:457-460`).
             Closed by `a1a07f9` (`top_arena.offered`); run 22 row 5 on the emulator.
@@ -373,8 +376,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **`5_2140` is safe only while the client's unlock matches `function_unlock(10040)`**; a
             change on either side reopens it.
       - [ ] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
-      - [ ] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
+      - [x] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
             level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
+            Out (Wave 8 Triage, O-W8-10): unreachable while a guild starts at level 1; it follows the
+            owner's guild-level question O-W5-7.
       - [x] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
             added; `PATCHES` has 42 entries). Since patch 34 (`e34a86e`) the count is **44** (run 22).
       - **Run 20 (01-12-2026, `d340f6d`, `docs/dev-loop.md` §7):** C2 built and installed (42 `patched`,
@@ -425,19 +430,22 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       ("QADELRNGuild Mail"), the ancient-arena offer (open, refresh, reopen, fight, restart), the banquet
       after `b53f342`, relaunch and restart: all PASS. Server `Traceback|ERROR` 0, `LUA ERROR` 0. Ready
       for Stefan's emulator pass. **Open from run 22:**
-      - [ ] **A refused mass mail floats "Guild mail sent!"** and no refusal float: the client floats
+      - [x] **A refused mass mail floats "Guild mail sent!"** and no refusal float: the client floats
             h12042 before the answer (`SociatyMainEmailDetailedPanel.lua:64-67`) and the header 327681
             ("Internal system error", spaces-only content, `5cbfbde`) showed in no frame at about 0 s,
-            1 s and 3 s. Nothing is stored. Needs a client patch if it matters.
+            1 s and 3 s. Nothing is stored. Needs a client patch if it matters. Closed by patch 36
+            (O-W8-8); run 23 row 7: a spaces-only mail floats "Internal system error" only.
       - [ ] **A mass mail containing `|` shows only its part before the first `|`**: `MMTools:getResultTxt`
             (`utils/MMTools.lua:2437-2470`) splits template and fill on `|` (the body template has one
             slot). Client behaviour, no fix (Wave 7 B1 render note).
-      - [ ] **The Add Friend field still reads "Up to 6 characters"** after patch 34 (field placeholder,
+      - [x] **The Add Friend field still reads "Up to 6 characters"** after patch 34 (field placeholder,
             not the check); a bot name of up to 27 is accepted. Cosmetic; a text patch if wanted.
-      - [ ] **`151_2037` (cross-server shop tabs, stores 15-18) gets the zero stub**: sent when such a tab
+            Closed by patch 35 (O-W8-7); run 23 row 8.
+      - [x] **`151_2037` (cross-server shop tabs, stores 15-18) gets the zero stub**: sent when such a tab
             opens in the all-shops window (`view/ui/AllShopUI.lua:597-615`), functions 10700/10710 unlock at
             level 75; the stub hands `max_point_rank = now_master_rank = 0` to
             `StoreDataHelp:getCrossShopData`, which marks rows by `min_rank`. Not traced (Wave 7 Triage).
+            Out (Wave 8, O-W8-10): no currency 72/73 exists to spend there.
       **Status 01-12-2026 (run 23a = Wave 8 A1 in `docs/dev-loop.md` section 7; export of `cad2002`,
       `data/player.db` SHA-1 unchanged):** B1, B2, B4 (no exceptions) and B5 are built. The carnival
       window draws a full `5_2581` answer and `5_2583` arrives as `{event_id}` (the popup shows the
@@ -447,6 +455,34 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       line-up and reaches `5_2327` as `renter` 2000001804 / `renter_units[6]`, but B5 must also put the
       hired hero's fight unit at position 6 in `team_base.units` (without it `BattleUnit.lua:3703`
       raises and the battle never starts; with it the fight runs to Victory).
+      **Run 23 (02-12-2026, Wave 8 C2 and ACC-W8, export of `63bd04f`, `docs/dev-loop.md` §7;
+      `data/player.db` SHA-1 unchanged):** APK with patches 35 and 36 built and installed (46
+      `patched`, `lastUpdateTime` 02-12-2026 09:44:09). Carnival (claim, half-price buy, day 5/7,
+      relaunch, energy progress), carnival end mail 100340 once, goddess shop (buy; short buy refused
+      by the client), goddess-trial mail 1160 once, mass-mail float after the answer, Add Friend hint,
+      bot mercenary to Victory, relaunch and restart: all PASS. Closed activities: no closed id is
+      reachable from the level-72 city (as run 23a), so the B4 header float was not seen in the
+      client. Server `Traceback|ERROR` 0, `LUA ERROR` 0, no unanswered id. Ready for Stefan's
+      emulator pass. **Open from Wave 8 (review notes and run 23):**
+      - [ ] **A carnival failure inside `player.build_query_myself_res`** (e.g. bad data in
+            `settle_end`) propagates and blocks QueryMyself, so login, for that player. Fail-loud by
+            plan; no stock trigger found.
+      - [ ] **A corrupt goddess-trial config** (no rank award 1, or no `ANGELTRIALS_GOLD_PER_STAR`)
+            makes the day reset raise on every `load_state`, which locks the trial for that day.
+      - [ ] **`buy.buy_energy` still spends the diamonds and adds the energy in two commits**
+            (`db.spend` commits, then `conn.commit()`); not one transaction.
+      - [ ] **O-W8-2 kind 4, owner decision pending:** a player who returns after the carnival's end
+            gets every unclaimed daily-login reward mailed (100340), including days not logged in,
+            because kind 4 counts as done once its day is open.
+      - [ ] **`server/modules/guild.py:160-162` docstring is stale after patch 36** ("Nothing listens
+            to 5_2818 ... the 'sent' one"): the client now registers a one-shot 5_2818 listener and
+            floats h12042 only on success. Outside every Wave 8 file set; a docstring fix.
+      - [ ] Cosmetic (run 23): the Add Friend hint "Enter the nickname of the friend to add" is wider
+            than the field and runs past its right edge (row 8); a bot rent's "From <name> <rank>" line
+            overlaps the next card's in the hire selector (row 9); the carnival end mail says "Yesterday
+            you completed" (stock 100340 wording).
+      - [ ] Energy purchases (carnival kind 10) need VIP ≥ 1: at VIP 0 the Buy Stamina dialog reads
+            "Daily use limit reached (0/0)" (client data); run 23 checked the progress on a VIP 3 copy.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -512,3 +548,7 @@ because `git worktree remove` deletes through them. Tests:
 - `QuerySelfTeamRes` has no `status` field, yet the client branches on `msg.status`: the native layer supplies 0
   from the header, so an empty zero-stub answer takes the SUCCESS branch and dies in `LineTeam.lua:34` instead of
   floating `x01025`. Same mechanism as the 327682 LoginRes finding.
+- A header refusal (flag 2 at offset 16, the code at 20) floats only through a listener registered for
+  that id: the dispatcher floats the code from inside its loop over the id's listeners
+  (`MMMsgDispatcher.lua:98-116`, `isAlert`). An id with no listener floats nothing (run 22 row 4,
+  `5_2818` before patch 36; run 23 row 7 after it).
