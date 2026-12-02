@@ -390,11 +390,6 @@ def handlers(
             match_state=MAGIC_STATE_OFF_SEASON
         )
 
-    def season_state(session: Session, req):
-        return registry.message_class("TounamentQuerySeasonStateRes")(
-            season_state=0, season_state_end_time=0
-        )
-
     def level_reporters(session: Session, req):
         """5_2623 LevelReporterQueryReq (DesFlagPanel.lua:62-63): other
         players' clears of a stage. The listener draws cells only `if
@@ -532,5 +527,4 @@ def handlers(
         (5, 2801): push_messages,
         (5, 2943): bt_cards,
         (153, 2001): magic_state,
-        (151, 2041): season_state,
     }

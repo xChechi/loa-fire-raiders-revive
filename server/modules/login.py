@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 from server import db
 from server.config import Config
-from server.modules import activity, angeltrial, arena, checkin, level
+from server.modules import activity, angeltrial, arena, checkin, level, tourmaster
 from server.net.registry import Registry
 from server.net.server import Handler, Session
 from server.settings import Settings
@@ -157,6 +157,9 @@ def handlers(
         # The goddess trial's 05:00 reset and its rank mail 1160 (O-W8-4); a
         # no-op for a player without an angeltrials row.
         angeltrial.roll_day(conn, cfg, player_id, now_of())
+        # The tournament's score-end qualification and master-end settlement
+        # mails; a no-op for a player without a tournament row.
+        tourmaster.roll_season(conn, cfg, player_id, now_of())
 
     def login(session: Session, req):
         # STATUS_NO_ROLE never reaches the client's gate, so the server creates

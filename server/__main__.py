@@ -15,7 +15,7 @@ from server.modules import (
     friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
     hero, herodevelop, herotrial, level, login, mail, memory, mercenary, mojun,
     otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet, starsoul,
-    team, toparena, train, upgradesoul,
+    team, toparena, tourboard, tourmaster, tourpoint, train, upgradesoul,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -119,6 +119,10 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(mercenary.handlers(registry, settings, conn, cfg))
     # Wave 8 (plan 2026-12-01, C1).
     handlers.update(carnival.handlers(registry, settings, conn, cfg))
+    # Wave 9 (plan 2026-12-02, C1).
+    handlers.update(tourpoint.handlers(registry, settings, conn, cfg))
+    handlers.update(tourmaster.handlers(registry, settings, conn, cfg))
+    handlers.update(tourboard.handlers(registry, settings, conn, cfg))
     return handlers
 
 

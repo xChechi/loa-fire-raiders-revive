@@ -702,13 +702,15 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     (registered in C1): 286; Wave 6 C1 registers friends (8), picnic (6) and
     mercenary (5) and answers 150_2071 (otherplayer) and 211_2257
     (fightreport): 286 + 19 + 2 = 307; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
-    Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309."""
+    Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
+    Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
+    tournament ids: 325."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 309
+    assert len(handlers) == 325
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -749,8 +751,10 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # (run 17); its 5_2619, 5_2613 and 5_2611 moved to friends (Wave 6 B1);
     # Wave 6 B2's 11_2001 and 11_2019 (chat); and the 19 keys of the three
     # Wave 6 modules (WAVE6_IDS); Wave 8 C1 moves 5_2581 and 5_2583 out of
-    # the 222 (activity) into carnival (WAVE8_IDS).
-    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 == 309
+    # the 222 (activity) into carnival (WAVE8_IDS); Wave 9 C1 moves 151_2041
+    # out of the 222 (player) into tourpoint and registers 16 tournament ids
+    # (WAVE9_IDS).
+    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 == 325
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -788,8 +792,10 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     assert reg.name_for(5, 2605) == "FriendAddReq"
     assert reg.name_for(5, 2607) == "FriendDelReq"
     # 307 after Wave 6 C1; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
-    # Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309.
-    assert len(handlers) == 309
+    # Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
+    # Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
+    # tournament ids: 325.
+    assert len(handlers) == 325
 
 
 # Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
@@ -814,7 +820,78 @@ def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
     for key in ids:
         assert key not in closed
         assert handlers[key].__module__ == "server.modules.carnival"
-    assert len(handlers) == 309
+    assert len(handlers) == 325
+
+
+# Every id the three Wave 9 tournament modules register (plan 2026-12-02,
+# C1): B1 tourpoint (151_2041 moved from player), B2 tourmaster, B3 tourboard.
+WAVE9_IDS = {
+    "tourpoint": [(151, 2001), (151, 2003), (151, 2005), (151, 2009), (151, 2013),
+                  (151, 2015), (151, 2041)],
+    "tourmaster": [(151, 2029), (151, 2035), (151, 2011), (151, 2017), (151, 2021)],
+    "tourboard": [(151, 2019), (151, 2025), (151, 2031), (151, 2033), (151, 2037)],
+}
+
+
+def test_build_handlers_covers_wave9_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+    from server.modules import player
+
+    ids = [k for keys in WAVE9_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 17
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE9_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}"
+    assert (151, 2041) not in player.handlers(reg, settings, conn, cfg)
+    assert handlers[(151, 2041)].__module__ == "server.modules.tourpoint"
+    assert len(handlers) == 325
+
+
+def test_login_rolls_the_tournament_season(reg, settings, cfg) -> None:
+    from datetime import datetime
+
+    from server.modules import tournament
+
+    # Thursday 03-12-2026: the score phase ends at 22:00 (plan B2 Wave 9).
+    clock = [datetime(2026, 12, 3, 12, 0).timestamp()]
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+
+    def qualified():
+        return conn.execute(
+            "SELECT COUNT(*) FROM mails WHERE player_id = ? AND entry = ?",
+            (pid, tournament.MAIL_QUALIFIED),
+        ).fetchone()[0]
+
+    # Without a tournament row the roll is a no-op and makes none.
+    assert conn.execute(
+        "SELECT 1 FROM tournament WHERE player_id = ?", (pid,)).fetchone() is None
+    tournament.load(conn, cfg, pid, clock[0])
+    conn.execute("UPDATE tournament SET point = 5000 WHERE player_id = ?", (pid,))
+    conn.commit()
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert qualified() == 0  # before the score end: nothing decided
+    clock[0] = datetime(2026, 12, 3, 22, 5).timestamp()
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert qualified() == 1
+    row = conn.execute(
+        "SELECT decided, master_rank FROM tournament WHERE player_id = ?", (pid,)
+    ).fetchone()
+    assert int(row["decided"]) == 1 and int(row["master_rank"]) > 0
+    assert not conn.in_transaction
 
 
 def test_login_rolls_the_goddess_trial_day(reg, settings, cfg) -> None:
