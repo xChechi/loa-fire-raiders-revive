@@ -2551,6 +2551,120 @@ Copies (all in `C:/tmp/loa-run24/`, never served from `data/`): `prep-c72.db` (r
 target time), plus `mkprep.py`, `hcount.py`, `ownpower.py` and `srv/acc_24.py`. Frames:
 `C:/tmp/loa-run24/frames/` (111 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 25a (03-12-2026): guild levels 15-30, the banquet research, the vault dummy and refusals, and the carnival push (Plan B2 Wave 10 A1)
+
+Server: `master` HEAD **`a224a04`** (after ACC-W9), exported with `git archive HEAD` into
+`C:/tmp/loa-run25a/srv/` (`settings.toml` copied from run 24a's export, no junctions). The launcher is
+`srv/probe_25a.py`, run 8's `throwaway_server.py` plus canned handlers **in the export only**
+(`QA-DELETE-ME-probe_25a.txt`), flags as the plan: `tech18` (`5_2409`/`5_2417` carry
+`tech_picnic_small_effect 0`, `_big_effect 1`; `5_2435` answers 970 / 4850), `dummy` (`5_2653` appends
+`{6990100, 0, 0}`; `5_2655` for 6990100 the six npcs at full HP; `5_2657` for 6990100 `damage 5000,
+score 50`, prizes 100 × category 70 in the Res only, one `fightreport.save` report of fight type 20),
+`joinday` (`5_2657` → `session.reply_status = 338008`, empty Res), `car` (`5_2039` → slots `{14: 1,
+19: 0}`; after a `5_2581` answer, the next `5_2039` also queues one ident-18 push `{refer 10110, flags
+0b10, data [1]}`), and always `5_2669` → `session.reply_status = 338007`, empty Res. Flag `invitee` was
+added during row (c) (deviation 1). The handlers were dry-run offline first (`dry.py`, scratch copies
+since deleted). No repo code changed, no APK rebuild (installed `lastUpdateTime` 02-12-2026 09:44:09,
+run 23's). AVD `LOA_API30` was running and is left running; the app was force-stopped between rows and
+at the end. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `03-12-2026 08:56:24`
+and the same at `03-12-2026 09:41:22`; `find .stock data -name "*.db" -size 0` prints nothing. The rows
+ran from `09:07` to `09:41`.
+
+The copies (`mkprep.py`, all from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, unchanged; each migrated
+by the export's `db.connect`; one `QA-DELETE-ME-prep-<n>.txt` each). `SELECT * FROM guilds` on
+`prep-c72` already holds the player's guild (`1, QADELETE, level 1, created 1796030438`), so `prep-g.db`
+is that copy migrated, with no client create. `prep-g15.db` level 15 plus a `guild_daily` row of
+2026-12-03 with `activity` 10000 (rows a and b); `prep-g22.db`, `prep-g30.db` levels 22 / 30;
+`prep-g18.db` level 18, VIP 4; `prep-gve.db` a `gve` row of 2026-12-03 at chapter 6010000, `used` 0, and
+the 7 `chapter_levels` at progress 1.0, prize_status 2 (chapter progress 1.0); `prep-car.db` a
+`carnival` row with `day1` 2026-12-02 (open_day 2). The undone event is **10110** "Clear Elite Dungeon:
+Chapter 1 - Death Mine" (day 1, kind 5, num 1, progress 0), the first undone kind-5/6 event of day 1.
+
+| Log | Copy | Flags | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-g15` | `throwaway-g15` | none | 29256 / 7008 | a (15), b |
+| `server-g22` | `throwaway-g22` | none | 48816 / 8848 | a (22) |
+| `server-g30` | `throwaway-g30` | none | 43808 / 5256 | a (30) |
+| `server-g18` | `throwaway-g18` | `tech18` | 22612 / 41068 | c (first try) |
+| `server-g18b` | `throwaway-g18b` | `tech18,invitee` | 15464 / 42188 | c |
+| `server-gve` | `throwaway-gve` | `dummy` | 39324 / 48936 | d1, d2 |
+| `server-jd` | `throwaway-jd` (from `prep-g`) | `joinday` | 20992 / 8276 | d3 |
+| `server-car` | `throwaway-car` | `car` | 28568 / 15896 | e |
+
+Every listener was killed with `stop.sh`; all eight launchers were gone at the end.
+
+**Outcome: (a) PASS, no level cap. (b) PASS. (c) PASS for the display (970 / 4850 shown, the cook
+dialog's "Tech Bonus +1", Effect +60 → +66), but a guild of one cannot open a Deluxe banquet in the stock
+client while `5_2602` is empty (finding 1). (d1) PASS: 338007 floats, no d00151. (d2) PASS. (d3) PASS.
+(e) slot 14 lights the city button; `5_2039` does not poll while the carnival window is open, so the
+ident-18 push never reaches the window. Server `Traceback|ERROR` 0 in all 16 logs, logcat `LUA ERROR` 1
+(row c first try, the stock invite panel) in 45 captures, `FATAL` 0.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | Stock handlers at guild level 15, 22, 30: scene, Academy, research lists, one gold donation, the wharf, 公会争霸 | **PASS** | **15:** Guild → `5_2409`, `5_2410(311)`; the scene draws Lobby, Guild Vault, Notice Board, Hall of Merit, Mercenary Camp, Banquet Hall, Shop, Training Grounds and **Academy**; Guild Clash stands grey. Academy → `5_2461`, `5_2462(28)`: Training Grounds open, Lobby "unlocks at Guild Lv.17", Mercenary Camp Lv.20, Banquet Hall Lv.18, Docks Lv.22. Training Grounds → EXP Bonus / Rolling in Gold LV.1 → Contribute → Gold Donation 40000 → "Donate 40000 Gold?" → OK → `5_2463`, `5_2464(11)`, `09:09:17 INFO loa.guild player 1 donated 40000 (GUILD_TECH_DONATE_GOLD) to tech (11000, 3): level 1 exp 3, +300 guild_money`; the popup shows EXP **3/60**, Daily Donation **4/5**, gold 21,039,927 → **20,999,927**. `dbdiff`: `gold` −40000, `guild_money` 0 → 300, `guild_techs` new `(1, 11000, 3, 1, 3)`, `guild_daily.gold_donations` 0 → 1. **22:** the **Docks** ship is drawn (far left of the scene). Tap → `150_2001`, `09:14:31 INFO loa.net no handler for 150_2001 SpardaQueueReq, answering a zero stub`, `150_2002(0)`; **nothing opens, no mask, no float** (frames at 2 s, 6 s, then a second tap with 1/10/20/21/23 s); the scene stays usable. The wharf opens `Sociaty_Wharf2` with no data, so `openGuildBattleScene2` builds no wait mask (`guildBattleSceneData` nil, `type/FunctionType.lua:1713-1714`) and only sends `150_2001`; status 0 makes the `150_2002` listener wait for a `150_2004` that never comes (`:909-914`), harmlessly. Academy → `5_2462(132)`: all five lines open (Lobby, Training Grounds, Mercenary Camp, Banquet Hall, Docks); Docks shows Assault/Power LV.1 0/200, 0/240; Banquet Hall shows **Banquet Discount** "reduced by 3%" (next 6%) and **Sauce Upgrade** "Common Banquet +0, Deluxe Banquet +1" (next +1/+1). **30:** **Guild Clash** drawn in colour. Tap → `152_2001`, `152_2003` (zero stubs, `152_2002(8)`, `152_2004(8)`): a crusade map opens (fog, every node "0/0", "Off-season ends in:00:00:00", "This round's Guild War rewards have been sent by mail", 赛程/排行/阵容/培养/战功兑换); back → the guild scene, no error. Academy at 30: the same five lines, Mercenary Camp's two lines draw. `LUA ERROR` 0. | `a15-02-guild-scene` to `a15-10-scene`, `a22-01-scene` to `a22-10-banquet-tech`, `a30-01-left` to `a30-05-merc-tech`, `logcat-a15-*`, `logcat-a22-*`, `logcat-a30-*`, `db-before-a15-donate.db`, `db-after-a15-donate.db` |
+| (b) | Lobby box panel at `activity` 10000 on `prep-g15` | **PASS** | Lobby: "QADELETE Level: 15, Players: 1/32", member row "stefan Leader Online **10000**"; the top bar "Guild Activity 0/10000" is the guild exp (exp 0, 10000 to level 16), not `tdy_total_actives` (logcat `"tdy_total_actives" = 10000`). Chest → "Daily Guild Activity Rewards", **"Today's Total Activity: 10000"**, box 10000 **Claim** lit, 20000 and 40000 未达成. Claim → `5_2475`, `5_2476(29)` + three `5_2008`, `09:11:30 INFO loa.guild player 1: guild active reward 0 (10000 activity)`; the **Rewards** float (Common Rune Spirit Stone ×2, Gold 60000, crystal 30), box 1 stamped 已领取, gold 20,999,927 → 21,059,927. `dbdiff`: `gold` +60000, `guild_money` 300 → 330, `items` new `(…, 1230, 2)`, `guild_daily.active_rewards` 0 → 1. | `b-01-lobby`, `b-02-boxes`, `b-03-claim-1s`, `b-03-claim-3s`, `logcat-b-*`, `db-before-b-claim.db`, `db-after-b-claim.db` |
+| (c) | `tech18` on `prep-g18`: prices, Deluxe create, one cook, the shown gain | **PASS** (display) / Deluxe host **blocked by the stock client** without deviation 1 | `PROBE 5_2409 player 1: tech_picnic 0/1 (guild level 18)`. Banquet Hall → `5_2435`, `5_2436(22)`, `PROBE 5_2435 ... prices [(1, 970), (2, 4850)]`: **Common Cost 970, Deluxe Cost 4850**. Deluxe Host → "Hosting a banquet will **4850 Diamonds** / Start the banquet?" → OK → the client sends **`5_2601`** (mode 2 always opens the invite panel, `SociatyPartyRenderBox.lua:298-304`), `5_2602(0)`; "Guild Invite, Invites Left: 3/5" → Invite → **`LUA ERROR: ...SociatyPartyInvitationPanel...:154: bad argument #1 to 'pairs' (table expected, got nil)`** (`getSelectedInfo` ← `onClickOkBtn`), no `5_2437`; the panel stays; X closes it. An empty `5_2602` decodes as `msg.invitees` nil, so the panel's ctor skips `updateUI` and `selectedList` is never made (`SociatyPartyInvitationPanel.lua:32-44, 86-94, 151-160`). **Second try** (`server-g18b`, flags `tech18,invitee`, a fresh copy): `5_2602(24)` with one row, "Invites Left: 0/5", Invite → `5_2437`, `5_2438(0)`, `09:25:59 INFO loa.picnic player 1 opened a mode-2 banquet at grill 2 for 5000 diamonds` (the stock create charges 5000; the probe only changed the display), "Banquet Chest sent to your Bag.", "Banquet in Progress", **Effect +60**. Sauce → "Spend 10000 Gold to add ingredients to the banquet? Stamina gained will increase by **6**. **(Tech Bonus +1)**" → OK → `5_2441`, `5_2442(8)`, `09:26:32 ... cooked banquet 2 (1/10) for 10000 gold`; **Effect +66**, Cooking Log "stefan added sauce. Effect + when eaten **6**". `dbdiff`: `diamond` 50389 → 45389, `gold` +300000 (chest) −10000, `items` (chest), `picnics` new `(1, 1, 2, 2, …, 1)`, `picnic_daily` new. | `c-02-banquet` to `c-05-invite-5s`, `logcat-c-05-invite.txt`, `c2-02-invite` to `c2-05-cooked-2s`, `logcat-c2-*`, `db-before-c-create.db`, `db-after-c-invite-error.db`, `db-before-c2-create.db`, `db-after-c2-cook.db` |
+| (d1) | `prep-gve`: picker → chapter 6010000 (passed) | **PASS** | Vault: Chapter 1 "Hidden Village" 100% 已通关, Chapter 2 "Not Today's Guild Target". 攻击目标 → "Next Day's Target" with Chapter 1 and Chapter 2 (tick on 2). Tick Chapter 1 → OK → `5_2669`, `5_2670(0)`, `PROBE 5_2669 player 1: chapter 6010000 refused 338007 in the header`; the float **"Chapter already cleared"** (338007), **no d00151**; the picker **stays open** with the tick on Chapter 1 (local), closed with X. | `d1-01-picker`, `d1-03-ok-1s`, `d1-03-ok-3s`, `logcat-d1-03-ok.txt` |
+| (d2) | `dummy`: list, item, detail, fight, end, back | **PASS** | Chapter 1 → `5_2653`, `5_2654(160)`, `PROBE 5_2653 ... 8 levels, dummy 6990100 appended`. Scrolled to the end: Village Guard, Village Elite Guard, then an **8th item "Training Dummy"** (badge 简单, the dummy art, **no progress bar**, "Rec. Power 9426", "Points Multiplier x1"). Tap → `5_2655`, `5_2656(164)`, six npcs at 2,000,000,000: **"Training Dummy"** detail, BOSS!, six dummies with full bars, rules "Current stage grants a 1x points bonus", Challenge. Challenge → line-up (Power 5000, the client's file) → Start Battle → `5_2657`, `5_2658(41)`, `PROBE 5_2657 player 1: dummy fight, units [502000, 206000, 315000, 0, 210000, 309000, 209000], report 12`, then `211_2251`, `211_2252(3622)`: the **fight replays** against six dummies for the full 2:30 (the HUD counts the client's own simulation: 161,662 round damage and 1,616 points at 00:53); end screen **"Battle Over", Round Damage 5000 (half under the "1x Points" badge), Points Earned 50, Obtained 100** (the category-70 coin). Continue → `5_2409`, `5_2655`: back on the Training Dummy detail. `LUA ERROR` 0; eight `5_2041` guide refusals after the replay (as runs 23a-24). | `d2-01-levels` to `d2-07-back`, `logcat-d2-*` |
+| (d3) | `joinday`: Challenge a level | **PASS** | `throwaway-jd`: the gve row rolled to 2026-12-03, Chapter 1 at 0%. Village Vanguard → detail → Challenge → line-up → Start Battle → `5_2657`, `5_2658(0)`, `PROBE 5_2657 player 1: level 6011001 refused 338008 in the header`; the float **"You can't join the Guild Vault on the day you join a G[uild]"** (338008), no Lua error, **the line-up screen stays open and usable** (no fight, no mask); back → the level detail. `gve.used` stays 0. | `d3-01-levels` to `d3-05-back`, `logcat-d3-*` |
+| (e) | `car` on `prep-car`: window, the next poll, close, the city button | **slot 14 PASS / ident 18 not deliverable** | Login: `PROBE 5_2039 player 1: slots {14: 1, 19: 0}` (09:36:41); the city **Launch Carnival button carries a red dot**. Run 25a's g15 login (stock `5_2039`, slot 19 only, a carnival row with done events) shows the same button with **no dot**. Launch Carnival → `5_2581`, `5_2582(1400)` (`PROBE 5_2581 ... open_day 2, event 10110 [(0, 0)]`, 09:37:08); day 1 → Main Story Dungeon: "Clear Elite Dungeon: Chapter 1 - Death Mine (0/…" **Go**. Window open from 09:37:08 to 09:39:19: **no `5_2039` sent** (logcat 09:37:49-09:39:08 holds only `3_2009`/`5_2139`; the panel polls only while `isVisible()`, `GameToolsBtnPanel.lua:105-121`). Closed at 09:39:19 → the next poll at client 09:39:36 (server 09:39:39 `PROBE 5_2039 ... ident-18 push True (window opened True)`), `5_2008(31)` + `5_2008(23)` = ident 10 and **ident 18** (logcat dumps `"ident" = 18`) with the window closed, so no listener; no error, the dot stays. Reopen → the button's own `5_2039` goes out **before** `5_2581` (sent `5_2039 … 5_2581`), so a push on it would also land before the window listens; row 10110 still **Go (0/…)**. | `e-01-city` to `e-08-reopen-dungeon`, `logcat-e-*` |
+| greps | Server and logcat | server 0 / logcat 1 | `grep -cE "Traceback\|ERROR"` = **0** in all 16 `server-*.{err,out}.log`; "undecodable" 0; "no handler" 3 (row a: `150_2001` at 22, `152_2001`/`152_2003` at 30, by design). WARNINGs other than `PROBE`: the post-replay `5_2041` guide refusals (10159/10330/10500/10540/10580). Logcat `FATAL` 0 in all 45 captures; `LUA ERROR` 1 in `logcat-c-05-invite.txt` (above), 0 elsewhere. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) every tap harmless → no cap (O-W10-3 default).** B1 builds `_add_guild_exp` with top
+   `GUILD_MAX_LEVEL` and no `MIRROR_LEVEL_CAP`; `test_mirror_stops_at_the_cap` is not written. Noted
+   for Wave 12/14: at 22 the Docks tap sends `150_2001` and waits silently on the zero stub; at 30 Guild
+   Clash opens an empty off-season crusade map on the `152_2001`/`152_2003` stubs.
+2. **(b) and (c) pass → B1 and B2 as planned.** The box panel lights box 1 from `tdy_total_actives`
+   and the claim floats the drop. The client shows the server's 970 / 4850 and adds the cook extra from
+   `tech_picnic_big_effect` (+1 → 6 per cook, Effect 60 → 66), so B2 and C1's `tech_picnic_*` fill are
+   what the client draws. **B2 note:** the Deluxe host path goes through `5_2601`; with today's empty
+   `5_2602` a guild of one cannot send `5_2437` mode 2 at all (finding 1), which B2's Deluxe settle
+   cannot be seen past in ACC-W10 until that is closed.
+3. **(d1) the listener is skipped (no d00151) → B3 commit 3 as planned, B4 dropped** (no patch 37, no C2
+   APK build). The picker stays open after the refusal.
+4. **(d2) passes → the B3 dummy commit is built.** The dummy item draws without a progress bar and with
+   the stage's Rec. Power, the detail draws six full-HP npcs, the report replays and the end screen
+   shows the Res's damage, score and prize.
+5. **(d3) floats cleanly → header refusal (O-W10-7).** B3 commit 2 sets `session.reply_status` 338008
+   with an empty `GuildlevelFightRes`; the client stays on the line-up.
+6. **(e) no poll while the window is open → the B5 ident-18 commit is dropped; slot 14 is built** (it
+   puts the dot on the city Launch Carnival button). TODO records the ident-18 drop.
+
+Findings (no repo code was changed):
+
+1. **A guild of one cannot host a Deluxe banquet in the stock client.** Mode 2 sends `5_2601`; the
+   server's `5_2602` is empty (`picnic.invitees`), the Lua gets `msg.invitees` nil, the invite panel never
+   builds `selectedList`, and Invite raises at `SociatyPartyInvitationPanel.lua:154` without sending
+   `5_2437`. One invitee row (the player, `can` false) is enough: the panel reads "Invites Left: 0/5"
+   and Invite sends `5_2437` with no ids. Common banquets are not affected (mode 1 sends `5_2437`
+   directly). Not in any Wave 10 task's file set; recorded for the owner.
+2. The vault fight HUD counts the client's own simulation (161,662 damage / 1,616 points against six
+   2,000,000,000-HP dummies); only the end screen shows the server's 5000 / 50.
+3. Cosmetic: the dummy end screen's "1x Points" badge covers the damage number; the Lobby bar labelled
+   "Guild Activity" is the guild exp.
+
+Deviations: (1) row (c): the probe gained a flag `invitee` (`5_2601` answers one invitee, the player
+with `can` false) after the first try raised in the stock invite panel; the row was re-run on a fresh
+copy (`throwaway-g18b`); the stock create charged 5000, not the displayed 4850, as the probe only
+changed the display; (2) `prep-g.db` is `prep-c72` migrated, with no client create (the copy already
+holds a guild); (3) (d3) ran on `throwaway-jd` from `prep-g` (the vault day rolled, every level open),
+since every level of `prep-gve` is passed and has no Challenge; (4) row (e): the window was closed at
+09:39:19 after 2 min 11 s without a poll, and the one ident-18 push went out on the next poll with the
+window closed; whether a pushed row turns claimable was therefore not seen; (5) the Docks were tapped
+twice (the second time with frames to 23 s, to look for the 20 s timeout float the Lua does not reach).
+
+Copies (all in `C:/tmp/loa-run25a/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-{g,g15,g22,g30,g18,gve,car}.db` (`prep-sha1.txt`), `throwaway-{g15,g22,g30,g18,g18b,gve,jd,car}.db`,
+`db-before-*.db`, `db-after-*.db`; `QA-DELETE-ME-probe_25a.txt`, `QA-DELETE-ME-prep-*.txt`. Logs:
+`server-{g15,g22,g30,g18,g18b,gve,jd,car}` (`.err.log`/`.out.log`), `logcat-*.txt` (45),
+`sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`. Helpers as run 24 with paths
+changed (`h.sh`, `c.sh`, `save.sh`, `stop.sh`, `snap.py`, `dbdiff.py`; `start.sh` runs `srv/probe_25a.py`
+with flags), plus `mkprep.py`, `look25.py`, `dry.py` and `srv/probe_25a.py`. Frames:
+`C:/tmp/loa-run25a/frames/` (61 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

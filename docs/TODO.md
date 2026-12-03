@@ -536,6 +536,15 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Cosmetic (run 24): "Points: Rank: Unranked" at 0 points (no 0 drawn); after a buy the
             attempt counter keeps the denominator 10 until the window reopens ("6/10", then "6/11");
             "Unlocks at final rank" overflows its shop cell.
+      **Status 03-12-2026 (run 25a = Wave 10 A1 in `docs/dev-loop.md` §7; export of `a224a04`,
+      `data/player.db` SHA-1 unchanged):** (a) guild levels 15/22/30 harmless (Docks waits silently on
+      the `150_2001` stub, Guild Clash opens an empty crusade map) → no `MIRROR_LEVEL_CAP`; (b) box 1
+      lights at `tdy_total_actives` 10000 and pays; (c) 970/4850 and the cook's "Tech Bonus +1"
+      (Effect 60 → 66) shown, but a guild of one cannot host a Deluxe banquet while `5_2602` is empty
+      (the stock invite panel raises at `SociatyPartyInvitationPanel.lua:154`); (d1) 338007 floats,
+      no d00151 → B3 header, **B4 dropped**; (d2) the dummy item, detail and fight draw → dummy built;
+      (d3) 338008 floats cleanly → header refusal; (e) slot 14 lights the city button, but `5_2039`
+      does not poll while the carnival window is open → **B5 ident-18 commit dropped**, slot 14 built.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
