@@ -1640,3 +1640,108 @@ def test_wave10_world_migrates_without_loss(tmp_path) -> None:
     for table in ("magic", "magic_editions"):
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
     conn.close()
+
+
+# --- Wave 12 A2, the island war tables (plan B2 Wave 12, "Schema change")
+SPARDA_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL
+    "season": ("TEXT", "''"), "guilds": ("TEXT", "'[]'"),
+    "defence": ("TEXT", "''"), "day": ("TEXT", "''"),
+    "robs_used": ("INTEGER", "0"), "robs_bought": ("INTEGER", "0"),
+    "robbed": ("TEXT", "'[]'"), "session": ("TEXT", "'{}'"),
+    "exploit": ("INTEGER", "0"),
+}
+
+SPARDA_MINE_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL; id is the primary key
+    "player_id": ("INTEGER", None), "island": ("INTEGER", None),
+    "entry": ("INTEGER", None), "start_time": ("INTEGER", None),
+    "end_time": ("INTEGER", None), "total_output": ("INTEGER", None),
+    "total_exploit": ("INTEGER", None), "ability": ("INTEGER", None),
+    "fix_factor": ("REAL", None), "settled": ("INTEGER", "0"),
+}
+
+
+def test_sparda_tables_exist(tmp_path) -> None:
+    """Plan B2 Wave 12 A2, O-W12-1..12: one sparda row per player and one
+    sparda_mines row per own mine; every column NOT NULL with its default,
+    both primary keys, sparda_mines.id autoincrements."""
+    conn = connect(tmp_path / "player.db")
+    s = _columns(conn, "sparda")
+    assert set(s) == {"player_id"} | set(SPARDA_COLUMNS)
+    assert (s["player_id"]["type"], s["player_id"]["pk"]) == ("INTEGER", 1)
+    for name, (kind, default) in SPARDA_COLUMNS.items():
+        col = s[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, 0), name
+    m = _columns(conn, "sparda_mines")
+    assert set(m) == {"id"} | set(SPARDA_MINE_COLUMNS)
+    assert (m["id"]["type"], m["id"]["pk"]) == ("INTEGER", 1)
+    for name, (kind, default) in SPARDA_MINE_COLUMNS.items():
+        col = m[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, 0), name
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name = 'sparda_mines'").fetchone()[0]
+    assert "AUTOINCREMENT" in sql.upper()
+
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+    row = conn.execute("SELECT * FROM sparda").fetchone()
+    assert (row["season"], row["guilds"], row["defence"], row["day"], row["robs_used"],
+            row["robs_bought"], row["robbed"], row["session"], row["exploit"]) == (
+        "", "[]", "", "", 0, 0, "[]", "{}", 0)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+
+    insert = ("INSERT INTO sparda_mines (player_id, island, entry, start_time, end_time,"
+              " total_output, total_exploit, ability, fix_factor)"
+              " VALUES (?, 10020, 1, 100, 200, 1000, 10, 5, 1.5)")
+    first = conn.execute(insert, (pid,)).lastrowid
+    conn.execute("DELETE FROM sparda_mines WHERE id = ?", (first,))
+    second = conn.execute(insert, (pid,)).lastrowid
+    assert second == first + 1, "AUTOINCREMENT never reuses a deleted id"
+    mine = conn.execute("SELECT * FROM sparda_mines WHERE id = ?", (second,)).fetchone()
+    assert (mine["settled"], mine["fix_factor"]) == (0, 1.5)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO sparda_mines (player_id, island, entry, start_time, end_time,"
+            " total_output, total_exploit, ability) VALUES (?, 10020, 1, 100, 200, 1, 1, 1)",
+            (pid,))
+    conn.close()
+
+
+def test_wave11_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 26 opens in a COPY, keeps every row of every
+    table, and gains the two island war tables empty. Skips where the file is
+    not found."""
+    import shutil
+
+    src = _main_tree_data() / "player.db.pre-w11-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w11-acc is not found")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert not {"sparda", "sparda_mines"} & set(tables)
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    for table in ("sparda", "sparda_mines"):
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
+    conn.close()

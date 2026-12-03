@@ -548,6 +548,32 @@ CREATE TABLE IF NOT EXISTS magic_editions (
     final_rank  INTEGER NOT NULL DEFAULT 0,       -- 1, 2, 4, 8, 16, 32, or 0
     PRIMARY KEY (player_id, edition)
 );
+-- Wave 12 A2, O-W12-1..12
+CREATE TABLE IF NOT EXISTS sparda (
+    player_id   INTEGER PRIMARY KEY,
+    season      TEXT    NOT NULL DEFAULT '',   -- ISO Monday of the season the snapshot belongs to (O-W12-1)
+    guilds      TEXT    NOT NULL DEFAULT '[]', -- JSON 7 x {"slot", "id", "name", "level", "members": 6 x {"rank", "name", "level", "avatar", "avatar_type", "power": [3], "teams": 3 x 7 unit rows {entry, star, level, quality, type, power}}} (O-W12-2/3)
+    defence     TEXT    NOT NULL DEFAULT '',   -- JSON 21 ints as accepted by 150_2013
+    day         TEXT    NOT NULL DEFAULT '',   -- db.day_key(5) of the counters (O-W12-7)
+    robs_used   INTEGER NOT NULL DEFAULT 0,
+    robs_bought INTEGER NOT NULL DEFAULT 0,
+    robbed      TEXT    NOT NULL DEFAULT '[]', -- JSON bot mine ids robbed this season
+    session     TEXT    NOT NULL DEFAULT '{}', -- JSON {"mine", "cd", "fights", "army", "dead_heroes", "dead_angels", "pending"} or {} (O-W12-8)
+    exploit     INTEGER NOT NULL DEFAULT 0     -- merit banked for Wave 13 (O-W12-5)
+);
+CREATE TABLE IF NOT EXISTS sparda_mines (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id     INTEGER NOT NULL,
+    island        INTEGER NOT NULL,            -- sparda_island_info.entry (type 2)
+    entry         INTEGER NOT NULL,            -- sparda_efficiency.entry
+    start_time    INTEGER NOT NULL,
+    end_time      INTEGER NOT NULL,
+    total_output  INTEGER NOT NULL,
+    total_exploit INTEGER NOT NULL,
+    ability       INTEGER NOT NULL,
+    fix_factor    REAL    NOT NULL,
+    settled       INTEGER NOT NULL DEFAULT 0   -- 1 once mail 100280 went out; 2 cancelled
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
