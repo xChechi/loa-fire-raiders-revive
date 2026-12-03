@@ -95,7 +95,11 @@ Step 1 (read-only; Lua under .stock/assets/scripts/app/game/, strings in
   (GVERankUI.lua:98-130, 197; z000046-z000049). Prizes by rank:
   guildlevel_one_fight_prize_info / guildlevel_all_fight_prize_info.
 - 5_2669 {chapter}: the 5_2670 listener sets next_chapter and floats d00151
-  修改成功 (GuildChapterSelectedUI.lua:137-144).
+  修改成功 (GuildChapterSelectedUI.lua:137-144). It is registered without
+  isRecError, so a non-zero header status skips it (MMMsgDispatcher.lua:
+  121-127): the refusals 338007 and 327681 go in session.reply_status
+  (Wave 10 B3, O-W10-8; run 25a d1: 338007 floats, no d00151, the picker
+  stays open).
 
 No GVE Res has a status field (allProtos.proto:8989-9173): a refusal changes
 nothing, logs a WARNING with its language.db code and answers the current
@@ -843,9 +847,13 @@ def handlers(
         if want == last:
             log.info("5_2669 player %d picks chapter %d, already the next", pid, want)
         elif want in entries and entries.index(want) < entries.index(last):
+            # O-W10-8 in the header: the 5_2670 listener is skipped, so no
+            # d00151 (MMMsgDispatcher.lua:121-127; run 25a d1)
+            session.reply_status = STATUS_PASSED
             log.warning("5_2669 for player %d refused %d: chapter %d is passed",
                         pid, STATUS_PASSED, want)
         else:
+            session.reply_status = STATUS_INTERNAL
             log.warning("5_2669 for player %d refused %d: chapter %d is not open (last %d)",
                         pid, STATUS_INTERNAL, want, last)
         return _empty(name)

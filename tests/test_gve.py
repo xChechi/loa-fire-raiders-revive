@@ -430,11 +430,24 @@ def test_change_to_cleared_chapter_refused_338007(reg, cfg, world, caplog) -> No
     with caplog.at_level(logging.WARNING, logger="loa.gve"):
         change(CH1)
     assert "338007" in caplog.text
+    # O-W10-8 in the header (run 25a d1: 338007 floats, no d00151)
+    assert session.reply_status == 338007
     assert _gve_row(conn, pid)["chapter"] == CH1
+    session.reply_status = 0                          # the dispatcher clears it per reply
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="loa.gve"):
         change(6030000)
     assert "327681" in caplog.text
+    assert session.reply_status == 327681
+
+
+def test_change_to_the_next_chapter_sets_no_header_status(reg, cfg, world) -> None:
+    conn, pid, h, session, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    res = h[(5, 2669)](session, _req(reg, "GuildlevelChangeChapterReq", chapter=CH2))
+    assert session.reply_status == 0
+    res.SerializeToString()
 
 
 def test_chapter_box_once_after_clear(reg, cfg, world, caplog) -> None:
