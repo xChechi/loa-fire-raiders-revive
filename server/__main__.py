@@ -13,7 +13,8 @@ from server.modules import (
     activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
     bag, bless, breakthrough, buy, carnival, chat, checkin, devilpalace, events, fightreport,
     friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
-    hero, herodevelop, herotrial, level, login, mail, memory, mercenary, mojun,
+    hero, herodevelop, herotrial, level, login, magicgroup, magicko, magicmorale,
+    mail, memory, mercenary, mojun,
     otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet, starsoul,
     team, toparena, tourboard, tourmaster, tourpoint, train, upgradesoul,
 )
@@ -123,6 +124,10 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(tourpoint.handlers(registry, settings, conn, cfg))
     handlers.update(tourmaster.handlers(registry, settings, conn, cfg))
     handlers.update(tourboard.handlers(registry, settings, conn, cfg))
+    # Wave 11 (plan 2026-12-03, C1).
+    handlers.update(magicgroup.handlers(registry, settings, conn, cfg))
+    handlers.update(magicko.handlers(registry, settings, conn, cfg))
+    handlers.update(magicmorale.handlers(registry, settings, conn, cfg))
     return handlers
 
 

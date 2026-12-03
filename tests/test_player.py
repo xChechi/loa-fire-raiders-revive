@@ -145,21 +145,20 @@ def test_guide_id_comes_from_the_stored_row(reg, settings) -> None:
 
 def test_the_five_main_city_stubs_serialize(reg, settings, cfg) -> None:
     """Every explicit main-city Res must survive proto2 required-field encoding.
-    Four remain: Wave 9 C1 moved 151_2041 to tourpoint."""
+    Three remain: Wave 9 C1 moved 151_2041 to tourpoint and Wave 11 C1
+    moved 153_2001 to magicgroup."""
     conn = connect(settings.db_path)
     handlers = player.handlers(reg, settings, conn, cfg)
     expected = {
         (5, 2317): "GameReadyRes",
         (5, 2801): "QueryMyPushMessageRes",
         (5, 2943): "QueryBtCardRecordRes",
-        (153, 2001): "MagicStateRes",
     }
     for key, name in expected.items():
         res = handlers[key](None, None)
         assert res.DESCRIPTOR.name == name
         fill_required(res)
         res.SerializeToString()
-    assert handlers[(153, 2001)](None, None).match_state == 99
 
 
 def test_query_myself_over_a_socket(reg, settings, row, cfg) -> None:
@@ -208,8 +207,7 @@ def test_query_myself_without_any_character_answers_status_one(reg, settings, cf
 
 def test_the_five_main_city_messages_are_answered(reg, settings, row, cfg) -> None:
     conn, _ = row
-    expected = {(5, 2317): 2318, (5, 2801): 2802, (5, 2943): 2944,
-                (153, 2001): 2002}
+    expected = {(5, 2317): 2318, (5, 2801): 2802, (5, 2943): 2944}
 
     async def scenario() -> None:
         server = Server(

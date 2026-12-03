@@ -704,13 +704,14 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     (fightreport): 286 + 19 + 2 = 307; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
     Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
     Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
-    tournament ids: 325."""
+    tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
+    magicgroup and registers 9 peak ids: 334."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 325
+    assert len(handlers) == 334
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -753,8 +754,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # Wave 6 modules (WAVE6_IDS); Wave 8 C1 moves 5_2581 and 5_2583 out of
     # the 222 (activity) into carnival (WAVE8_IDS); Wave 9 C1 moves 151_2041
     # out of the 222 (player) into tourpoint and registers 16 tournament ids
-    # (WAVE9_IDS).
-    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 == 325
+    # (WAVE9_IDS); Wave 11 C1 moves 153_2001 out of the 222 (player) into
+    # magicgroup and registers 9 peak ids (WAVE11_IDS).
+    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 == 334
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -794,8 +796,9 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     # 307 after Wave 6 C1; Wave 7 B1's 5_2699 and 5_2817 (guild) to 309;
     # Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
     # Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
-    # tournament ids: 325.
-    assert len(handlers) == 325
+    # tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
+    # magicgroup and registers 9 peak ids: 334.
+    assert len(handlers) == 334
 
 
 # Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
@@ -820,7 +823,7 @@ def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
     for key in ids:
         assert key not in closed
         assert handlers[key].__module__ == "server.modules.carnival"
-    assert len(handlers) == 325
+    assert len(handlers) == 334
 
 
 # Every id the three Wave 9 tournament modules register (plan 2026-12-02,
@@ -851,7 +854,73 @@ def test_build_handlers_covers_wave9_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (151, 2041) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(151, 2041)].__module__ == "server.modules.tourpoint"
-    assert len(handlers) == 325
+    assert len(handlers) == 334
+
+
+# Every id the three Wave 11 peak PvP modules register (plan 2026-12-03, C1):
+# B1 magicgroup (153_2001 moved from player), B2 magicko, B3 magicmorale.
+WAVE11_IDS = {
+    "magicgroup": [(153, 2001), (153, 2003), (153, 2005), (153, 2011), (153, 2013)],
+    "magicko": [(153, 2015), (153, 2017), (153, 2019)],
+    "magicmorale": [(153, 2021), (153, 2023)],
+}
+
+
+def test_build_handlers_covers_wave11_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+    from server.modules import player
+
+    ids = [k for keys in WAVE11_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 10
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE11_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}"
+    assert (153, 2001) not in player.handlers(reg, settings, conn, cfg)
+    assert handlers[(153, 2001)].__module__ == "server.modules.magicgroup"
+    assert len(handlers) == 334
+
+
+def test_login_rolls_the_peak_edition(reg, settings, cfg, monkeypatch) -> None:
+    from datetime import datetime
+
+    from server.modules import magicgroup
+
+    clock = [datetime(2026, 12, 5, 18, 5).timestamp()]
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    # Without a magic row the real roll is a no-op and makes none.
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+    assert conn.execute(
+        "SELECT 1 FROM magic WHERE player_id = ?", (pid,)).fetchone() is None
+
+    calls = []
+
+    def spy(registry, c, conf, player_id, now):
+        calls.append((registry, c, conf, player_id, now))
+        return 0
+
+    monkeypatch.setattr(magicgroup, "roll_season", spy)
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert calls == [(reg, conn, cfg, pid, clock[0])]
+
+    # A config fault fails loud, as tourmaster.roll_season does.
+    def boom(*a):
+        raise KeyError("magic config")
+
+    monkeypatch.setattr(magicgroup, "roll_season", boom)
+    with pytest.raises(KeyError):
+        handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
 
 
 def test_login_rolls_the_tournament_season(reg, settings, cfg) -> None:

@@ -17,9 +17,6 @@ from server.settings import Settings
 
 log = logging.getLogger("loa.player")
 
-# RPGGame sets g_roleData.cspvpState = 99 as "off season" before it asks.
-MAGIC_STATE_OFF_SEASON = 99
-
 SIGNET_DAY_HOUR = 5     # signet buys reset at 05:00 (O-W3-9)
 
 # O-W6-5 (owner default; the client is silent on both numbers): spars a day
@@ -388,11 +385,6 @@ def handlers(
     def bt_cards(session: Session, req):
         return build_bt_cards(registry, cfg)
 
-    def magic_state(session: Session, req):
-        return registry.message_class("MagicStateRes")(
-            match_state=MAGIC_STATE_OFF_SEASON
-        )
-
     def level_reporters(session: Session, req):
         """5_2623 LevelReporterQueryReq (DesFlagPanel.lua:62-63): other
         players' clears of a stage. The listener draws cells only `if
@@ -529,5 +521,4 @@ def handlers(
         (5, 2623): level_reporters,
         (5, 2801): push_messages,
         (5, 2943): bt_cards,
-        (153, 2001): magic_state,
     }

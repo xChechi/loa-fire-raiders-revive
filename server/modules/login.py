@@ -1,4 +1,8 @@
-"""Login and session handlers: 194_2001, 3_2005, 3_2015, 3_2001, 3_2003, 3_2009."""
+"""Login and session handlers: 194_2001, 3_2005, 3_2015, 3_2001, 3_2003, 3_2009.
+
+The login rolls (tourmaster and magicgroup roll_season) are not wrapped in a
+try/except: a config fault fails the login loud rather than skip a settlement.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from datetime import date, datetime
 
 from server import db
 from server.config import Config
-from server.modules import activity, angeltrial, arena, checkin, level, tourmaster
+from server.modules import activity, angeltrial, arena, checkin, level, magicgroup, tourmaster
 from server.net.registry import Registry
 from server.net.server import Handler, Session
 from server.settings import Settings
@@ -160,6 +164,9 @@ def handlers(
         # The tournament's score-end qualification and master-end settlement
         # mails; a no-op for a player without a tournament row.
         tourmaster.roll_season(conn, cfg, player_id, now_of())
+        # The peak edition's group and playoff mails (plan B2 Wave 11); a no-op
+        # without a magic row or for a row never joined.
+        magicgroup.roll_season(registry, conn, cfg, player_id, now_of())
 
     def login(session: Session, req):
         # STATUS_NO_ROLE never reaches the client's gate, so the server creates

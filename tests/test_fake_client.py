@@ -13,7 +13,7 @@ import pytest
 
 from server import db
 from server.config import Config
-from server.modules import gacha, guide, level, login, player, team, tourpoint
+from server.modules import gacha, guide, level, login, magicgroup, player, team, tourpoint
 from server.net.registry import Registry
 from server.net.server import Server
 from server.settings import Settings
@@ -51,6 +51,8 @@ def test_full_login_burst_against_a_live_server(reg, tmp_path: Path, cfg) -> Non
         handlers.update(player.handlers(reg, settings, conn, cfg))
         # 151_2041 answers from tourpoint since Wave 9 C1.
         handlers.update(tourpoint.handlers(reg, settings, conn, cfg))
+        # 153_2001 answers from magicgroup since Wave 11 C1.
+        handlers.update(magicgroup.handlers(reg, settings, conn, cfg))
         server = Server(reg, settings, handlers, bind_host=BIND)
         task, port = await _run_server(server)
         got = await replay(BIND, port, "stefan", reg)
