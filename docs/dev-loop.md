@@ -127,7 +127,7 @@ Reuse this pair; it is the first pair tried and the fallback was never needed.
 |---|---|
 | Gradle | 9.3.1 (`client/android/gradle/wrapper/gradle-wrapper.properties`) |
 | Android Gradle Plugin | 9.0.0 (`client/android/build.gradle.kts`) |
-| JDK | `C:\Program Files\Android\Android Studio\jbr` |
+| JDK | `C:\Program Files\Java\jdk-21.0.10` (since run 17; Android Studio's `jbr`, used up to run 16, is gone from this PC) |
 | compileSdk / targetSdk / minSdk | 36 / 33 / 21 |
 
 ## 4. One-time AVD setup
@@ -250,7 +250,7 @@ the server's own logging is the diagnostic channel there.
 cd "/c/Users/Stefan.Nasev/Downloads/Claude Cowork/Claude Code/Projects/loa-private-server"
 py -3.14 -m localise.images                         # English images into data/en (after images.toml changes)
 py -3.14 -m client.build_assets                       # only after settings.toml changes (~1 min)
-export JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"
+export JAVA_HOME="C:/Program Files/Java/jdk-21.0.10"   # Android Studio's jbr is gone (run 17)
 cd client/android && ./gradlew.bat --no-daemon :app:assembleRelease
 cp app/build/outputs/apk/release/app-release.apk /c/Users/Stefan.Nasev/Downloads/LOA-private-release.apk
 
@@ -2448,6 +2448,108 @@ unchanged), `prep-c75.db`, `prep-c75-s.db`, `throwaway-{a,b,s,d,e}.db`, `db-afte
 `sha1-after.txt`, `startpid-*.txt`. Helpers as run 23 with paths changed (`h.sh`, `c.sh`, `save.sh`,
 `start.sh`, `stop.sh`, `snap.py`, `dbdiff.py`), plus `mkprep.py`, `dry.py` and `srv/probe_24a.py`.
 Frames: `C:/tmp/loa-run24a/frames/` (65 frames, JPEG q85; not copied into `docs/screens/`).
+
+### Run 24 (03-12-2026): Wave 9 cross-server tournament, shops 15-18 and the B5 carry-overs (ACC-W9)
+
+Server: `master` HEAD **`b304af8`** (Wave 9 A2-A3, B1-B5, C1; 325 handlers), exported with `git archive
+HEAD` into `C:/tmp/loa-run24/srv/` (`settings.toml` copied from run 24a's export; no reparse point under
+`C:/tmp/loa-run24`). No repo code changed, no APK build: installed `lastUpdateTime` 02-12-2026 09:44:09
+(run 23's, `firstInstallTime` 27-11-2026 11:25:39). AVD `LOA_API30` was running (left by run 24a) and is
+left running; the app was force-stopped between rows and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `02-12-2026 16:20:43` and the same at `03-12-2026
+08:51:08`; `data/player.db.pre-w9-acc` copied first (same SHA-1). The rows ran from `08:16` to `08:51`
+host time on 03-12-2026. Single deliberate taps with a screenshot each, except frame pairs after one tap
+(floats), typing (field, text, enter), back/close chains and the swipes that scroll a list.
+
+**The clock.** `srv/acc_24.py` (export only, `QA-DELETE-ME-acc_24.txt`) is run 8's
+`throwaway_server.py` plus a fixed offset on `time.time` and `time.time_ns`, set **before `server` is
+imported**, from a target local time given on the command line. Login's `timestamp` carried it: the city
+header clock read the shifted time (11:03, 22:06, 11:21) in every session. Server log timestamps are the
+shifted clock; each launcher prints both clocks on its first line:
+
+| Log | Launcher / listener | Host start | Shifted start | Rows |
+|---|---|---|---|---|
+| `server-a` | 49104 / 13464 | 03-12 08:16:32 | Tue 08-12-2026 11:00 (score, offset A) | 1-4, 9 (point board) |
+| `server-a2` | 50036 / 24404 | 03-12 08:28:58 | Tue 08-12-2026 11:13 (restart) | 11 |
+| `server-q` | 26780 / 23532 | 03-12 08:30:45 | Thu 10-12-2026 22:05 (score over) | 5, TODO 325 |
+| `server-m` | 9860 / 23072 | 03-12 08:34:36 | Sat 12-12-2026 11:00 (master, offset B) | 6, 9 (master board) |
+| `server-c` | 41376 / 45308 | 03-12 08:39:53 | Sun 13-12-2026 22:05 (off-season, offset C) | 7 |
+| `server-s` | 48656 / 49596 | 03-12 08:42:49 | Sat 12-12-2026 11:00 | 8 |
+| `server-s0` | 43016 / 8116 | 03-12 08:47:10 | Sat 12-12-2026 11:05 | 8 (short buy) |
+| `server-v` | 40228 / 23112 | 03-12 08:49:12 | Tue 08-12-2026 11:20 | 10 |
+
+Every listener was killed with `stop.sh`; all eight launchers were gone at the end.
+
+The copies (`mkprep.py`, all from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, unchanged; each migrated
+by the export's `db.connect`; `QA-DELETE-ME-prep-copies.txt`): `prep-c75.db` level 75 (served as
+`throwaway-r24`); `prep-c75-q.db` + a `tournament` row of season 2026-12-07 with `point` 5000,
+`decided` 0 (`throwaway-q`); `prep-c75-m.db` + a row `decided` 1, `master_rank` 150, `coins_at`
+Sat 12-12-2026 10:00 (`throwaway-m` for row 6, a fresh `throwaway-c` for row 7); `prep-c75-s.db`
+`cross_money` 3000, `cross_rise_money` 5000, `master_rank` 50 (`throwaway-s`); `prep-c75-s0.db` the
+same with 0 coins (`throwaway-s0`, row 8's short buy); `prep-c75-v.db` VIP 3 (`throwaway-v`, row 10).
+
+**Outcome: the Wave 9 tournament works in the client end to end except one assertion that the test
+account cannot reach. Score window, relay fight won and lost, replay, three-line box, refresh, skips,
+attempt purchase, both qualification and settlement mails once each, the master ladder with its hour
+coins, refresh, defence edit and save, reports, both boards, the four shops with the client's own rank
+lock and short-buy refusal, the VIP energy purchase, relaunch and restart: PASS. Row 6's "a fight won
+takes the rank" is UNREACHABLE: the account's three teams hold 112,901 power by the relay's own sum and
+every master opponent offered (ranks 105-150, twice) holds 131,010 or more (plan risk 4). Server
+`Traceback|ERROR` 0 in all 16 logs, logcat `LUA ERROR` 0 and `FATAL` 0 in all 85 captures, no new
+unanswered id.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 325 handlers; city at 75; card 3; `LUA ERROR` 0 | **PASS** | `hcount.py` on the export (scratch copy since deleted): `build_handlers` → **325**, the assert holds; 17 `151_*` ids registered (2001-2041 odd). Variables read: point and master ranges `10:00,22:00`, rank limit 300, treasure `3\|2702000,7\|2701000,10\|2700000`, unlock 75. Login `08-12-2026 11:02:58`: city, level 75, VIP 0, 50,389 diamonds, header clock 11:03; `151_2041` sent, `151_2042(8)`. Arena → card 3 **"Cross-Server Showdown / Current Points Stage"**. `LUA ERROR` 0. | `r1-00-launch`, `r1-01-city`, `r1-02-arena-select`, `logcat-r1-01-city.txt`, `logcat-r1-02-arena.txt`, `hcount.py`, `apk-dates.txt` |
+| 2 | (B1) Score window | **PASS** | `151_2001`/`151_2003`, `151_2002(8)`, `151_2004(413)`. **Six opponents** 1, 1, 2, 2, 3, 3 stars (ranks 1391, 1878, 914, 1270, 522, 36, powers 97,330 to 175,079); the star bar **0/10** with boxes at 3, 7, 10; **"Points: Rank: Unranked"** (point 0 draws as nothing after "Points:"); **"Qualifiers end in 2 Days ..."** (Tue 11:00 → Thu 22:00); attempts **10/10**; refresh 100. The `tournament` row was made on this first request (season 2026-12-07, day 2026-12-08). | `r2-01-score`, `r2-02-score-scrolled`, `logcat-r2-01-score.txt` |
+| 3 | (B1) 1★ win, replay, 3★ loss | **PASS** | Hela, Death Goddess 1391 (teams 32,598 / 31,841 / 32,886) → `151_2017`, `151_2018(386)`, Skip 500, "Remaining 10/10". Challenge → stand-to → Challenge → `151_2015`, `151_2016(1091)`, `11:04:30 INFO loa.tourpoint player 1 fought point bot 1391: result 1, +10 points`. The panel plays **Match 1-5** (W, L, W, L, W), **我方胜利!**, float **"Points Earned: 10  Ranked Match Tokens Earned: 50"**. Replay of match 5 → `211_2251`, `211_2252(3577)`, the fight scene, **Victory**; continue → `151_2001`/`151_2003` re-sent, the report panel (Match 1-3 with replay buttons), "Points 10 Rank 1934" behind. Back → score window: Hela a **tombstone**, star bar **1/10**, coin header **50**, attempts **9/10**. `dbdiff`: `players.cross_money` 0 → 50; `tournament` `fight_used` 0 → 1, `point` 0 → 10, `star` 0 → 1, enemy 1391 `win` 1, `max_point_rank` 0 → 1934; `tournament_records` +1 (phase 3, defender 2000001391, result 1, 5 rounds); `fight_reports` +5. Bombardier 36 (3★, 43,810 / 44,657 / 43,569, Skip 2000) → Challenge → `11:07:03 ... fought point bot 36: result 0, +0 points`, **我方失败!**; back: attempts **8/10**, coins still 50, Bombardier not beaten. `dbdiff`: `fight_used` 1 → 2 only, `tournament_records` +1 (result 0), `players` unchanged. The plan's "`tournament_records` +2" is the two fights together, one row each. | `r3-01-enemy` to `r3-10-score-after-loss`, `logcat-r3-*.txt` (10), `db-before-r3-fight.db`, `db-after-r3-fight.db`, `db-before-r3-loss.db`, `db-after-r3-loss.db` |
+| 4 | (B1) Box, refresh, skip, buy | **PASS** | No 2★ was winnable (deviation 1), so the stars came from skips. Skip Last of the Vampires 1878 (1★): tip "Spend 500 Diamonds and 1 challenge attempt to skip the opponent and claim the victory rewards?" → OK → `151_2013`, `151_2014(9)`, `11:08:27 ... skipped bot 1878 for 500 diamonds: +10 points, +50 coins`; header 49,889, 7/10, 2/10 (the float fell before the 1 s frame). Skip Lord of Death 914 (2★, Skip 1000) → `11:09:00 ... skipped bot 914 for 1000 diamonds: +20 points, +100 coins`; frame: **"Challenge successful! Points Earned: 20 Ranked Match Tokens Earned: 100"**, 4/10, 6/10, "Points: 40 Rank: 1752". Box 1 → "Bronze Chest 4/3", Qualifier Tokens 125, Artifact Essence 50, Divine Beast Soul 20 → Claim → `151_2009`, `151_2010(24)`, `11:09:20 ... claimed the 3-star box (drop 2702000)`; popup **Rewards: Qualifier Tokens 125, Artifact Essence 50, Divine Beast Soul 20**, header 200 → **325**; `dbdiff`: `cross_money` 200 → 325, `artifact_smelt` 250 → 300, `pet_money` 200 → 220, `treasures` '000' → '100'. Refresh → `151_2005`, `151_2006(389)`, no confirm dialog: diamonds 48,889 → **48,789**, new opponents (1599, 1351, 1035, ...), star bar **0/10**; `dbdiff`: `refresh_count` 1, `star` 4 → 0, `treasures` '100' → '000', new `enemies`. Skip Imperial Sentinel 1599 (1★) → `11:09:59 ... skipped bot 1599 for 500 diamonds: +10 points, +50 coins`, float **"Challenge successful! Points Earned: 10 ... Tokens Earned: 50"**. + → "Spend 100 Diamonds to buy 1 challenge attempt?" → OK → `151_2011`, `151_2012(4)`, `11:10:18 INFO loa.tourmaster 151_2011 player 1 paid 100, bought 1`; diamonds 48,289 → 48,189, counter **5/10 → 6/10**; `dbdiff` `buy_count` 0 → 1. Re-entry → `151_2004` `can_fight_times 6`, `buy_times 1`, header **"6/11"** (the plan's "11/11" assumed no attempt used; the client keeps the denominator 10 until the window reopens). | `r4-01-vampires` to `r4-15-reenter`, `logcat-r4-*.txt` (14), `db-before-r4-skip1.db`, `db-after-r4-skip1.db`, `db-before-r4-box.db`, `db-after-r4-box.db`, `db-before-r4-refresh.db`, `db-after-r4-refresh.db`, `db-before-r4-buy.db`, `db-after-r4-buy.db` |
+| 5 | (A3/B2) Qualification at Thu 22:05 on `prep-c75-q` | **PASS** | Login `10-12-2026 22:05:48`: `mail 3 (template 100390) delivered to player 1: []`, `tournament 07-12-2026 for player 1: 5000 points, final rank 1, master rank 1` (with the arena's 1120/1110). Mailbox: **"Masters Qualifier Notice"** From Masters Qualifier Notice, 10-12-2026; opened (scrolled): "You stood out in the Cross-Server Solo Qualifiers and earned a spot in the Masters. Initial Masters rankings are based on final Qualifier rankings." Relaunch → login ok twice, `template 100390` **once** in the log, `mails` 3 rows; `dbdiff` relogin: `players.energy_at` only. Row: `decided` 1, `master_rank` 1, `max_point_rank` 1, `coins_at` = Fri 10:00. Arena: card 3 **"Qualifiers over. Waiting for the Masters to begin"** (state 4). | `r5-01-city` to `r5-06-arena-state4`, `logcat-r5-*.txt` (6), `db-after-r5-login.db`, `db-after-r5-relogin.db` |
+| 6 | (B2) Master on `prep-c75-m` at Sat 11:00 | **PASS** except the win: **UNREACHABLE** | Card 3 **"Current Masters Stage"**. Enter → `151_2001`, `151_2029`, `151_2030(271)` + `5_2008(20)`; Princess Lia **"Commander! So far you've earned 72 Masters Tokens in milestone rewards. They've been added"** (6 ticks 10:00-11:00 × 12 at rank 150); master-coin header **72**; **"My Rank: 150 th"**, "Climb 50 more ranks ...", "Masters 1 Days 10 Hour 58 ..."; four opponents **142, 135, 120, 105** (171,954 to 227,664). `dbdiff`: `cross_rise_money` 0 → 72, `master_offer` '142,135,120,105', `coins_at` → now. Refresh → `151_2035`, `151_2036(248)`, `11:01:53 ... 151_2035 player 1 paid 100, offer [148, 123, 112, 108]`, diamonds 50,389 → 50,289. Herald of Light 112 → teams 43,571 / 43,028 shown, team 3 hidden ("?"), no Skip → Challenge → `151_2015`, `151_2016(1333)`, `11:02:28 ... fought master rank 112: result 0, rank 150 -> 150`, **我方失败!**; back: rank **150**, attempts **9/10**; `dbdiff`: `fight_used` 1, `tournament_records` +1 (phase 5, `defender_rank` 112, result 0). Own power by the relay's sum (`ownpower.py`, scratch copy): **39,320 / 39,471 / 34,110**; every master opponent offered holds ≥ 131,010, so no master win is reachable on this account (plan risk 4) and "a fight won takes the rank" was not seen. 防守 → `151_2017`, `151_2018(360)`: "Defense Lineup", three own teams; **Adjust** → editor; one tap removes a level-75 hero from team 1 → Save Lineup → "Fewer than 5 defenders. Continue?" → OK → back with team 1 at Power 4000 → **Confirm Lineup** → `151_2021`, `151_2022(0)`, float **"Lineup Saved"** (f00231); `11:04:09 ... saved the defence [{'heros': [206000, 315000, 0, 210000, 309000, 0], 'angel': 502000}, ...]`, the `tournament.defence` column the same (209000 gone from team 1). 战报 → `151_2019`, `151_2020(80)`, `1 reports, master player True`: **Battle Report** row 败, "-Herald of Light 112", "1 min Before"; magnifier → `151_2025`, `151_2026(852)`, `record 1, 5 rounds`: the relay view Match 1-5 with both sides and replay buttons. `LUA ERROR` 0. | `r6-01-arena` to `r6-17-back`, `logcat-r6-*.txt` (15), `db-before-r6.db`, `db-after-r6-enter.db`, `db-before-r6-fight.db`, `db-after-r6-fight.db`, `ownpower.py` |
+| 7 | (A3) Settlement at Sun 22:05 on a fresh `prep-c75-m` | **PASS** | Login `13-12-2026 22:05:48`: `mail 3 (template 100370) delivered to player 1: [[73, 0, 6000], [20, 1600, 150], [20, 1700, 150], [86, 0, 1000]]`, `tournament 07-12-2026 for player 1 settled: master rank 150, drop 2508000, leftover 1728` (144 ticks × 12, Sat and Sun 10:00-22:00). Mail **"Cross-Server Solo Masters Rewards"**: "You placed **No.150** in the Cross-Server Solo Masters. Please collect your rewards." / scrolled: "Your **1728** unclaimed hourly rewards since the last payout have also been sent to you." Attachments 6000 / 150 / 150 / 1000. `dbdiff` against the prep copy: `cross_rise_money` 0 → 1728, `mails` +100370 body `150\|1728`, `tournament.settled` 1, `coins_at` = Sun 22:00. Relaunch → `template 100370` **once**, `dbdiff` relogin: `players.energy_at` only. | `r7-01-city` to `r7-05-relogin-city`, `logcat-r7-*.txt` (4), `db-after-r7-login.db`, `db-after-r7-relogin.db` |
+| 8 | (B4) Shops on `prep-c75-s`; short buy on `prep-c75-s0` | **PASS** / short buy: **client refuses first** | Shop → tabs scrolled → **Qualifier Shop** → `151_2037`, `151_2038(6)` (`point rank 0, best 0, master rank 50`), `5_2129` store **17**, header **3,000**, "Best Rank: None". Mystic Soulstone (Illusionist) ×10, 1000 → Confirm Purchase → `11:01:55 ... bought merchandise 1700190 (store 17 slot 2) for 1000 in 72`, float **"Mystic Soulstone (Illusionist)X10 Purchase successful"**, header 2,000. Other → store **15** → Frostheart Ring Shard ×10, 1000 → `11:02:20 ... merchandise 1500220 (store 15 slot 0) for 1000 in 72`, header **1,000**. **Masters Shop** → `151_2037`, store **18**, **"Final Rank: 50"**, master header **5,000** → Mystic Soulstone (Headless Horseman), `min_rank` 0, 1000 → `11:02:48 ... merchandise 1800180 (store 18 slot 22) for 1000 in 73`, float "...X10 Purchase", header 4,000. Other → store **16**: six rows open (`min_rank` 60 and 100) → Dragonsun Shard (`min_rank` 100), 1500 → `11:03:16 ... merchandise 1600000 (store 16 slot 4) for 1500 in 73`, float **"Dragonsun ShardX10 Purchase successful"**, header **2,500**. Scrolled right: rows of `min_rank` 1, 3, 6, 10, 20, 40 greyed "Unlocks at final rank"; Titan Bedrock Holy Armor Shard (`min_rank` 40) tapped → the client floats **"Reach Top 40 in Cross-Server Solo Masters to purchase"** and **sends nothing** (capture empty, no server line). `dbdiff`: `cross_money` 3000 → 1000, `cross_rise_money` 5000 → 2500, `items` +4 (6218000, 1734600, 6312000, 1715000 ×10 each). Short buy (`throwaway-s0`, 0 coins): store 15, prices red, Helm of Blazing Fury Shard → Confirm Purchase → **"Qualifier Tokens Insufficient"** in the 0 s frame, **no `5_2135` sent** (capture: `5_2139`, `3_2009`), no shop line in the server log. | `r8-01-shop` to `r8-18-locked-2s`, `r8s0-01-store15` to `r8s0-03-short-1s`, `logcat-r8-*.txt`, `logcat-r8s0-*.txt`, `db-before-r8.db`, `db-after-r8.db` |
+| 9 | (B3) Boards | **PASS** | Score window 排行 → `151_2031 {index 0}`, `151_2032(2328)`, `page 0, 50 rows, 50 points, rank 1692`: Rank board Rose Knight 1 329 ..., "My Rank: Outside Top 300 Points: 50", "Top 300 advance to the Masters". Scrolled to the end → **Next Page** → `151_2031`, `151_2032(2371)`, `page 1, 50 rows`: rows **51-54** (Heir of Light 51 ... 321). Tap row 51 → `151_2017`, `151_2018(375)`: the line-up tip "Heir of Light 51 Lv:75", team 1 drawn (Power 45,454), teams 2-3 hidden ("?"). Master ladder 排行 → `151_2033`, `151_2034(2276)`, `page 0, 50 rows, master rank 150`: "Total Power" board Rose Knight 1 232,280 ..., **"My Rank: 150"**, "Climb 50 more ranks ...", Reward Info. | `r9-01-pointboard` to `r9-05-masterboard`, `logcat-r9-*.txt` (6) |
+| 10 | (B5) Buy energy on VIP 3 | **PASS** | `throwaway-v`: header + → **Buy Stamina** "Used Today 0/3 times", 250 → 150 → OK → `5_2141`, `5_2142(15)`, `08-12-2026 11:21:16 INFO loa.buy player 1 bought 150 energy for 250 diamonds (1/3 today)`; header 50,389 → **50,139**, energy 200 → **350**/155, the dialog now "1/3". `dbdiff`: `diamond` 50389 → 50139, `energy` 200 → 350, `buy_energy_used` 1, `energy_buys_total` 1, nothing else. | `r10-01-dialog`, `r10-02-bought`, `logcat-r10-*.txt` (4), `db-before-r10.db`, `db-after-r10.db` |
+| 11 | Relaunch and server restart | **PASS** | After rows 2-4 and 9 on `throwaway-r24`: force-stop, server stopped (listener 13464), `db-before-restart.db`, restarted (`server-a2`, Tue 11:13), relaunch → login ok (no `created character`), score window: **6/11**, 1/10 stars, Imperial Sentinel a tombstone, coins 375, "Points: 50 Rank: 1693" (one more bot passed 50 points in the 13 shifted minutes). `dbdiff.py`: `tournament`, `tournament_records`, `mails`, `fight_reports` identical; `players`: `energy_at` only (`trains` moved its own tick). | `r11-00`, `r11-02-score`, `logcat-r11-*.txt` (2), `db-before-restart.db`, `db-after-r11-relaunch.db` |
+| 12 | Greps and the unanswered ids | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in all 16 server logs (`server-{a,a2,q,m,c,s,s0,v}.{err,out}.log`); "undecodable" 0; "no handler" 0. Logcat `LUA ERROR` 0 and `FATAL` 0 in all 85 captures. WARNINGs: the five post-replay `5_2041 guide_id 10159/10330/10500/10540/10580 ... refused` (as runs 23a-24a) and the friend search's `5_2613 ... no player named 'QADELETEnobody', refused 327960`. Sent ids without an answer key over all captures (43 ids sent): **`150_2059` and `5_2039`**, both by design and the same as run 23; none new. All 17 `151_*` ids sent were answered by their handlers (no zero stub, unlike run 24a row d). | the logs above |
+
+Other checks in the same run:
+
+- **TODO 214 (store-15 short buy):** the client refuses first ("Qualifier Tokens Insufficient", no
+  `5_2135`), so a server 338033 never reaches it from this path (row 8).
+- **TODO 325 (friends search):** Friends → Add Friend → `QADELETEnobody` → OK → `5_2613`, `5_2614(0)`;
+  the client floats **"Unknown player nickname"** (the server's 327960 in the header) and the friends list
+  stays empty. The "Player found, waiting for their response...." float for any name is gone (frames
+  `r12-01-friends` to `r12-04-ok-1s`, `logcat-r12-*.txt`).
+
+Findings (no repo code was changed in this run):
+
+1. Cosmetic: at 0 points the score panel reads "Points: Rank: Unranked" (no 0 drawn); after an
+   attempt purchase the counter shows "6/10" until the window reopens ("6/11"); the bot names keep the
+   leading "-" and the ladder's "Rank" label is still overprinted by the number (as run 24a); the shop
+   lock label "Unlocks at final rank" overflows its cell.
+2. The level-75 test account cannot win a master fight (112,901 against ≥ 131,010); a master-win row
+   needs a stronger account or a weaker ladder (plan risk 4).
+
+Deviations: (1) row 4's three stars came from two skips (Last of the Vampires 1878, 1★, 500 diamonds;
+Lord of Death 914, 2★, 1000 diamonds), because no 2★ or 3★ opponent was winnable (Bombardier 36 lost,
+the 2★ bots hold 154,120 and 175,079); the plan's skip of a 1★ after the refresh was still done
+(Imperial Sentinel 1599); (2) row 6's won fight was not reachable (above); a second refresh was not
+bought, since its range [105, 149] holds the same top bots; (3) row 7 ran on a fresh copy of
+`prep-c75-m` (rank 150, no row-6 changes), so the mail reads No.150 with the full weekend's 1728
+coins; (4) row 9's master board was read at its first page (the player's rank 150 shows in the
+footer; the page holding row 150 was not opened); (5) row 11 ran on the score copy after rows 2-4 and
+9, not at the end of the run, so it covers the score tables; (6) the TODO 325 friend search ran on
+`server-q`.
+
+Copies (all in `C:/tmp/loa-run24/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-c75{,-q,-m,-s,-s0,-v}.db`, `throwaway-{r24,q,m,c,s,s0,v}.db`, `db-before-*.db`, `db-after-*.db`;
+`QA-DELETE-ME-acc_24.txt`, `QA-DELETE-ME-prep-copies.txt`. Logs: `server-{a,a2,q,m,c,s,s0,v}`
+(`.err.log`/`.out.log`), `logcat-*.txt` (85), `sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`,
+`apk-dates.txt`. Helpers as run 24a with paths changed (`h.sh`, `c.sh`, `save.sh`, `stop.sh`, `snap.py`;
+`dbdiff.py` now cuts long values and skips identical tables; `start.sh` runs `srv/acc_24.py` with a
+target time), plus `mkprep.py`, `hcount.py`, `ownpower.py` and `srv/acc_24.py`. Frames:
+`C:/tmp/loa-run24/frames/` (111 frames, JPEG q85; not copied into `docs/screens/`).
 
 ### Pre-launch checklist for the next run
 

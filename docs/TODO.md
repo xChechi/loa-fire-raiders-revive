@@ -63,7 +63,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       run": move `data/player.db` aside (never delete it), win stage 1-1 with the support hero —
       tap the cards while they glow — then the relaunch and server-restart persistence pass, and
       both greps at zero. The APK installed on `LOA_API30` is already the patch-11 build.
-- [ ] **Plan B2: heroes.** Level, star-up, gear, awaken, angels. Modules `hero`, `angel`, `item` per spec 3.1.
+- [x] **Plan B2: heroes.** Level, star-up, gear, awaken, angels. Modules `hero`, `angel`, `item` per spec 3.1.
+      **Historical (ACC-W9, run 24, 03-12-2026):** this was the umbrella for Plan B2 Waves 1-9; the
+      status lines below are the record, and the open sub-items keep their own boxes.
       It also carries what Plan B1 left out and run 6 ran into: the **angel step 10290**, the
       **chapter chest** sitting behind it, the equip chain 10180-10210 (which needs **hero level 2**,
       reached after stage 1-2), and the **HUD portrait card for the support NPC** as a cosmetic.
@@ -221,6 +223,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             Store 3 (type 51, arena coins) stays refused on purpose: it belongs to the arena wave.
             **Stale (Wave 8 Triage, 02-12-2026):** store 3 sells now; `shop.CURRENCY_FIELDS` maps
             type 51 to `players.arena_point` (short: `STATUS_NOT_ENOUGH_ARENA_COIN`).
+            **Run 24 (03-12-2026), store 15 short buy:** with 0 coins the client floats "Qualifier
+            Tokens Insufficient" and sends no `5_2135` (row 8), as run 16 saw for store 11; no
+            refused purchase reached the "Purchase successful" path.
       - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
             `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never
@@ -268,8 +273,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       ERROR` 0), but it **never sends `211_2253`**: `BattleFactoryArena.lua:144` needs
       `self.data.reporterId`, which no stock Lua sets (`ArenaBattleLine.lua:118` is commented
       out). The end screen shows the client's own result, the float the server's.
-      - [ ] **O-W5-1 for the owner:** the default (client decides through `211_2253`) cannot
+      - [x] **O-W5-1 for the owner:** the default (client decides through `211_2253`) cannot
             work; A1's fallback is "the server decides by power". The fight logic of B1/B2/B4 waits on that call.
+            Stale, closed by ACC-W9 (run 24): decided by power (amendment 30-11-2026), and the
+            Wave 9 relay decides the same way.
       **Status 30-11-2026, midday (run 17 = ACC-W5 in `docs/dev-loop.md` section 7; export of
       `e343e17`, APK rebuilt with patch 29, every row on a copy, `data/player.db` SHA-1
       unchanged):** rows 1, 4, 5, 7, 8, 10 PASS; 2, 3, 6 PARTIAL; 9 and 11 FAIL. The replay's end
@@ -298,8 +305,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             GVE replay's own damage counter disagrees with the server's (end screen right); the
             arena header always reads Power 5000; the profile reads "Guild: None" until the next
             login; the Hall of Merit stays 0/300 after donations.
-      - [ ] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
-            this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`.
+      - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
+            this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
+            (run 24) commit: both sections now name the JDK 21 path.
       **Status 30-11-2026, afternoon (run 18 in `docs/dev-loop.md` section 7; export of `913ef9b`,
       same APK, every row on a copy, `data/player.db` SHA-1 unchanged):** the run-17 fixes hold in
       the client. No bot fields 999000 at any of the 2000 ranks (run 17's export: 128), and rank
@@ -310,10 +318,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       14202 resumes after a relaunch and finishes at 14204. Server greps 0; `150_2059`, `5_2435`
       and `5_2619` are no longer unanswered. So the run-17 items above for 999000, `7_3008`, the
       leaderboard id 0, C2 14202 and the three ids are done. **New from that run:**
-      - [ ] **Arena panel ladder (排行) row popup raises a Lua error for a bot**: `AddFriendPanel.lua:223`
+      - [x] **Arena panel ladder (排行) row popup raises a Lua error for a bot**: `AddFriendPanel.lua:223`
             sends `5_2619 {id = -rank}` into the `uint32` field (`protobuf.lua:248 negative
             number`), from `ArenaRank.lua:203`. Non-fatal; Details still works. Needs a
             non-negative bot id on that ladder too, which `7_3007`/`7_3011` (`int32`) must accept.
+            Stale, closed by ACC-W9 (run 24): fixed by run 19 (`a2b10a8`, positive bot ids).
       - [x] `5_2613 FriendApplyReq` (Add Friend) is unhandled: zero stub, the popup closes silently.
       **Status 30-11-2026, evening (run 19 in `docs/dev-loop.md` section 7; export of `2196ba1`,
       same APK, `data/player.db` SHA-1 unchanged):** bots carry id 2,000,000,000 + rank on every
@@ -322,13 +331,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       `5_2613` is answered (`2196ba1`), `5_2611` FriendQueryReq too (`a5fbaa4`). The arena win is
       one transaction and a rolled-back fight drops its queued pushes (`3ec30f8`, `c39a546`).
       Suite 1384 passed / 1 skipped at `a5fbaa4`. **Open from runs 17-19 and the scout pass:**
-      - [ ] **Friends search floats "Player found, waiting for their response...."** for any name
+      - [x] **Friends search floats "Player found, waiting for their response...."** for any name
             (`FriendApplyRes` has no status, so the server cannot refuse). Honest fix = a client
             patch saying friends are not available; or leave it for Wave 6. Owner's call.
-      - [ ] **Ancient arena mails 1170 (best rank) / 1171 (daily rank at 21:00) are never sent**
+            Closed (run 24, 03-12-2026): an unknown name (`QADELETEnobody`) floats "Unknown player
+            nickname" from the server's 327960 header refusal, and the list stays empty.
+      - [x] **Ancient arena mails 1170 (best rank) / 1171 (daily rank at 21:00) are never sent**
             and the plan has no rule for them (`plan:90` ties 1171 to store 10, likely misplaced).
             Mirror the arena's daily 1110? Owner's call. **Corrected (Wave 8 Triage, 02-12-2026):**
             1171 is sent by `arena.roll_day` (`arena.py:223, 260-262`); only 1170 is never sent.
+            Stale, closed by ACC-W9 (run 24): 1170 is O-W5-4's coins rule (roadmap §5).
       - [x] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
             any rank in `[0.7·rank, rank)`, not only the four offered (`toparena.py:457-460`).
             Closed by `a1a07f9` (`top_arena.offered`); run 22 row 5 on the emulator.
@@ -336,8 +348,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             no status; `GuildChapterSelectedUI.lua:137-144` floats d00151 on every answer
             (`gve.py:725-742` refuses 338007 / 327681 silently). Needs a client patch to show it.
             The training dummy (chapter type 10) and the join-day rule 338008 are not built.
-      - [ ] **`5_2437` PicnicCreateReq** gets the zero stub: the client shows a created banquet,
+      - [x] **`5_2437` PicnicCreateReq** gets the zero stub: the client shows a created banquet,
             no row exists, `5_2445` is unhandled too. Wave 6 (picnics 5_2431-5_2456).
+            Stale, closed by ACC-W9 (run 24): the picnic ids are registered since Wave 6.
       - [x] Guide 11700 stays in `guide.REPORTED_AS_FINISHED` (`guide.py:37`) until node 11710 is
             reached (Trial carousel, level 25); runs 18-19 did not retest it. Closed by run 22a: no
             shipped panel registers node 11710, so `{11700: 11750}` stays at every level (B5 dropped).
@@ -411,8 +424,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **Small run-20 notes**: ~~a friend's detail reads "Rank: None"~~ (closed: the client's own
             literal, the friends row opens the panel with `rank = "无"`, `FriendsChatUI.lua:207-209`; not
             server-fixable, Wave 7 Triage); the banquet chest float comes
-            with the treasure's contents instead of a chest item; `mercenary.py` logs as
-            `server.modules.mercenary`.
+            with the treasure's contents instead of a chest item; ~~`mercenary.py` logs as
+            `server.modules.mercenary`~~ (closed: Wave 9 B5 `2716d5a`, it logs as `loa.mercenary`).
       **Status 01-12-2026 (run 22a = Wave 7 A1 in `docs/dev-loop.md` section 7; export of `e69b5c6`,
       `data/player.db` SHA-1 unchanged):** B2 and B5 are dropped. With 40020 blacklisted the client
       starts the `134_2001` upload after a Lua error but `protobuf.encode` raises inside the error
@@ -469,14 +482,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             plan; no stock trigger found.
       - [ ] **A corrupt goddess-trial config** (no rank award 1, or no `ANGELTRIALS_GOLD_PER_STAR`)
             makes the day reset raise on every `load_state`, which locks the trial for that day.
-      - [ ] **`buy.buy_energy` still spends the diamonds and adds the energy in two commits**
-            (`db.spend` commits, then `conn.commit()`); not one transaction.
+      - [x] **`buy.buy_energy` still spends the diamonds and adds the energy in two commits**
+            (`db.spend` commits, then `conn.commit()`); not one transaction. Closed by Wave 9 B5
+            (`9c3df38`, energy and gold); run 24 row 10 bought energy on VIP 3 with the right totals.
       - [ ] **O-W8-2 kind 4, owner decision pending:** a player who returns after the carnival's end
             gets every unclaimed daily-login reward mailed (100340), including days not logged in,
             because kind 4 counts as done once its day is open.
-      - [ ] **`server/modules/guild.py:160-162` docstring is stale after patch 36** ("Nothing listens
+      - [x] **`server/modules/guild.py:160-162` docstring is stale after patch 36** ("Nothing listens
             to 5_2818 ... the 'sent' one"): the client now registers a one-shot 5_2818 listener and
-            floats h12042 only on success. Outside every Wave 8 file set; a docstring fix.
+            floats h12042 only on success. Outside every Wave 8 file set; a docstring fix. Closed by
+            Wave 9 B5 (`a032fb2`).
       - [ ] Cosmetic (run 23): the Add Friend hint "Enter the nickname of the friend to add" is wider
             than the field and runs past its right edge (row 8); a bot rent's "From <name> <rank>" line
             overlaps the next card's in the hire selector (row 9); the carnival end mail says "Yesterday
@@ -490,6 +505,37 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       ERROR` 0; a store-15 buy succeeds with type 72 mapped and store 16 locks every row at rank 120.
       The stock server opens an empty window and raises `CrossServerUI.lua:689` on close; a 328050
       header refusal on `151_2041` shows no float and leaves card 3 blank with entry allowed.
+      **Wave 9 status (03-12-2026, C1 `b304af8` on `master`, 325 handlers; plan
+      `docs/superpowers/plans/2026-12-02-plan-b2-wave9.md`; run 24 = ACC-W9 in `docs/dev-loop.md` §7,
+      export of `b304af8`, clock-offset launcher, every row on a copy, `data/player.db` SHA-1
+      unchanged):** the cross-server tournament (`151_*`, 17 ids), the shops 15-18 and the B5
+      carry-overs work in the client. Score window, relay win and loss, replay, the three-line box,
+      refresh, skips, attempt purchase, qualification mail 100390 and settlement mail 100370 once each,
+      the master ladder with its hour coins, master refresh, defence edit and save, reports, both
+      boards, all four shops with the client's own rank lock and short-buy refusal, the VIP energy
+      purchase, relaunch and restart: PASS. A master win is unreachable on the level-75 test account
+      (112,901 power against ≥ 131,010 on every master opponent), so "a fight won takes the rank" was
+      not seen in the client. Server `Traceback|ERROR` 0, `LUA ERROR` 0, no new unanswered id. Ready
+      for Stefan's emulator pass. **Open from Wave 9 (review nits and run 24):**
+      - [ ] **`151_2011` (tourmaster buy) has no state gate:** a hand-made request in state 4 or 1 pays
+            for attempts that reset at 05:00, and in state 4 the price reads the score tier while the
+            phase is over (score vs master tier mismatch).
+      - [ ] **After a master win the hour coins are already accrued**, so the next `151_2029` reports
+            `hour_award` 0 and the talk popup is skipped (no coins are lost).
+      - [ ] Cosmetic: a point-board bot that is also among the six stored enemies shows as a point
+            enemy (rank 0) in `151_2017`.
+      - [ ] **A `tournament_records.defender_id` naming no bot raises in `151_2019`**; only B1 writes
+            those rows (always a bot), so it is unreachable today.
+      - [ ] **`151_2035` at master rank 1 refuses 335093** (nobody above to offer); not seen in the
+            client.
+      - [ ] **`tournament.load` treats a row from a newer season as old** (clock moved back, e.g. a
+            later ACC offset then an earlier one on the same copy) and resets it.
+      - [ ] **A master win needs a stronger test account:** run 24's level-75 copy loses every master
+            fight (plan risk 4); a later run needs a stronger line-up or a lower master ladder to see
+            the rank change in the client.
+      - [ ] Cosmetic (run 24): "Points: Rank: Unranked" at 0 points (no 0 drawn); after a buy the
+            attempt counter keeps the denominator 10 until the window reopens ("6/10", then "6/11");
+            "Unlocks at final rank" overflows its shop cell.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -535,12 +581,14 @@ because `git worktree remove` deletes through them. Tests:
       `py -3.14 -m client.build_assets`, `client\android\gradlew.bat assembleRelease` (JAVA_HOME = Android
       Studio JBR), same keystore, sideload. Firewall rule on the Private profile only; never forward port 8112
       (the server has no authentication: anyone on the LAN who connects is the character).
-- [ ] **Wave 4: rune engraving (`5_2841`, O-W3-6).** Opens with the catacombs at level 68
+- [x] **Wave 4: rune engraving (`5_2841`, O-W3-6).** Opens with the catacombs at level 68
       (`RunePanel.lua:485-488`). `hero_rune_develop_info` has 51 rows (levels 0-50) on a full scan; `count(*)`
       says 0 because of the broken autoindex (`docs/protocol-coverage-2026-11-25.md`).
-- [ ] **Wave 4: restore guides 11700/14202** when arena/guild land: delete `guide.REPORTED_AS_FINISHED`
+      Stale, closed by ACC-W9 (run 24): `5_2841` is registered in `runeseal`.
+- [x] **Wave 4: restore guides 11700/14202** when arena/guild land: delete `guide.REPORTED_AS_FINISHED`
       (reports them as 11750/14204 at login, Board f-216389). 11700 stays reported as 11750 for good
-      (run 22a: no shipped panel registers node 11710).
+      (run 22a: no shipped panel registers node 11710). Stale, closed by ACC-W9 (run 24): 14202 was
+      restored by Wave 5 C2; 11700 stays reported.
 - [ ] Later: `.gitattributes`, `Registry.message_class` error type, `fake_client` docstring, commit-trailer
       uniformity (history rewrite is Stefan's call), DecodeError handling is done.
 
