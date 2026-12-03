@@ -42,8 +42,23 @@ ROB_FLOOR_FREE), total_buy = max(vip_info 20110, ROB_FLOOR_BUY); they roll at
 05:00 (db.day_key(5)). The n-th buy costs refresh_cost(SPARDA_SEIZE_TIMES_
 PRIZE, n - 1) (settled 5).
 
-Imports (standing rule 14): only db, mail, bots, tournament and shop of the
-server modules. No login, arena, toparena, memory, magic* or tour* handler
+Views (A3b) read only the snapshot and the rows. Ids go out as ClientUint64
+{H32 = DISTRICT, L32}: a bot player BOT_OBJ_BASE + rank, a bot guild
+BOT_GUILD_BASE + slot (settled 7). A bot mine can be robbed while it runs and
+is not in sparda.robbed; a robbed one shows rob_num 1 and its loot taken from
+rest_output/rest_exploit. Own mines are never robbed (O-R-3), so their rest
+equals their total. Defenders show full HP; a hero's energy is
+SPARDA_DEFENDER_ENERGY[army], the angel's ANGEL_ENERGY_SHOWN of 1.
+
+Robbing session (O-W12-8), pure on the row; B4 writes it: start_session
+copies the loot and the member's slot/rank, decide() gives a tie to the
+attacker, apply_result() spends one fight and on a win advances the army
+(+SPARDA_PILLAGE_DURATION_ADD s, +SPARDA_FIGHT_TIMES_ADD fights), on a loss
+marks the fielded units dead. defender_team() parses the snapshot's fight
+bytes and never calls bots.bot.
+
+Imports (standing rule 14): only db, mail, bots, guild, tournament and shop
+of the server modules. No login, arena, toparena, memory, magic* or tour* handler
 module.
 """
 
@@ -62,8 +77,9 @@ from fractions import Fraction
 
 from server import db
 from server.config import Config
-from server.modules import bots, mail, shop, tournament
+from server.modules import bots, guild, mail, shop, tournament
 from server.net.registry import Registry
+from server.net.server import fill_required
 
 log = logging.getLogger("loa.sparda")
 
@@ -104,6 +120,8 @@ PAGE = 6                        # IslandsPanel.lua:18-26
 DAY_HOUR = 5                    # the counters roll at 05:00 (db.day_key(5))
 TEAM_SIZE = tournament.HERO_SLOTS + 1
 ISLAND_MINE = 2                 # sparda_island_info.type of a mine island (settled 2)
+DISTRICT = tournament.DISTRICT  # ClientUint64.H32 of every id (settled 7)
+ROLE_MEMBER = 3                 # O-W12-2: a bot guild's members after the leader (role 1)
 
 # language.db codes (verified read-only 03-12-2026); no Sparda*Res has a
 # status field, so the handlers send them in the header (standing rule 2).
@@ -387,9 +405,22 @@ def roll(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
              _dmy(s.name), pid, rank, r0 + 1, r0 + size, (_time.perf_counter() - t0) * 1000)
 
 
+_PARSED: list = [None, None]     # [guilds text, its parsed list]: the last snapshot parsed
+
+
+def guilds_of(row: sqlite3.Row) -> list:
+    """The parsed snapshot of `row`, parsed once per distinct text (a world
+    view reads 168 bot mines). Callers must not mutate it."""
+    text = str(row["guilds"])
+    if _PARSED[0] != text:
+        _PARSED[1] = json.loads(text)
+        _PARSED[0] = text
+    return _PARSED[1]
+
+
 def member_of(row: sqlite3.Row, slot: int, member: int) -> dict:
     """The snapshot member `member` (1-6) of bot guild `slot` (1-7)."""
-    for g in json.loads(row["guilds"]):
+    for g in guilds_of(row):
         if int(g["slot"]) == int(slot):
             if not 1 <= int(member) <= len(g["members"]):
                 break
@@ -631,3 +662,273 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             conn.rollback()
         raise
     return _row(conn, pid), s, {"mails": mails}
+
+
+# -- views (A3b) ---------------------------------------------------------------------
+
+
+def _uint64(registry: Registry, low: int):
+    return registry.message_class("ClientUint64")(H32=DISTRICT, L32=int(low))
+
+
+def bot_owner(member: dict) -> dict:
+    """The owner dict of a snapshot member (id = BOT_OBJ_BASE + rank)."""
+    return {"id": bots.BOT_OBJ_BASE + int(member["rank"]), "name": str(member["name"]),
+            "avatar": int(member["avatar"]), "avatar_type": int(member["avatar_type"]),
+            "level": int(member["level"])}
+
+
+def player_owner(conn: sqlite3.Connection, pid: int) -> dict:
+    """The owner dict of the player."""
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
+    return {"id": int(p["id"]), "name": str(p["nickname"]), "avatar": int(p["avatar"]),
+            "avatar_type": int(p["avatar_type"]), "level": int(p["level"])}
+
+
+def own_mine_dict(row: sqlite3.Row) -> dict:
+    """A sparda_mines row under the bot-mine dict keys."""
+    return {"id": int(row["id"]), "island": int(row["island"]), "entry": int(row["entry"]),
+            "start": int(row["start_time"]), "end": int(row["end_time"]),
+            "total_output": int(row["total_output"]),
+            "total_exploit": int(row["total_exploit"]),
+            "fix_factor": float(row["fix_factor"]), "ability": int(row["ability"])}
+
+
+def land_infos(registry: Registry, conn: sqlite3.Connection, pid: int, row: sqlite3.Row,
+               s: Season) -> list:
+    """The 8 LandInfo of the room, in base order (O-W12-2)."""
+    g = _own_guild(conn, pid)
+    names = {BOT_GUILD_BASE + int(x["slot"]): (str(x["name"]), int(x["level"]))
+             for x in guilds_of(row)}
+    out = []
+    for gid, base in bases(conn, pid, row):
+        name, level = (str(g["name"]), int(g["level"])) if base == OWN_BASE else names[gid]
+        msg = registry.message_class("LandInfo")(match=s.match, name=name, level=level,
+                                                 island=base)
+        msg.guild_id.CopyFrom(_uint64(registry, gid))
+        fill_required(msg)
+        out.append(msg)
+    return out
+
+
+def mine_info(registry: Registry, cfg: Config, mine: dict, owner: dict, guild_id: int,
+              robbed, now: float):
+    """MineInfo of a bot mine (it has a "slot") or an own mine (own_mine_dict)."""
+    eff = efficiency(cfg, mine["entry"])
+    is_bot = "slot" in mine
+    taken = is_bot and int(mine["id"]) in {int(x) for x in robbed}
+    rest_output, rest_exploit = int(mine["total_output"]), int(mine["total_exploit"])
+    if taken:
+        prizes, exploit = loot(cfg, mine)
+        rest_output -= prizes[0][2]
+        rest_exploit -= exploit
+    msg = registry.message_class("MineInfo")(
+        id=int(mine["id"]), nickname=str(owner["name"]), avatar=int(owner["avatar"]),
+        island=int(mine["island"]), entry=int(mine["entry"]), island_level=int(eff["level"]),
+        level=int(owner["level"]), start_time=int(mine["start"]), end_time=int(mine["end"]),
+        total_output=int(mine["total_output"]), rest_output=rest_output,
+        total_exploit=int(mine["total_exploit"]), rest_exploit=rest_exploit,
+        rob_num=1 if taken else 0, hold_num=0,
+        can_rob=bool(is_bot and not taken and int(mine["end"]) > int(now)),
+        mine_name=str(eff["name"]), action=int(eff["action"]), quality=int(eff["quality"]),
+        extra_exploit_factor=0.0, fix_factor=float(mine["fix_factor"]),
+        ability=int(mine["ability"]), extra_tech_level=0, real_ability=int(mine["ability"]),
+    )
+    msg.owner.CopyFrom(_uint64(registry, owner["id"]))
+    msg.Guild.CopyFrom(_uint64(registry, guild_id))
+    fill_required(msg)
+    return msg
+
+
+def spardaplayer(registry: Registry, owner: dict, guild_id: int):
+    """ClientSpardaPlayer of an owner dict (bot_owner / player_owner)."""
+    msg = registry.message_class("ClientSpardaPlayer")(
+        name=str(owner["name"]), avatar=int(owner["avatar"]),
+        avatar_type=int(owner["avatar_type"]), level=int(owner["level"]))
+    msg.id.CopyFrom(_uint64(registry, owner["id"]))
+    msg.guild_id.CopyFrom(_uint64(registry, guild_id))
+    fill_required(msg)
+    return msg
+
+
+def sparda_teams(registry: Registry, cfg: Config, teams: list, powers) -> list:
+    """ClientSpardaTeam per non-empty team of snapshot unit rows; army 0-2,
+    the angel's entry is its angel_entry, ability the team power."""
+    M = registry.message_class
+    out = []
+    for army, rows in enumerate(teams):
+        if not rows:
+            continue
+        msg = M("ClientSpardaTeam")(army=army, ability=int(powers[army]))
+        for u in rows:
+            if int(u["type"]) == bots.UNIT_TYPE_ANGEL:
+                msg.angel.CopyFrom(M("ClientSpardaAngel")(
+                    entry=int(u["entry"]), level=int(u["level"]), star=int(u["star"])))
+            else:
+                msg.heros.add(entry=int(u["entry"]), level=int(u["level"]), star=int(u["star"]),
+                              quality=int(u["quality"]), position=int(u["position"]),
+                              model=int(u.get("model", 0)))
+        fill_required(msg)
+        out.append(msg)
+    return out
+
+
+def own_sparda_teams(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+                     ints) -> list:
+    """The player's own defence line-up (21 ints) as ClientSpardaTeam."""
+    units = [tournament.own_units(registry, cfg, conn, pid, t)
+             for t in tournament.teams_from_units(ints)]
+    return sparda_teams(registry, cfg, [_unit_rows(u) for u in units],
+                        [int(bots.power(u)) for u in units])
+
+
+def _parse(registry: Registry, rows: list) -> list:
+    cls = registry.message_class("ClientFightUnit")
+    return [cls.FromString(base64.b64decode(u["fight"])) for u in rows]
+
+
+def live_units(registry: Registry, cfg: Config, team: list, army: int) -> list:
+    """ClientFightLiveUnit of a defender team at full HP (O-W12-8): heroes at
+    SPARDA_DEFENDER_ENERGY[army] of the same, the angel at 1 of 1."""
+    energy = [int(x) for x in _var(cfg, DEFENDER_ENERGY_KEY).split(",")][int(army)]
+    out = []
+    for u in _parse(registry, team):
+        e = ANGEL_ENERGY_SHOWN if int(u.type) == bots.UNIT_TYPE_ANGEL else energy
+        hp = int(u.unit.max_hp)
+        msg = registry.message_class("ClientFightLiveUnit")(
+            type=int(u.type), refer=int(u.refer), hp=hp, energy=e, max_hp=hp, max_energy=e)
+        fill_required(msg)
+        out.append(msg)
+    return out
+
+
+def _guild_member(registry: Registry, conn: sqlite3.Connection, pid: int, now: float):
+    """The player as a ClientGuildMember, the fields guild._member fills."""
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
+    arena = conn.execute("SELECT rank FROM arena WHERE player_id = ?", (int(pid),)).fetchone()
+    counters = guild.daily(conn, int(pid), now)
+    msg = registry.message_class("ClientGuildMember")(
+        player_id=int(pid), name=str(p["nickname"]), avatar=int(p["avatar"]),
+        avatar_type=int(p["avatar_type"]), role=guild.ROLE_PRESIDENT, last_login_time=0,
+        level=int(p["level"]), rank=int(arena["rank"]) if arena is not None else 0,
+        activity_val=counters["activity"], level_activity_val=counters["energy_activity"],
+        arena_activity_val=counters["activity"] - counters["energy_activity"],
+        active_reward=counters["active_rewards"])
+    fill_required(msg)
+    return msg
+
+
+def guild_base(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+               row: sqlite3.Row, guild_id: int, now: float):
+    """ClientGuildBase of the own guild (O-W12-12) or a bot guild (O-W12-2),
+    with no buildings and no picnics; None for an unknown id."""
+    msg = registry.message_class("ClientGuildBase")()
+    g = _own_guild(conn, pid)
+    if g is not None and int(g["id"]) == int(guild_id):
+        p = conn.execute("SELECT nickname FROM players WHERE id = ?", (int(pid),)).fetchone()
+        msg.guild_id, msg.level, msg.exp = int(g["id"]), int(g["level"]), int(g["exp"])
+        msg.guild_name, msg.guild_announcement = str(g["name"]), str(g["announcement"])
+        msg.president_name = str(p["nickname"])
+        msg.member_number, msg.rank = 1, 1
+        msg.member_max = int(cfg.guild_level(int(g["level"]))["max_member"])
+        msg.is_review, msg.review_lv = int(g["is_review"]), int(g["review_lv"])
+        msg.tdy_total_actives = guild.daily(conn, int(pid), now)["guild_activity"]
+        msg.member.add().CopyFrom(_guild_member(registry, conn, pid, now))
+        fill_required(msg)
+        return msg
+    bot = next((x for x in guilds_of(row) if BOT_GUILD_BASE + int(x["slot"]) == int(guild_id)),
+               None)
+    if bot is None:
+        return None
+    msg.guild_id, msg.level, msg.exp = int(guild_id), int(bot["level"]), 0
+    msg.guild_name = msg.president_name = str(bot["name"])
+    msg.member_number = len(bot["members"])
+    msg.member_max = int(cfg.guild_level(int(bot["level"]))["max_member"])
+    msg.rank = int(bot["slot"]) + 1
+    for k, m in enumerate(bot["members"]):
+        msg.member.add(player_id=bots.BOT_OBJ_BASE + int(m["rank"]), name=str(m["name"]),
+                       avatar=int(m["avatar"]), avatar_type=int(m["avatar_type"]),
+                       role=guild.ROLE_PRESIDENT if k == 0 else ROLE_MEMBER,
+                       level=int(m["level"]), rank=int(m["rank"]),
+                       ability=sum(int(x) for x in m["power"]))
+    for m in msg.member:
+        fill_required(m)
+    fill_required(msg)
+    return msg
+
+
+# -- the robbing session and the decision (O-W12-8) -----------------------------------
+
+
+def session_of(row: sqlite3.Row) -> dict:
+    return json.loads(row["session"] or "{}")
+
+
+def loot(cfg: Config, mine: dict) -> tuple[list, int]:
+    """([(resource_type, resource_refer, floor(total_output x seize_scale))],
+    floor(total_exploit x seize_scale))."""
+    eff = efficiency(cfg, mine["entry"])
+    scale = float(eff["seize_scale"])
+    return ([(int(eff["resource_type"]), int(eff["resource_refer"]),
+              _scaled(mine["total_output"], scale))], _scaled(mine["total_exploit"], scale))
+
+
+def start_session(row: sqlite3.Row, mine: dict, now: float, cfg: Config) -> dict:
+    """A new session on bot mine `mine` (a bot_mine dict), with its loot and
+    the member's slot and rank, so 150_2021/2023 never need the mine again."""
+    prizes, exploit = loot(cfg, mine)
+    return {"mine": int(mine["id"]), "cd": int(now) + _int(cfg, ATTACK_TIME_KEY),
+            "fights": _int(cfg, FIGHT_TIMES_INIT_KEY), "army": 0, "dead_heroes": [],
+            "dead_angels": [], "pending": {}, "slot": int(mine["slot"]),
+            "member": int(mine["member"]),
+            "rank": int(member_of(row, mine["slot"], mine["member"])["rank"]),
+            "prizes": [list(p) for p in prizes], "exploit": exploit}
+
+
+def decide(attacker_power: int, defender_power: int) -> bool:
+    """The attacker wins iff its power >= the defender team's (a tie is the attacker's)."""
+    return int(attacker_power) >= int(defender_power)
+
+
+def apply_result(session: dict, win: bool, fielded, cfg: Config) -> dict:
+    """A copy of `session` after one fight of the 7-int line-up `fielded`
+    ([angel, hero x 6]); `pending` is cleared."""
+    out = {**session, "dead_heroes": list(session.get("dead_heroes", [])),
+           "dead_angels": list(session.get("dead_angels", [])), "pending": {},
+           "fights": int(session["fights"]) - 1}
+    if win:
+        out["army"] = int(session["army"]) + 1
+        out["cd"] = int(session["cd"]) + _int(cfg, PILLAGE_ADD_KEY)
+        out["fights"] += _int(cfg, FIGHT_TIMES_ADD_KEY)
+    else:
+        units = [int(x) for x in fielded]
+        out["dead_heroes"] += [e for e in units[1:] if e and e not in out["dead_heroes"]]
+        if units[0] and units[0] not in out["dead_angels"]:
+            out["dead_angels"].append(units[0])
+    return out
+
+
+def rob_done(session: dict, teams: list) -> bool:
+    """True once `army` is past the last non-empty defender team."""
+    last = max((k for k, t in enumerate(teams) if t), default=-1)
+    return int(session["army"]) > last
+
+
+def own_power(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, units,
+              dead: dict) -> tuple[int, list]:
+    """(power, fight units) of the fielded 7 ints ([angel, hero x 6]) from
+    owned rows, without this session's dead (dead_heroes / dead_angels)."""
+    units = [int(x) for x in units]
+    dead_heroes = {int(x) for x in dead.get("dead_heroes", [])}
+    dead_angels = {int(x) for x in dead.get("dead_angels", [])}
+    lineup = {"heros": [0 if e in dead_heroes else e for e in units[1:]],
+              "angel": 0 if units[0] in dead_angels else units[0]}
+    fight = tournament.own_units(registry, cfg, conn, pid, lineup)
+    return int(bots.power(fight)), fight
+
+
+def defender_team(registry: Registry, row: sqlite3.Row, slot: int, member: int,
+                  army: int) -> list:
+    """The ClientFightUnits of team `army` (0-2) of a snapshot member, parsed
+    from the stored fight bytes (never bots.bot)."""
+    return _parse(registry, member_of(row, slot, member)["teams"][int(army)])

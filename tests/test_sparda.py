@@ -2,6 +2,7 @@
 the map and the mines tables, the bot-guild snapshot, bot mines, own mines
 and their settlement mail, the robbing counters, the defence check and load."""
 
+import base64
 import json
 import logging
 import subprocess
@@ -518,3 +519,244 @@ def test_failed_mail_rolls_back(reg, conn, cfg, pid, monkeypatch):
         sparda.load(reg, conn, cfg, pid, at(8, 14))
     assert len(calls) == 2
     assert {t: _dump(conn, t) for t in before} == before
+
+
+# == A3b: the views, the robbing session and the decision ==========================
+
+
+@pytest.fixture(scope="module")
+def bot_rows(reg, cfg, tmp_path_factory):
+    """One real bot's snapshot unit rows (angel first, with fight bytes), built once."""
+    c = connect(tmp_path_factory.mktemp("tpl") / "player.db")
+    p = create_player(c, "tpl", "tpl", guide_id=0)
+    c.execute("UPDATE players SET level = 75, arena_seed = 3 WHERE id = ?", (p,))
+    entry = _hero_entries(cfg)[0]
+    grant_hero(c, p, entry, int(cfg.hero_qualities(entry)[0]["quality"]), star=1, level=75)
+    b = bots.bot(reg, cfg, c, p, 1)
+    c.close()
+    return sparda._unit_rows(b.units)
+
+
+def _real_row(conn, pid, bot_rows, team3=None):
+    """A rolled row whose guild-1 member 1 fields the real bot's teams."""
+    guilds = _snapshot()
+    m = guilds[0]["members"][0]
+    m["teams"] = [bot_rows, bot_rows, team3 if team3 is not None else bot_rows]
+    m["power"] = [100, 200, 300]
+    return _seed_row(conn, pid, guilds=json.dumps(guilds))
+
+
+def test_guilds_of_parses_the_snapshot_once(conn, cfg, pid, monkeypatch):
+    row = _seed_row(conn, pid, seed=11)
+    calls = []
+    real = json.loads
+
+    def counting(s, *a, **k):
+        calls.append(1)
+        return real(s, *a, **k)
+
+    monkeypatch.setattr(json, "loads", counting)
+    s = sparda.season(cfg, at(9, 12))
+    for slot in range(1, 8):
+        for member in range(1, 7):
+            for lv in range(1, 5):
+                sparda.bot_mine(cfg, row, s, slot, member, lv, at(9, 12))
+    assert len(calls) <= 1
+    assert sparda.guilds_of(row) is sparda.guilds_of(_row(conn, pid))
+
+
+def test_land_infos_eight_in_base_order(reg, conn, cfg, pid):
+    gid = guild22(conn, pid)
+    row = _seed_row(conn, pid)
+    lands = sparda.land_infos(reg, conn, pid, row, sparda.season(cfg, at(9, 12)))
+    assert [(x.guild_id.H32, x.guild_id.L32, x.island) for x in lands] == [(1, gid, 13000)] + [
+        (1, 1_000_000_000 + k, 13000 + 10 * k) for k in range(1, 8)]
+    assert [x.name for x in lands] == [f"g{pid}"] + [f"bot{k}.1" for k in range(1, 8)]
+    assert {x.match for x in lands} == {20261207} and {x.level for x in lands} == {22}
+    assert all(x.IsInitialized() for x in lands)
+
+
+def test_mine_info_bot_mine_fields(reg, conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(9, 12))
+    mine = sparda.bot_mine(cfg, row, s, 3, 2, 2, at(9, 12))
+    owner = sparda.bot_owner(sparda.member_of(row, 3, 2))
+    msg = sparda.mine_info(reg, cfg, mine, owner, sparda.BOT_GUILD_BASE + 3, [], at(9, 12))
+    eff = sparda.efficiency(cfg, mine["entry"])
+    assert (msg.owner.H32, msg.owner.L32) == (1, 2_000_000_000 + 302)
+    assert (msg.Guild.H32, msg.Guild.L32) == (1, 1_000_000_003)
+    assert (msg.id, msg.island, msg.entry, msg.island_level) == (
+        mine["id"], mine["island"], mine["entry"], 2)
+    assert (msg.start_time, msg.end_time) == (mine["start"], mine["end"])
+    assert (msg.nickname, msg.mine_name, msg.action, msg.quality) == (
+        "bot3.2", eff["name"], eff["action"], eff["quality"])
+    assert (msg.total_output, msg.rest_output, msg.rob_num, msg.hold_num, msg.can_rob) == (
+        mine["total_output"], mine["total_output"], 0, 0, True)
+    assert (msg.real_ability, msg.ability, msg.extra_tech_level,
+            msg.extra_exploit_factor) == (mine["ability"], mine["ability"], 0, 0.0)
+    assert msg.IsInitialized()
+    robbed = sparda.mine_info(reg, cfg, mine, owner, sparda.BOT_GUILD_BASE + 3,
+                              [mine["id"]], at(9, 12))
+    prizes, exploit = sparda.loot(cfg, mine)
+    assert (robbed.can_rob, robbed.rob_num, robbed.rest_output, robbed.rest_exploit) == (
+        False, 1, mine["total_output"] - prizes[0][2], mine["total_exploit"] - exploit)
+    ended = sparda.mine_info(reg, cfg, mine, owner, sparda.BOT_GUILD_BASE + 3, [], mine["end"])
+    assert ended.can_rob is False
+
+
+def test_mine_info_own_mine_rest_output_equals_total(reg, conn, cfg, pid):
+    gid = guild22(conn, pid)
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
+    (m,) = sparda.own_mines(conn, pid)
+    mine = sparda.own_mine_dict(m)
+    assert (mine["id"], mine["start"], mine["end"], mine["total_output"]) == (
+        m["id"], at(8, 10), at(8, 13), 60840)
+    msg = sparda.mine_info(reg, cfg, mine, sparda.player_owner(conn, pid), gid, [], at(8, 11))
+    assert (msg.owner.H32, msg.owner.L32, msg.Guild.L32) == (1, pid, gid)
+    assert (msg.rest_output, msg.rest_exploit, msg.rob_num, msg.can_rob) == (60840, 70, 0, False)
+    assert (msg.island_level, msg.nickname) == (1, "stefan")
+    assert msg.fix_factor == pytest.approx(1.04)
+    assert msg.IsInitialized()
+
+
+def test_spardaplayer_ids(reg, conn, cfg, pid):
+    gid = guild22(conn, pid)
+    msg = sparda.spardaplayer(reg, sparda.player_owner(conn, pid), gid)
+    assert (msg.id.H32, msg.id.L32, msg.guild_id.L32, msg.name, msg.level) == (
+        1, pid, gid, "stefan", 75)
+    assert msg.IsInitialized()
+
+
+def test_sparda_teams_angel_entry_and_army(reg, cfg, bot_rows):
+    teams = sparda.sparda_teams(reg, cfg, [bot_rows, [], bot_rows], [100, 0, 300])
+    assert [t.army for t in teams] == [0, 2]
+    assert [t.ability for t in teams] == [100, 300]
+    angel = next(u for u in bot_rows if u["type"] == bots.UNIT_TYPE_ANGEL)
+    assert teams[0].angel.entry == angel["entry"]
+    heroes = [u for u in bot_rows if u["type"] == bots.UNIT_TYPE_HERO]
+    assert [(h.entry, h.position) for h in teams[0].heros] == [
+        (u["entry"], u["position"]) for u in heroes]
+    assert all(t.IsInitialized() for t in teams)
+
+
+def test_own_sparda_teams(reg, conn, cfg, pid):
+    ints = _lineup(cfg)
+    ints[14:21] = [0] * 7
+    teams = sparda.own_sparda_teams(reg, cfg, conn, pid, ints)
+    assert [t.army for t in teams] == [0, 1]
+    assert teams[0].angel.entry == ANGELS[0] and len(teams[0].heros) == 5
+    assert teams[0].ability > 0
+
+
+def test_live_units_angel_energy_shown_alive(reg, cfg, bot_rows):
+    lives = sparda.live_units(reg, cfg, bot_rows, 1)
+    by_type = {}
+    for u in lives:
+        by_type.setdefault(u.type, []).append(u)
+    (angel,) = by_type[bots.UNIT_TYPE_ANGEL]
+    assert (angel.energy, angel.max_energy) == (1, 1)
+    assert len(by_type[bots.UNIT_TYPE_HERO]) == 5
+    for h in by_type[bots.UNIT_TYPE_HERO]:
+        assert (h.energy, h.max_energy) == (300, 300)
+        assert h.hp == h.max_hp > 0
+    assert [u.refer for u in lives] == [u["entry"] for u in bot_rows]
+
+
+def test_guild_base_bot_guild_lists_6_members(reg, conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    msg = sparda.guild_base(reg, conn, cfg, pid, row, sparda.BOT_GUILD_BASE + 2, at(9, 12))
+    assert (msg.guild_id, msg.guild_name, msg.president_name, msg.level) == (
+        sparda.BOT_GUILD_BASE + 2, "bot2.1", "bot2.1", 22)
+    assert (msg.member_number, msg.member_max) == (6, int(cfg.guild_level(22)["max_member"]))
+    assert [m.role for m in msg.member] == [1, 3, 3, 3, 3, 3]
+    assert [m.player_id for m in msg.member] == [2_000_000_000 + 200 + k for k in range(1, 7)]
+    assert len(msg.buildings) == 0 and len(msg.picnics) == 0
+    assert msg.IsInitialized()
+    assert sparda.guild_base(reg, conn, cfg, pid, row, sparda.BOT_GUILD_BASE + 9,
+                             at(9, 12)) is None
+
+
+def test_guild_base_own_guild_one_member(reg, conn, cfg, pid):
+    gid = guild22(conn, pid)
+    row = _seed_row(conn, pid)
+    msg = sparda.guild_base(reg, conn, cfg, pid, row, gid, at(9, 12))
+    assert (msg.guild_id, msg.guild_name, msg.level, msg.member_number) == (gid, f"g{pid}", 22, 1)
+    (m,) = msg.member
+    assert (m.player_id, m.role, m.name) == (pid, 1, "stefan")
+    assert len(msg.buildings) == 0 and len(msg.picnics) == 0
+    assert msg.IsInitialized()
+
+
+def test_start_session_numbers(conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(9, 12))
+    mine = sparda.bot_mine(cfg, row, s, 4, 5, 1, at(9, 12))
+    ses = sparda.start_session(row, mine, at(9, 12), cfg)
+    prizes, exploit = sparda.loot(cfg, mine)
+    assert (ses["mine"], ses["cd"], ses["fights"], ses["army"]) == (
+        mine["id"], at(9, 12) + 600, 3, 0)
+    assert (ses["dead_heroes"], ses["dead_angels"], ses["pending"]) == ([], [], {})
+    assert (ses["slot"], ses["member"], ses["rank"]) == (4, 5, 405)
+    assert (ses["prizes"], ses["exploit"]) == ([list(p) for p in prizes], exploit)
+    assert json.loads(json.dumps(ses)) == ses
+    assert sparda.session_of(_seed_row(conn, pid, session=json.dumps(ses))) == ses
+    assert sparda.session_of(_seed_row(conn, pid, session="{}")) == {}
+
+
+def test_decide_tie_goes_to_attacker():
+    assert sparda.decide(100, 100) is True
+    assert sparda.decide(101, 100) is True
+    assert sparda.decide(99, 100) is False
+
+
+def _ses(**kw):
+    return {"mine": 1, "cd": 1000, "fights": 3, "army": 0, "dead_heroes": [],
+            "dead_angels": [], "pending": {"win": True}, **kw}
+
+
+def test_apply_win_advances_army_and_adds_time_and_fights(cfg):
+    out = sparda.apply_result(_ses(), True, [ANGELS[0], 11, 12, 0, 0, 0, 0], cfg)
+    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (1, 1300, 5, {})
+    assert (out["dead_heroes"], out["dead_angels"]) == ([], [])
+
+
+def test_apply_loss_marks_fielded_dead(cfg):
+    ses = _ses(dead_heroes=[9])
+    out = sparda.apply_result(ses, False, [ANGELS[0], 11, 0, 12, 0, 0, 0], cfg)
+    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (0, 1000, 2, {})
+    assert (out["dead_heroes"], out["dead_angels"]) == ([9, 11, 12], [ANGELS[0]])
+    assert ses["dead_heroes"] == [9], "the input is not mutated"
+
+
+def test_rob_done_after_the_last_non_empty_team(bot_rows):
+    teams = [bot_rows, bot_rows, []]
+    assert sparda.rob_done({"army": 1}, teams) is False
+    assert sparda.rob_done({"army": 2}, teams) is True
+    assert sparda.rob_done({"army": 2}, [bot_rows] * 3) is False
+    assert sparda.rob_done({"army": 3}, [bot_rows] * 3) is True
+
+
+def test_loot_small_gold_mine(cfg):
+    mine = {"entry": 1, "total_output": 60840, "total_exploit": 70}
+    assert sparda.loot(cfg, mine) == ([(1, 0, 27986)], 32)
+
+
+def test_own_power_skips_dead_units(reg, conn, cfg, pid):
+    heroes = _hero_entries(cfg)
+    units = [ANGELS[0]] + heroes[:5] + [0]
+    full, full_units = sparda.own_power(reg, cfg, conn, pid, units, {})
+    assert len(full_units) == 6 and full > 0
+    dead = {"dead_heroes": [heroes[0]], "dead_angels": [ANGELS[0]]}
+    less, less_units = sparda.own_power(reg, cfg, conn, pid, units, dead)
+    assert len(less_units) == 4 and less < full
+    assert heroes[0] not in [int(u.refer) for u in less_units if u.type == bots.UNIT_TYPE_HERO]
+    assert not [u for u in less_units if u.type == bots.UNIT_TYPE_ANGEL]
+
+
+def test_defender_team_parses_the_snapshot(reg, conn, cfg, pid, bot_rows, monkeypatch):
+    row = _real_row(conn, pid, bot_rows, team3=[])
+    monkeypatch.setattr(bots, "bot", lambda *a, **k: pytest.fail("bots.bot called"))
+    units = sparda.defender_team(reg, row, 1, 1, 0)
+    assert [u.SerializeToString() for u in units] == [
+        base64.b64decode(u["fight"]) for u in bot_rows]
+    assert sparda.defender_team(reg, row, 1, 1, 2) == []
