@@ -5,10 +5,16 @@ the 5_2039 poll (B5) call these helpers. It owns the weekly calendar, the
 per-player `magic` row, the edition snapshot in `magic_editions`, the bout
 model and the settlement mails.
 
-TODO(run 26a): quote run 26a's outcomes for rows (b)-(d) here (times as
-seconds of the day, the clash panel's 21-entry teams, the uint64 "self"
-compare and the final red packet). The emulator probe was still running when
-A3 was built; the core is the same whatever it shows.
+Run 26a (docs/dev-loop.md §7, 03-12-2026), rows (b)-(d):
+(b) PASS: My Schedule rows "14:30, 14:40, 14:50, 15:00, 15:10 (seconds of
+    the day read as HH:MM, settled 3)".
+(c) PASS: "The packet float shows drop 902100's three groups from
+    prizeEntries[1].refer"; `153_2005` carries "21 ints" = "angel then
+    heroes 1-6 per team"; "screen_index is global (the bottom half adds
+    8/4/2/1)".
+(d) "O-W11-6 as planned, no fallback. player1/2 as uint64 compares equal to
+    the player's id (buttons shown); 153_2023 {owner, final true} decodes
+    with the bot's id. The state-6 final report {4, 0} draws."
 
 Calendar (O-W11-1, settled 1-3). Weekly, the event on Saturday; edition E is
 named by the ISO date of its Saturday. MAGIC_SCHEDULE's eight local times
@@ -622,6 +628,11 @@ def _ed(conn: sqlite3.Connection, pid: int, edition: str) -> sqlite3.Row | None:
                         (int(pid), str(edition))).fetchone()
 
 
+def edition_row(conn: sqlite3.Connection, pid: int, edition: str) -> sqlite3.Row | None:
+    """The player's stored row of `edition` (e.g. row["prev_edition"]), or None."""
+    return _ed(conn, pid, edition)
+
+
 def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, s: Season,
              when: int, now: int, catch_up: bool) -> int:
     """Edition `s` up to `when`: freeze and form at 14:00, the group mail at
@@ -672,7 +683,11 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
                      (pid, s.edition))
         row = _row(conn, pid)
         old = str(row["edition"])
-        if old != s.edition:
+        if old > s.edition:                         # the clock moved back: leave the row
+            if commit:
+                conn.commit()
+            return row, _ed(conn, pid, s.edition), {"mails": 0}
+        if old < s.edition:
             if old:
                 o = season_of(cfg, old)
                 mails += _advance(registry, conn, cfg, pid, o, o.times[7], now, catch_up=True)
@@ -761,7 +776,23 @@ def resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
                rng: random.Random | None = None) -> sqlite3.Row:
     """Resolve the due knock-out rounds and the final of edition `ed` with the
     player's line-up and morale in `row` now; a resolved round is never
-    re-resolved. Saves the player's reports, stores winners and final_rank."""
+    re-resolved. Saves the player's reports, stores winners and final_rank.
+    commit=True commits once and rolls back on any failure; commit=False
+    leaves both to the caller's transaction."""
+    try:
+        out = _resolve_ko(registry, conn, cfg, pid, row, ed, now, rng)
+        if commit:
+            conn.commit()
+    except Exception:
+        if commit:
+            conn.rollback()
+        raise
+    return out
+
+
+def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+                row: sqlite3.Row, ed: sqlite3.Row, now: float,
+                rng: random.Random | None) -> sqlite3.Row:
     pid, now = int(pid), int(now)
     rng = rng or _default_rng
     s = season_of(cfg, str(ed["edition"]))
@@ -832,8 +863,6 @@ def resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
     log.info("magic %s for player %d: %d knock-out rounds, final %s, final rank %d",
              tournament._dmy(str(ed["edition"])), pid, len(ko["rounds"]),
              "played" if "final" in ko else "due", final_rank)
-    if commit:
-        conn.commit()
     return _ed(conn, pid, str(ed["edition"]))
 
 

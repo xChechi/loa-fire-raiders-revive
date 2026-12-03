@@ -675,6 +675,48 @@ def test_failed_resolution_rolls_back(reg, cfg, conn, pid, monkeypatch, template
     assert _count(conn, "fight_reports") == 45 and _mails(conn, pid) == []
 
 
+def test_failed_resolve_ko_with_commit_rolls_back(reg, cfg, conn, pid, monkeypatch, template):
+    from server.modules import fightreport
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    assert _count(conn, "fight_reports") == 45
+    real, calls = fightreport.save, []
+
+    def second_fails(*a, **k):                         # the first report lands, then boom
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("disk full")
+        return real(*a, **k)
+
+    monkeypatch.setattr(fightreport, "save", second_fails)
+    with pytest.raises(RuntimeError):
+        magic.resolve_ko(reg, conn, cfg, pid, _row(conn, pid), ed, at(5, 20), commit=True)
+    assert len(calls) == 2
+    assert _count(conn, "fight_reports") == 45 and _ed(conn, pid)["ko"] == ed["ko"]
+
+
+def test_a_newer_stored_edition_is_left_alone(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid, when=at(11, 12))                 # edition 12-12-2026
+    before = dict(_row(conn, pid))
+    assert before["edition"] == NEXT
+    row, ed, info = magic.load(reg, conn, cfg, pid, at(4, 12))  # the clock moved back to 05-12
+    assert dict(row) == before and ed is None and info == {"mails": 0}
+    assert _count(conn, "magic_editions") == 0 and _mails(conn, pid) == []
+
+
+def test_edition_row_returns_the_previous_edition(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 12))      # edition 12-12, prev 05-12
+    prev = magic.edition_row(conn, pid, row["prev_edition"])
+    assert prev is not None and (prev["player_id"], prev["edition"]) == (pid, E)
+    assert dict(prev) == dict(_ed(conn, pid, E))
+    assert magic.edition_row(conn, pid, NEXT) is None
+
+
 def test_magic_team_has_21_entries_and_angel_info_entry(reg, cfg, template):
     units = [template] * 3
     team = magic.magic_team(reg, cfg, units, None, "a")
