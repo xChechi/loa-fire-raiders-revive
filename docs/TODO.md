@@ -545,6 +545,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       no d00151 → B3 header, **B4 dropped**; (d2) the dummy item, detail and fight draw → dummy built;
       (d3) 338008 floats cleanly → header refusal; (e) slot 14 lights the city button, but `5_2039`
       does not poll while the carnival window is open → **B5 ident-18 commit dropped**, slot 14 built.
+      **Status 03-12-2026 (run 26a = Wave 11 A1 in `docs/dev-loop.md` §7; export of `030b99c`, the run-23
+      APK reinstalled after the AVD's user data was wiped, `data/player.db` SHA-1 unchanged):** (a)/(b)
+      pass → **B1 built** (the editor's save is itself a sign-up); (c) pass → **B2 and B3 built**; (d)
+      uint64 self compare and the final packet request work → O-W11-6 as planned, no fallback; (e) the
+      polled `153_2026` changes card 4 → **B5 commit 1b built**; (f) "2.0折" price 100 and the buy
+      succeed → **B4 as planned** (must charge 100); (g) h13087 and s00072.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

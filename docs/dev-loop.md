@@ -2665,6 +2665,130 @@ changed (`h.sh`, `c.sh`, `save.sh`, `stop.sh`, `snap.py`, `dbdiff.py`; `start.sh
 with flags), plus `mkprep.py`, `look25.py`, `dry.py` and `srv/probe_25a.py`. Frames:
 `C:/tmp/loa-run25a/frames/` (61 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 26a (03-12-2026): the peak cross-server PvP windows, reports, packets, morale and store 22 (Plan B2 Wave 11 A1)
+
+Server: `master` **`030b99c`** (the plan's base; HEAD carried only doc commits), exported with
+`git archive 030b99c` into `C:/tmp/loa-run26a/srv/` (`settings.toml` copied from run 25a's export, no
+junctions). The launcher is `srv/probe_26a.py`, run 8's `throwaway_server.py` plus canned handlers **in
+the export only** (`QA-DELETE-ME-probe_26a.txt`), flags `state<N>` (the `153_2001`/`153_2003`
+`match_state`), `champ<N>` (`elimination_final_info.champion`), `push2026` and `push2026late` (deviation
+4). Canned answers as the plan: `153_2003` with the `top_arena` line-ups angel first, `prev_join true`, a
+32-entrant bracket (bots `bots.bot` ranks 40 + 60 × position, the player at position 3, lower position
+wins, the player always wins), the final player1 = own id against position 16; `153_2011` a 16-row
+ladder (the player 3rd) and 15 records (round 1 at 52200 = 14:30, rounds 1-2 played, next 3 at 53400);
+`153_2013`/`153_2019` 21 + 21 `ClientMagicTeam` (angel `entry` = `angel_info.entry`), played matches with
+three `fightreport.save` reports of fight type 32 (bot-vs-bot `reports` 0), an unplayed final `{4, 0}`
+refused 338132; `153_2021` morale 10 (+10 per query 2, deviation 3), `morale_diamond 2000`, `morale_max
+100`, push `153_2034` after query 2; `153_2023` logs the body, answers `{0, 902100, 1}` and pushes
+`153_2032`; store: price type 79 → `magic_money` (short 327942), store-22 slots `discount 20`,
+`ClientPlayer.magic_money` from the copy's temporary column (deviation 2). The handlers were dry-run
+offline first (`dry.py`, scratch copy since deleted). No repo code changed, no APK rebuild.
+
+**Reinstall (deviation 1).** `LOA_API30` was not running at the start; booted with §4's `Start-Process`
+line (`emulator.exe` 23604, `qemu-system-x86_64.exe` 9016, boot 72.8 s). Its user data had been wiped:
+`pm list packages -3` empty, `/data` 117 MB used. On the coordinator's instruction the **same run-23
+build** was put back: `~/Downloads/LOA-private-release.apk`, 364,217,237 bytes, SHA-1
+`d204377fc93365322a9810e140e9d5c3e48d6380` (run 23's `d204377f...`); `adb install -r` Success at
+11:00:09-11:00:14; versionName 1.0.0.5, **`firstInstallTime = lastUpdateTime = 2026-12-03 11:00:13`**;
+the installed `base.apk` pulled back has the same SHA-1 (`apk-dates.txt`, `install.log`). No first-launch
+setup was needed: the login screen's privacy box came ticked, Start Game logged in at once, and the server
+serves its `settings.toml` account (`stefan`, player 1) whatever the client sends (`login.py:120-128`).
+The AVD is left running, the app force-stopped. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `03-12-2026 10:51:15` and the same at `03-12-2026
+11:28:53`; `find .stock data -name "*.db" -size 0` prints nothing. The rows ran from `11:03` to `11:28`.
+
+Copies (`mkprep.py`, from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, unchanged; migrated by the
+export's `db.connect`): `prep-p.db` (level 72, VIP 0, SHA-1 `18efe5ed...`) and `prep-p-s.db` (plus a
+temporary `players.magic_money` column at 5000 on that copy only, `e06e50d6...`), one
+`QA-DELETE-ME-prep-*.txt` each.
+
+| Log | Copy | Flags | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-g` | `throwaway-g` | stock `throwaway_server.py` | 11800 / 30216 | g |
+| `server-a` | `throwaway-a` | `state0` | 11456 / 20220 | a |
+| `server-b` | `throwaway-b` | `state2` | 24916 / 32100 | b |
+| `server-c` | `throwaway-c` | `state4` | 18048 / 28864 | c |
+| `server-d` | `throwaway-d` | `state5,champ0` | 14000 / 30664 | d (state 5) |
+| `server-d6` | `throwaway-d6` | `state6,champ1` | 20180 / 16156 | d (state 6) |
+| `server-e` | `throwaway-e` | `state99,push2026` | 9488 / 192 | e (first try) |
+| `server-e2` | `throwaway-e2` | `state99,push2026late` | 32132 / 19728 | e |
+| `server-s` | `throwaway-s` (from `prep-p-s`) | `state4` | 23668 / 25392 | f |
+
+Every listener was killed with `stop.sh`; all nine launchers were gone at the end.
+
+**Outcome: (a) PASS, (b) PASS → B1 built. (c) PASS → B2 and B3 built. (d) the uint64 "self" compare
+works (Cheer/Formation shown to player1) and `153_2023 {final true}` arrives decodable → O-W11-6 as
+planned, no fallback. (e) the card text changes → B5 commit 1b built. (f) PASS → B4 as planned. (g)
+h13087 and s00072 as expected. Server `Traceback|ERROR` 0 in all 18 logs, logcat `LUA ERROR` 0 and
+`FATAL` 0 in 52 captures.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | State 0: card, apply panel, editor, save, apply, 上届回顾, both halves, the final, reports | **PASS** | Card 4 **"Sign-up Phase"** (h13080). Enter → `153_2003`, `153_2004(1732)`: tabs **Sign Up / Last Season Recap**; three teams (angel + heroes, "Power: 5000" each, the client's own abilities), "(Not Registered) Sign Up", "Until 14:00". Adjust → the editor (`isLimit` off: all heroes, "Defending" marks on the other teams' heroes); a drag moved team 1's hero into the empty slot (deviation 5) → Confirm Lineup → **`153_2005`, 78 bytes, 21 ints** `[502000, 206000, 315000, 209000, 210000, 309000, 0, 501000, 202000, 203000, 201000, 104000, 200000, 0, 500000, 101000, 102000, 100000, 300000, 103000, 0]` = angel then heroes 1-6 per team; `153_2006(0)`; the panel turns **"Registered"** (grey) with "Group Stage starts at 14:30". Sign Up → float **"Already registered"** (h13005), nothing sent. Last Season Recap → the finals panel: _stefan VS _Herald of Light 1000, **Grand Champion** = stefan, Upper/Lower Bracket buttons, no packets (isOld). The magnifier → `153_2019 {match_index 4}` (`screen_index` 0 omitted), `153_2020(1425)`: clash panel, 胜 stefan **2:1** Herald, three rows (胜/负/胜), angels drawn from `angel_info.entry`, powers 5000 vs 34192/35519/34408. Upper Bracket → 16 members (stefan green at position 3), lines to the champion. The player's pair → `153_2019 {screen_index 1}` (positions 2 v 3), clash panel Herald 1:2 stefan. Lower Bracket → 16 bots, Herald of Light 1000 division champion; pair 1 → `153_2019 {screen_index 8}` (global index, bottom half + 8), `reports [0, 0, 0]`; replay → `211_2251`, float **"Battle report expired"** (331022, O-W11-10). `LUA ERROR` 0. | `a-03-enter`, `a-04-editor` to `a-09-saved-3s`, `a-10-apply`, `a-11-recap`, `a-12-final-report`, `a-14-upper`, `a-15-pair-report`, `a-16-lower`, `a-17-bot-report`, `a-18-bot-replay`, `logcat-a-*.txt` |
+| (b) | State 2: group ladder, 我的赛程, a report, a replay, back, detail | **PASS** | Enter → `153_2003`, `153_2011`, `153_2004(3179)`, `153_2012(1447)`: tabs **Group / My Schedule**; ladder rows with crowns 1-3, _stefan 3rd, Points, Ranking Rewards **400/380/360/360/340** (the `MAGIC_GROUP_RANK_PRIZE` drops); footer **"Round 3: 14:50"**. My Schedule → `153_2011` again; rows 1-5 **14:30, 14:40, 14:50, 15:00, 15:10** (seconds of the day read as HH:MM, settled 3), rounds 1-2 **"Win (2 : 1)" 17**, the rest "Upcoming ---". Row 1 → `153_2013 {table_id 1}`, `153_2014(1435)`: three rows with "Points: 8/2/7" vs "0/6/1", "Score: 17", Detailed Stats. Replay bout 1 → `211_2251`, `211_2252(3561)`: the fight plays (02:29 clock), **Victory**; Continue → the window reopens with the clash panel (cached data) and re-asks `153_2011`; eight `5_2041` guide refusals after the replay (as runs 23a-25a). Detailed Stats → per-unit kill counts, **"MVP: Astral Hunter(stefan)"**. Round 3 → `153_2013 {3}` (unplayed): both line-ups, "VS", **"Round 3: 14:50 Begins"**. `LUA ERROR` 0. | `b-02-enter` to `b-08-detail`, `b-10-unplayed`, `logcat-b-*.txt` |
+| (c) | State 4: own half, a bot's packet, inspire, 布阵, a round-1 report | **PASS** | Enter → Upper Bracket tab first (the player's half); every bot carries **5/5** packets, the player none; **"Morale: 10/100"**, **Cheer** and **Formation** shown; footer **"Top 8 20:15"** (finding 2). Medusa 40's packet → `153_2023 {owner 2000000040}` (6 bytes, `final` absent = false), `153_2024(10)`, `153_2032(18)`: the **Rewards** float of drop 902100 (**Diamonds 90, Hero Breakthrough Stone 6, Large EXP Flask 6**); the counter **4/5**, greyed. Cheer → `153_2021 {query 1}`, "Cheer Tip: Current Morale: 10", 2000 diamonds; Cheer → `{query 2}`, `153_2022(11)` + `153_2034(10)`: **"Current Morale: 20"**, the panel label **"Morale: 20/100"**, the player's own cell gains a **5/5** packet (greyed). Formation → the editor with **"Only registered Heroes and Angels can be adjusted"** (h13092); drag + Confirm → `153_2005` (21 ints, as row a), `153_2006(0)`. The player's round-1 magnifier → `153_2019 {screen_index 1}`, Herald 1:2 stefan. `LUA ERROR` 0. | `c-02-enter` to `c-09-r1-report`, `logcat-c-*.txt` |
+| (d) | State 5, player1, champion 0; state 6, champion 1 | **recorded: both PASS** | **State 5:** the Finals tab opens; "?" champion, **Cheer and Formation shown** with "Morale: 10/100" and "Championship 21:30" (so `player1 == g_roleData.player.id` holds for the uint64 field), no report button; player1's packet hidden (0), player2's **5/5**. Grab → **`153_2023 {owner 2000001000, final true}`, 8 bytes, decoded** (the bot id is below 2³², so the uint64 → uint32 copy is exact), `153_2024`, `153_2032`: the 902100 float, the counter 4/5. **State 6:** "Championship Ended", Cheer/Formation hidden, the champion's avatar with the magnifier → `153_2019 {match_index 4}`, `153_2020(1425)`: final clash panel 2:1. `LUA ERROR` 0. | `d-02-enter`, `d-03-grab-1s`, `d-04-after-grab`, `d6-02-enter`, `d6-03-final-report`, `logcat-d*.txt` |
+| (e) | `153_2026 {0}` from the `5_2039` poll with the city visible | **recorded: the text changes** | First try (`push2026`): the **login** poll `5_2039` leaves before `153_2001`'s answer, so the push arrived first (`153_2026(2)`) and `153_2002` (state 99) overwrote it: card **"Off-Season"**. Second try (`push2026late`, a fresh copy): login at 11:23:57, card state 99; city left alone; the 60 s poll at 11:24:58 → `5_2008(31)`, **`153_2026(2)`**; Arena → card 4 **"Sign-up Phase"**; tap → `153_2003` sent (no s00072; the probe answered 99, so no window opened). `LUA ERROR` 0. | `e-01-city`, `e-02-arena-select`, `e2-02-city-after-push`, `e2-03-arena-select`, `e2-04-enter`, `logcat-e*.txt` |
+| (f) | Store 22 on `prep-p-s`: badge, price, one buy | **PASS** | From the half panel's Shop → `5_2129`, `5_2130(587)`, `PROBE store 22: 44 slots at discount 20`; the **Peak Shop** tab, header **5,000**, every row **"2.0折"** with **100** where the row costs 500 (300/600 for the 1500/3000 rows). Mystic Soulstone (Mage) ×5 → "Buy 5 pcs 100" → Confirm Purchase → `5_2135`, `5_2136(2)`, two `5_2008`, then the client re-asks **`5_2129`** by itself; `11:28:15 INFO loa.shop player 1 bought merchandise 2300230 (store 22 slot 0) for 500 in 79` (the stock buy charges the full price; the probe changed only the display); float **"Purchase successful"**, "Sold" stamp, header **4,500**. `dbdiff`: `magic_money` 5000 → 4500, `items` new `(…, 6104000, 5)`, store 22 slot 0 bought. | `f-05-window`, `f-06-store22`, `f-07-item`, `f-08-bought-1s`, `f-08-bought-3s`, `db-before-f-buy.db`, `db-after-f-buy.db`, `logcat-f-*.txt` |
+| (g) | Stock server of the export on `prep-p` | **recorded as expected** | Login `153_2002(2)`; card 4 **"Off-Season"** (h13087). Tap → float **"No event open on your server"** (s00072), **no `153_2003` sent** (the first tap drew nothing; the second showed the float). | `g-02-arena-select`, `g-04-enter2`, `logcat-g-*.txt` |
+| greps | Server and logcat | server 0 / logcat 0 | `grep -cE "Traceback\|ERROR"` = **0** in all 18 `server-*.{err,out}.log`; "undecodable" 0; "no handler" 0. Logcat `FATAL` 0 and `LUA ERROR` 0 in all 52 captures. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) and (b) pass → B1 built.** The editor's save is itself a sign-up: in state 0 it sends
+   `153_2005` and `153_2006` sets `is_join`, after which Sign Up only floats h13005. So B1's `153_2005`
+   must treat a first save from either path as the sign-up.
+2. **(c) passes → B2 and B3 built.** The packet float shows drop 902100's three groups from
+   `prizeEntries[1].refer`; the `153_2032` counter and the `153_2034`/`2022` morale label update
+   locally. `screen_index` is global (the bottom half adds 8/4/2/1), as the Triage read it.
+3. **(d) → O-W11-6 as planned, no fallback.** `player1/2` as uint64 compares equal to the player's id
+   (buttons shown); `153_2023 {owner, final true}` decodes with the bot's id. The state-6 final report
+   `{4, 0}` draws.
+4. **(e) the card text changes → B5 commit 1b built.** Note for B5: the first `5_2039` of a login leaves
+   before the `153_2001` answer, and the later `153_2002` overwrites a state pushed on it; harmless when
+   both carry the same state, so the push should fire only on a change since the session's last
+   `153_2001`/`2026` answer, as O-W11-11 says.
+5. **(f) passes → B4 as planned.** The client shows `floor(price × discount / 100)`, the "2.0折" badge,
+   and re-asks `5_2129` after the buy; B4's server must charge the discounted 100, not today's 500.
+6. **(g)** recorded: the stock card reads h13087 and the entry floats s00072 without a send.
+
+Findings (no repo code was changed):
+
+1. The AVD's user data had been wiped (app gone, `/data` 117 MB) and the emulator was not running;
+   the same run-23 APK was reinstalled (above).
+2. The half panel's footer at `next_match_index 1` reads **"Top 8 20:15"**: the client prints
+   `matchIndex / 2` (`CSPVPFalfMatch.lua:120-122`), so "Top 8" names the round of 16. Client wording,
+   not a server value.
+3. Cosmetic: the clash title's "2:1" overprints the names; the tabs "Last Season Recap" / "My Schedule"
+   / "Upper Bracket" wrap under their tab; the group footer's "Points: / Group Rank: / Overall Rank"
+   labels overprint; after the `153_2034` push the player's own cell shows a packet over its avatar;
+   "Power: 5000" per own team is the client's own hero abilities (as run 24a).
+4. In the city Shop the scrolls seen did not show the Peak Shop tab; the window's Shop button opens
+   the same list with **Peak Shop** selected (not investigated further).
+
+Deviations: (1) the emulator was booted by this run and the run-23 APK reinstalled after the wipe, on
+the coordinator's instruction; (2) the probe sets `ClientPlayer.magic_money` from the copy's temporary
+column (as run 24a did for `cross_money`), else the client shows 0 coins; (3) morale rises by 10 per
+query 2 (10 → 20) so the label change is visible, and the inspire charges nothing; (4) row (e): flag
+`push2026late` (skip the login poll) was added after the first try's push was overwritten by
+`153_2002`; re-run on a fresh copy `throwaway-e2`; (5) row (a): the line-up change was a drag of team
+1's hero into its empty slot (removing and re-adding the same hero, or Auto Formation, left it
+unchanged); the save signed up, so the Sign Up button's own `153_2005` (`CSPVPMineDefence.lua:112`)
+was not sent; (6) row (f) ran on a state-4 probe and opened store 22 from the window's Shop button;
+the stock buy charged 500; (7) row (g) ran first, as the first launch after the reinstall; (8) row (d)'s
+state 6 ran on its own copy `throwaway-d6`; the report teams in `153_2019` are the `top_arena`
+line-ups, not the line-up saved in the session.
+
+Copies (all in `C:/tmp/loa-run26a/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-p.db`, `prep-p-s.db` (`prep-sha1.txt`), `throwaway-{g,a,b,c,d,d6,e,e2,s}.db`, `db-after-*-end.db`,
+`db-before-f-buy.db`, `db-after-f-buy.db`, `base-installed.apk`; `QA-DELETE-ME-probe_26a.txt`,
+`QA-DELETE-ME-prep-p.txt`, `QA-DELETE-ME-prep-p-s.txt`. Logs: `server-{g,a,b,c,d,d6,e,e2,s}`
+(`.err.log`/`.out.log`), `logcat-*.txt` (52), `sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`,
+`apk-dates.txt`, `install.log`. Helpers as run 25a with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`start.sh`, `stop.sh`, `snap.py`, `dbdiff.py`), plus `start-stock.sh`, `mkprep.py`, `dry.py` and
+`srv/probe_26a.py`. Frames: `C:/tmp/loa-run26a/frames/` (43 frames, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
