@@ -4,6 +4,9 @@ task B4; O-W6-9)."""
 
 import logging
 import random
+import subprocess
+import sys
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -495,3 +498,129 @@ def test_guild_view_lists_three_grills_with_the_live_picnic(reg, settings, cfg, 
     assert [(p.idx, p.mode) for p in view.guild.picnics] == [(0, 0), (1, 0), (2, 0)]
     assert [m["entry"] for m in _mails(conn, pid)] == [100060]
     assert len(_notes(reg, session, IDENT_MAIL)) == 1
+
+
+# --- the banquet-hall research at guild level 18+ (Wave 10 B2, O-W10-5) ----------
+
+def _guild_id(conn, pid):
+    return int(_player(conn, pid)["guild_id"])
+
+
+def _guild_level(conn, pid, level):
+    conn.execute("UPDATE guilds SET level = ? WHERE id = ?", (level, _guild_id(conn, pid)))
+    conn.commit()
+
+
+def _tech(conn, pid, effect_type, level):
+    conn.execute(
+        "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
+        " VALUES (?, 21000, ?, ?, 0)", (_guild_id(conn, pid), effect_type, level))
+    conn.commit()
+
+
+def test_picnic_imports_in_a_fresh_interpreter() -> None:
+    """Standing rule 14: guild imports picnic, so picnic never imports guild."""
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import server.modules.picnic, server.modules.guild, server.__main__"],
+        cwd=Path.cwd(), capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_tech_effects_below_guild_level_18_are_neutral(cfg, world) -> None:
+    conn, pid, _ = world
+    _guild_level(conn, pid, 17)
+    assert picnic.tech_effects(conn, cfg, _guild_id(conn, pid)) == {
+        "discount": Fraction(1), "small": 0, "big": 0}
+
+
+def test_tech_effects_at_18_read_the_level_1_rows(cfg, world) -> None:
+    """Settled 4: effect 7 level 1 arg0 0.97; effect 8 level 1 (0, 1); both
+    unlock at 18; no guild_techs row reads as level 1."""
+    conn, pid, _ = world
+    _guild_level(conn, pid, 18)
+    assert picnic.tech_effects(conn, cfg, _guild_id(conn, pid)) == {
+        "discount": Fraction("0.97"), "small": 0, "big": 1}
+
+
+def test_tech_effects_follow_the_donated_levels(cfg, world) -> None:
+    conn, pid, _ = world
+    _guild_level(conn, pid, 18)
+    _tech(conn, pid, 7, 3)
+    _tech(conn, pid, 8, 4)
+    assert picnic.tech_effects(conn, cfg, _guild_id(conn, pid)) == {
+        "discount": Fraction("0.91"), "small": 2, "big": 2}
+
+
+def test_prices_without_a_guild_are_the_base_prices(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    conn.execute("UPDATE players SET guild_id = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    assert picnic.tech_effects(conn, cfg, 0) == {"discount": Fraction(1), "small": 0, "big": 0}
+    assert _prices(reg, _h(reg, settings, conn, cfg), session) == {
+        1: (1000, 0, 0), 2: (5000, 0, 0)}
+
+
+def test_price_at_18_is_floored_and_discounted(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    h = _h(reg, settings, conn, cfg)
+    assert _prices(reg, h, session) == {1: (970, 0, 0), 2: (4850, 0, 0)}
+    _set_daily(conn, pid, created=1)
+    assert _prices(reg, h, session)[1] == (1940, 1, 0)
+    # 1333 x 0.94 = 1253.02 floors to 1253 (Fraction: no float drift)
+    assert picnic.price({"price_arg0": 1333, "price_arg1": 0, "price_arg2": 9999}, 0,
+                        Fraction("0.94")) == 1253
+
+
+def test_create_charges_the_discounted_price(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    before = int(_player(conn, pid)["diamond"])
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    assert int(_player(conn, pid)["diamond"]) == before - 970
+    notes = _player_notes(reg, session)
+    assert notes[-1]["diamond"] == before - 970
+
+
+def test_deluxe_settle_pays_the_cook_extra(reg, settings, cfg, world) -> None:
+    """Deluxe at 18: cooking_effect_host 60 + 3 cooks x (gain_energy 5 + big 1)."""
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    conn.execute("UPDATE players SET vip = 4 WHERE id = ? ", (pid,))
+    conn.commit()
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session, mode=2)
+    for _ in range(3):
+        _cook(reg, h, session)
+    _prices(reg, _h(reg, settings, conn, cfg, now=NOW + DURATION), session)
+    assert [(m["entry"], m["attachments"]) for m in _mails(conn, pid)] == [
+        (100070, "[[2, 0, 78]]")]
+
+
+def test_common_settle_extra_is_zero_at_18(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _cook(reg, h, session)
+    _cook(reg, h, session)
+    _prices(reg, _h(reg, settings, conn, cfg, now=NOW + DURATION), session)
+    assert [(m["entry"], m["attachments"]) for m in _mails(conn, pid)] == [
+        (100060, "[[2, 0, 26]]")]
+
+
+def test_failed_discounted_create_rolls_back(reg, settings, cfg, world, monkeypatch) -> None:
+    """Standing rule 9 at 18: a grant failure leaves diamonds, picnics,
+    picnic_daily and the outbox as they were."""
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    before = list(conn.iterdump())
+    _then_raise(monkeypatch, item, "grant_prizes")
+    with pytest.raises(RuntimeError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    conn.commit()
+    assert list(conn.iterdump()) == before
+    assert _row(conn, pid) is None and _daily(conn, pid) is None
+    assert session.outbox == []

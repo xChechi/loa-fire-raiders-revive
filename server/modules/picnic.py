@@ -69,8 +69,20 @@ What the client reads (Step 1, read-only; paths under
   lines, effect 7 开宴打折 (arg0 a price factor, 0.97 at level 1) and effect 8
   酱料升级 (arg0/arg1 the small/big cook extra, 0/1 at level 1), both from
   guild level 18. ClientGuildBase.tech_picnic_small/_big_effect are read by
-  ConsortiaScene:getPartyExtraAddNum (:679-689). O-W6-9 keeps the extra and
-  the discount at 0; a guild of one is far below level 18.
+  ConsortiaScene:getPartyExtraAddNum (:679-689), whose callers are
+  SociatyPartyStart.lua:229-230, 282-283 and sociatyPartyStart/
+  SociatyPartyStartPanel.lua:136-137. The price is the server's
+  (SociatyPartyData.lua:21); the client computes no discount.
+  O-W10-5 (Wave 10 B2; supersedes O-W6-9, which kept both at 0): tech_effects
+  reads the guild level and the guild_techs levels of (21000, 7) and (21000,
+  8) with SQL (guild imports picnic, so picnic never imports guild). A line
+  is on iff the guild level >= its level-1 unlock_level (18 for both); its
+  row is the one at the stored level, level 1 when there is no row
+  (guild.py:597-602). Effect 7 arg0 is the price factor (0.97 ... 0.70 at
+  levels 1-10): price = floor(min(...) x factor) for 5_2435 and 5_2437.
+  Effect 8 arg0/arg1 are the common/deluxe extra per cook ((0,1) at level
+  1): the end mail pays cooking_effect_host + cook_count x (gain_energy +
+  extra). Its arg1 for effect 7 is read by no Lua and is ignored.
 - No banquet Res has a `status` field (allProtos.proto:8755-8850).
 
 Treasure: drops 1100000 / 1101000 hold a category-60 group (公会功勋,
@@ -89,9 +101,11 @@ Status codes (language.db, table language, verified 01-12-2026):
 from __future__ import annotations
 
 import logging
+import math
 import random
 import sqlite3
 import time
+from fractions import Fraction
 from typing import Callable
 
 from server import db
@@ -110,6 +124,10 @@ MODE_DELUXE = 2
 END_MAILS = {MODE_COMMON: 100060, MODE_DELUXE: 100070}  # 宴会烤鸡 / 宴会烤猪 (mail_info)
 PARTICIPANT_REWARDS = 3              # p00109 您本日已领取了3次参与者奖励 (SociatyPartyRenderBox.lua:158-162)
 CATEGORY_GUILD_EXPLOIT = 60          # 公会功勋 (ClientPlayer.lua:200); no balance here
+# Banquet-hall research, guild_technology_info (plan Wave 10 settled 4, O-W10-5):
+TECH_BUILDING = 21000                # 宴会厅
+EFFECT_DISCOUNT = 7                  # 开宴打折: arg0 the price factor
+EFFECT_SAUCE = 8                     # 酱料升级: arg0/arg1 the common/deluxe cook extra
 
 STATUS_NOT_ENOUGH_GOLD = 327937      # 金币不足
 STATUS_NOT_ENOUGH_DIAMOND = 327938   # 钻石不足
@@ -163,10 +181,37 @@ def _save_daily(conn: sqlite3.Connection, pid: int, counters: dict, now: float) 
     )
 
 
-def price(model: dict, created_today: int) -> int:
+def tech_effects(conn: sqlite3.Connection, cfg: Config, guild_id: int) -> dict:
+    """The banquet-hall research of the guild (O-W10-5): {"discount":
+    Fraction, "small": int, "big": int}. No guild (guild_id 0) or no guild
+    row is neutral (Fraction(1), 0, 0); a locked line is neutral too. A
+    missing guild_technology_info row raises (standing rule 1)."""
+    neutral = {"discount": Fraction(1), "small": 0, "big": 0}
+    if not guild_id:
+        return neutral
+    guild = conn.execute("SELECT level FROM guilds WHERE id = ?", (int(guild_id),)).fetchone()
+    if guild is None:
+        return neutral
+    out = dict(neutral)
+    for effect in (EFFECT_DISCOUNT, EFFECT_SAUCE):
+        if int(guild["level"]) < int(cfg.guild_tech(TECH_BUILDING, effect, 1)["unlock_level"]):
+            continue
+        state = conn.execute(
+            "SELECT level FROM guild_techs WHERE guild_id = ? AND building = ? AND effect_type = ?",
+            (int(guild_id), TECH_BUILDING, effect)).fetchone()
+        row = cfg.guild_tech(TECH_BUILDING, effect, int(state["level"]) if state else 1)
+        if effect == EFFECT_DISCOUNT:
+            out["discount"] = Fraction(str(row["arg0"]))
+        else:
+            out["small"], out["big"] = int(row["arg0"]), int(row["arg1"])
+    return out
+
+
+def price(model: dict, created_today: int, discount: Fraction = Fraction(1)) -> int:
     """O-W6-9: price_arg1 is the step per banquet created today, price_arg2
-    the cap."""
-    return min(model["price_arg0"] + model["price_arg1"] * created_today, model["price_arg2"])
+    the cap; O-W10-5: times the research's discount, floored."""
+    return math.floor(min(model["price_arg0"] + model["price_arg1"] * created_today,
+                          model["price_arg2"]) * discount)
 
 
 def settle_due(
@@ -175,7 +220,8 @@ def settle_due(
 ) -> bool:
     """End the player's banquet once now >= created + duration: mail
     100060/100070 (body = the host's nickname) with energy (category 2) =
-    cooking_effect_host + cook_count x gain_energy while today's join_count <
+    cooking_effect_host + cook_count x (gain_energy + the research's small or
+    big extra, O-W10-5) while today's join_count <
     3 (then join_count + 1), delete the row and queue notify.mail_arrived.
     Returns whether it settled. commit=False leaves the commit to the caller;
     with commit=True a raise rolls back and drops the queued push."""
@@ -188,7 +234,9 @@ def settle_due(
         return False
     player = conn.execute("SELECT nickname FROM players WHERE id = ?", (pid,)).fetchone()
     counters = daily(conn, pid, now)
-    energy = model["cooking_effect_host"] + int(row["cook_count"]) * model["gain_energy"]
+    effects = tech_effects(conn, cfg, int(row["guild_id"]))
+    extra = effects["small"] if model["mode"] == MODE_COMMON else effects["big"]
+    energy = model["cooking_effect_host"] + int(row["cook_count"]) * (model["gain_energy"] + extra)
     attachments = []
     if counters["join_count"] < PARTICIPANT_REWARDS:
         attachments = [(item.CATEGORY_ENERGY, 0, energy)]
@@ -289,11 +337,14 @@ def handlers(
         player = _player(session)
         now = now_of()
         counters = {"created_count": 0, "join_count": 0}
+        discount = Fraction(1)
         if player is not None:
             _settled(session, int(player["id"]), now)
             counters = daily(conn, int(player["id"]), now)
+            discount = tech_effects(conn, cfg, int(player["guild_id"]))["discount"]
         for mode in _modes(cfg):
-            res.prices.add(mode=mode, price=price(_model(cfg, mode), counters["created_count"]),
+            res.prices.add(mode=mode,
+                           price=price(_model(cfg, mode), counters["created_count"], discount),
                            create_count=counters["created_count"],
                            join_count=counters["join_count"])
         fill_required(res)
@@ -324,7 +375,8 @@ def handlers(
         if refusal is None:
             model = _model(cfg, mode)
             counters = daily(conn, pid, now)
-            cost = price(model, counters["created_count"])
+            cost = price(model, counters["created_count"],
+                         tech_effects(conn, cfg, guild_id)["discount"])
             if int(player["diamond"]) < cost:
                 refusal = (STATUS_NOT_ENOUGH_DIAMOND, f"{player['diamond']} < {cost}")
         if refusal is not None:
