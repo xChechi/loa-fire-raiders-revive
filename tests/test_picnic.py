@@ -599,6 +599,28 @@ def test_deluxe_settle_pays_the_cook_extra(reg, settings, cfg, world) -> None:
         (100070, "[[2, 0, 78]]")]
 
 
+def test_dissolved_guild_banquet_settles_at_the_base_energy(reg, settings, cfg, world) -> None:
+    """The guild row is gone while the picnics row still names it: tech_effects
+    is neutral (its guild-is-None guard), so the Deluxe pays 60 + 3 x 5 with no
+    extra and nothing raises."""
+    conn, pid, session = world
+    _guild_level(conn, pid, 18)
+    conn.execute("UPDATE players SET vip = 4 WHERE id = ? ", (pid,))
+    conn.commit()
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session, mode=2)
+    for _ in range(3):
+        _cook(reg, h, session)
+    gid = _guild_id(conn, pid)
+    conn.execute("DELETE FROM guilds WHERE id = ?", (gid,))
+    conn.commit()
+    assert int(_row(conn, pid)["guild_id"]) == gid
+    assert picnic.settle_due(conn, cfg, reg, session, pid, NOW + DURATION) is True
+    assert [(m["entry"], m["attachments"]) for m in _mails(conn, pid)] == [
+        (100070, "[[2, 0, 75]]")]
+    assert _row(conn, pid) is None
+
+
 def test_common_settle_extra_is_zero_at_18(reg, settings, cfg, world) -> None:
     conn, pid, session = world
     _guild_level(conn, pid, 18)
