@@ -544,3 +544,161 @@ def test_box_pick_failing_grant_stays_pickable(reg, cfg, world, monkeypatch) -> 
         h[(5, 2665)](session, _req(reg, "GuildlevelCheckChapterPrizeReq", position=3))
     conn.commit()
     assert conn.execute("SELECT count(*) FROM gve_chapter_prizes").fetchone()[0] == 0
+
+
+# --- the training dummy (Wave 10 B3, O-W10-6; run 25a d2) -------------------------
+
+DUMMY1 = 6990100                   # chapter_info 6010000.relation_chapter, 训练假人
+DUMMY_NPC_HP = 2000000000          # npc_info 60109000 max_hp
+
+
+def _chapter_query(reg, world):
+    _, _, h, session, _ = world
+    return h[(5, 2653)](session, _req(reg, "GuildlevelChapterQueryReq"))
+
+
+def _stage_power(reg, cfg, stage):
+    return gve.bots.power([
+        gve.hero.build_npc_fight_unit(reg, cfg, int(r["entry"]), p)
+        for p, r in gve.stage_npcs(cfg, stage)])
+
+
+def test_dummy_stage_is_the_relation_chapters_level_0_stage(cfg) -> None:
+    dummy = gve.dummy_stage(cfg, CH1)
+    assert int(dummy["entry"]) == DUMMY1 and int(dummy["level"]) == 0
+    assert float(dummy["arg0"]) == 1.0 and int(dummy["invisible_drops"]) == 1610100
+    assert int(gve.dummy_stage(cfg, CH2)["entry"]) == 6990200
+
+
+def test_chapter_query_lists_the_dummy_after_the_chapter_is_passed(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    res = _chapter_query(reg, world)
+    levels = [int(s["entry"]) for s in gve.chapter_levels(cfg, CH1)]
+    assert [lv.level for lv in res.levels] == levels + [DUMMY1]
+    dummy = res.levels[-1]
+    assert (dummy.progress, dummy.prize_status) == (0.0, 0)
+    res.SerializeToString()
+
+
+def test_chapter_query_has_no_dummy_before(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    levels = gve.chapter_levels(cfg, CH1)
+    for stage in levels[:-1]:
+        _set_progress(conn, pid, int(stage["entry"]), 1.0, 1)
+    res = _chapter_query(reg, world)
+    assert DUMMY1 not in [lv.level for lv in res.levels] and len(res.levels) == 7
+
+
+def test_level_query_of_the_dummy_shows_full_hp(reg, cfg, world) -> None:
+    conn, pid, h, session, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    res = h[(5, 2655)](session, _req(reg, "GuildlevelLevelQueryReq", level=DUMMY1))
+    assert (res.progress, res.prize_status) == (0.0, 0)
+    assert res.cd == int(datetime(2026, 12, 1, 5, 0).timestamp() - T0)
+    status = res.fight_status[0].status
+    assert [s.position for s in status] == [1, 2, 3, 4, 5, 6]
+    assert all(s.hp == s.max_hp == DUMMY_NPC_HP and not s.died for s in status)
+    res.SerializeToString()
+
+
+def test_dummy_fight_uses_an_attempt_and_pays_score_and_battle_reward(reg, cfg, world) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    res = _fight(reg, world, level=DUMMY1)
+    assert res.damage > 0 and res.rate == 1.0
+    assert res.score == gve.score_of(res.damage, 1.0)
+    assert (res.prize_status, res.chapter_prize_status) == (0, 0)
+    # invisible_drops 1610100 = 100 gve_money, never doubled (the dummy never dies)
+    assert [(p.category, p.refer, p.amount) for p in res.prizes] == [(70, 0, 100)]
+    assert _player(conn, pid)["gve_money"] == 100
+    assert [(f.fight_result, f.score) for f in res.fights] == [(0, res.score)]
+    row = _gve_row(conn, pid)
+    assert (row["used"], row["best_score"], row["total_score"]) == (1, res.score, res.score)
+    assert conn.execute("SELECT count(*) FROM gve_levels WHERE level = ?",
+                        (DUMMY1,)).fetchone()[0] == 0
+    report = h_report(reg, cfg, world, int(res.fights[0].reporter_id))
+    assert report.fight_type == gve.FIGHT_TYPE_GVE and report.fight_result == 0
+    defender = report.teams[1].team
+    assert [u.unit.max_hp for u in defender.units] == [DUMMY_NPC_HP] * 6
+    # a second dummy fight: another attempt, the total grows
+    again = _fight(reg, world, level=DUMMY1)
+    row = _gve_row(conn, pid)
+    assert row["used"] == 2 and row["total_score"] == res.score + again.score
+    res.SerializeToString()
+
+
+def test_dummy_damage_is_the_hard_level_estimate(reg, cfg, world, monkeypatch) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    seen = []
+    real = gve.estimate_damage
+
+    def spy(hp, power, stage_power, rng):
+        seen.append((hp, power, stage_power))
+        return real(hp, power, stage_power, rng)
+
+    monkeypatch.setattr(gve, "estimate_damage", spy)
+    res = _fight(reg, world, level=DUMMY1)
+    hard = gve.chapter_levels(cfg, CH1)[-1]
+    assert int(hard["entry"]) == 6013001
+    [(hp, power, stage_power)] = seen
+    assert hp == gve.stage_hp(cfg, hard) and stage_power == _stage_power(reg, cfg, hard)
+    # the fixture's rng Random(7): the fight is its first draw
+    assert res.damage == real(hp, power, stage_power, random.Random(7))
+    report = h_report(reg, cfg, world, int(res.fights[0].reporter_id))
+    assert report.teams[1].team.fightAbility == stage_power
+
+
+def test_dummy_before_the_chapter_is_passed_refused_inert_327681(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world, level=DUMMY1)
+    assert "327681" in caplog.text and _gve_row(conn, pid)["used"] == 0
+    _assert_inert(reg, cfg, world, res, level=DUMMY1)
+
+
+def test_dummy_level_prize_refused_330245(reg, cfg, world, caplog) -> None:
+    conn, pid, h, session, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    _fight(reg, world, level=DUMMY1)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        h[(5, 2661)](session, _req(reg, "GuildlevelCheckLevelPrizeReq", level=DUMMY1))
+    assert "330245" in caplog.text and _player(conn, pid)["gve_money"] == 100
+
+
+def test_dummy_fight_without_attempts_refused_338024(reg, cfg, world, caplog) -> None:
+    conn, pid, _, _, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    conn.execute("UPDATE gve SET used = 5 WHERE player_id = ?", (pid,))
+    conn.commit()
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world, level=DUMMY1)
+    assert "338024" in caplog.text
+    assert (res.damage, res.score, len(res.prizes), len(res.fights)) == (0, 0, 0, 1)
+    row = _gve_row(conn, pid)
+    assert (row["used"], row["total_score"]) == (5, 0)
+    assert _player(conn, pid)["gve_money"] == 0
+
+
+def test_failed_dummy_fight_rolls_back(reg, cfg, world, monkeypatch) -> None:
+    conn, pid, _, session, _ = world
+    _query(reg, world)
+    _clear_chapter(cfg, conn, pid, CH1)
+    before = list(session.outbox)
+    monkeypatch.setattr(gve.item, "grant_prizes", _raise)
+    with pytest.raises(GrantFailure):
+        _fight(reg, world, level=DUMMY1)
+    conn.commit()                                  # the next handler's commit
+    row = _gve_row(conn, pid)
+    assert (row["used"], row["best_score"], row["total_score"]) == (0, 0, 0)
+    assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 0
+    assert session.outbox == before

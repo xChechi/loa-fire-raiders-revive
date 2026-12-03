@@ -106,10 +106,29 @@ today's target is gve.chapter and is always the highest open chapter. When
 it is passed, the next chapter opens (last_chapter = next_chapter = the next
 one) and becomes the target at the 05:00 roll. Picking that chapter changes
 nothing; an earlier chapter is passed (338007); anything else 327681. The
-training dummy and the join-day rule 338008 are not built. The rank is the
+join-day rule 338008 is not built. The rank is the
 player alone at 1; best_score and total_score are the day's, mailed at the
 roll (100350 / 100360 at rank 1, body "1") and reset with the fight counts,
 the levels and the boxes.
+
+The training dummy (Wave 10 B3, O-W10-6; x10029 point 11 "出现训练关卡供玩家
+消耗多余挑战次数"): chapter_info.relation_chapter names a type-10 chapter
+whose one `level` 0 stage is the dummy (6010000 -> 6990100 训练假人, six npc
+60109000 at max_hp 2e9, arg0 1, invisible_drops 1610100). The client declares
+CHAPTER_DUMMY_TYPE 10 and uses it nowhere (GuildChapterSelectedUI.lua:18-19);
+a level item reads stage_info by entry and hides the progress bar when
+stage_info.level is 0 (GVELevelSelectItem.lua:58, 63, 106), and
+GVELevelListUI.lua:114-203 lists and opens any msg.levels item. So once
+today's target is passed, 5_2654 lists the dummy last {level, progress 0,
+prize_status 0}, 5_2655 answers it at full HP with the day's cd, and 5_2657
+on it takes the normal checks (attempts, line-up), uses an attempt and
+deals estimate_damage against the chapter's hard level (the last of
+chapter_levels: its stage HP and stage power, capped at uint32), scored at
+the dummy's arg0, paying its invisible_drops never doubled; the report shows
+the dummy at full HP, fight_result 0, no gve_levels row, so 5_2661 answers
+330245. Before the target is passed the dummy is refused like any level
+outside the chapter (inert, 327681). Run 25a (d2): the 8th item draws with
+no progress bar, the detail and the replay work, LUA ERROR 0.
 
 Status codes (language.db, table language):
   327681 系统内部错误, 327938 钻石不足, 327941 英雄不存在,
@@ -155,6 +174,7 @@ DAMAGE_FLOOR, DAMAGE_CAP = 0.05, 1.0  # O-W5-8
 DAMAGE_SPREAD = (0.9, 1.1)            # O-W5-8
 SCORE_PER_DAMAGE = 0.01               # BattleFactoryGVEAuto.lua:49, x10027 point 1
 LAST_HIT_FACTOR = 2                   # x10027 point 4, x10029 point 9
+DAMAGE_MAX = 2**32 - 1                # uint32 GuildlevelFightRes.damage (allProtos.proto:9068-9070), O-W10-6
 
 RANK_BEST, RANK_TOTAL, RANK_GUILD, RANK_TODAY = 0, 1, 2, 3
 
@@ -208,6 +228,20 @@ def chapter_levels(cfg: Config, chapter: int) -> list:
                 f" GUILDLEVEL_LEVEL_CNT wants {count}")
         out.extend(rows)
     return out
+
+
+def dummy_stage(cfg: Config, chapter: int):
+    """The training dummy of a type-9 chapter (settled 8): the one `level` 0
+    stage of its chapter_info.relation_chapter (6010000 -> 6990100)."""
+    row = cfg.chapter(int(chapter))
+    if row is None:
+        raise KeyError(f"chapter_info has no row {chapter}")
+    relation = int(row["relation_chapter"] or 0)
+    rows = [s for s in cfg.stages_in_chapter(relation) if int(s["level"]) == 0]
+    if len(rows) != 1:
+        raise KeyError(
+            f"chapter {chapter}: relation_chapter {relation} has {len(rows)} level-0 stages, want 1")
+    return rows[0]
 
 
 def stage_npcs(cfg: Config, stage) -> list[tuple[int, sqlite3.Row]]:
@@ -412,6 +446,13 @@ def handlers(
     def _levels(gve_row) -> dict[int, sqlite3.Row]:
         return {int(s["entry"]): s for s in chapter_levels(cfg, int(gve_row["chapter"]))}
 
+    def _dummy_of(pid: int, gve_row):
+        """The target's training dummy once the target is passed, else None (O-W10-6)."""
+        target = int(gve_row["chapter"])
+        if chapter_progress(cfg, conn, pid, target) < 1.0:
+            return None
+        return dummy_stage(cfg, target)
+
     def query(session: Session, req):
         name = "GuildlevelQueryRes"
         row, gve_row, guild_row, now = _enter(session, name, "5_2651")
@@ -440,6 +481,11 @@ def handlers(
             res.levels.add(
                 level=entry, progress=min(1.0, float(got["progress"])) if got else 0.0,
                 prize_status=int(got["prize_status"]) if got else 0)
+        if progress >= 1.0:
+            # the training dummy, last (O-W10-6; GVELevelSelectItem.lua:106 hides
+            # the progress bar of a `level` 0 stage; run 25a d2)
+            res.levels.add(level=int(dummy_stage(cfg, target)["entry"]), progress=0.0,
+                           prize_status=0)
         fill_required(res)
         return res
 
@@ -451,12 +497,15 @@ def handlers(
         pid, level = int(row["id"]), int(req.level)
         res = M(name)(progress=0.0, prize_status=0, cd=0, **_counts(row, gve_row))
         stage = _levels(gve_row).get(level)
-        if stage is None:
+        dummy = _dummy_of(pid, gve_row) if stage is None else None
+        if dummy is not None and int(dummy["entry"]) == level:
+            stage = dummy                             # always at full HP (O-W10-6)
+        elif stage is None:
             log.info("5_2655 player %d asks level %d, not in chapter %d: cd 0",
                      pid, level, gve_row["chapter"])
             fill_required(res)
             return res
-        got = _progress(conn, pid).get(level)
+        got = _progress(conn, pid).get(level) if stage is not dummy else None
         progress = min(1.0, float(got["progress"])) if got else 0.0
         res.progress, res.cd = progress, seconds_to_reset(now)
         res.prize_status = int(got["prize_status"]) if got else 0
@@ -630,6 +679,47 @@ def handlers(
         fill_required(res)
         return res
 
+    def _dummy_fight(session: Session, row, gve_row, dummy, units, now: float):
+        """O-W10-6: damage against the chapter's hard level (its HP and stage
+        power, not capped by the dummy's 6 x 2e9 HP), score at the dummy's
+        arg0, its invisible_drops never doubled; an attempt is used and the
+        scores count, but no gve_levels row, no level prize, fight_result 0."""
+        name = "GuildlevelFightRes"
+        pid, level = int(row["id"]), int(dummy["entry"])
+        hard = chapter_levels(cfg, int(gve_row["chapter"]))[-1]
+        stage_power = bots.power([
+            hero.build_npc_fight_unit(registry, cfg, int(r["entry"]), p)
+            for p, r in stage_npcs(cfg, hard)])
+        attacker, power = _attacker(row, units)
+        damage = min(DAMAGE_MAX, estimate_damage(stage_hp(cfg, hard), power, stage_power, rng))
+        rate = float(dummy["arg0"])
+        score = score_of(damage, rate)
+        battle = drops.as_triples(drops.roll(cfg, int(dummy["invisible_drops"]), rng))
+        mark = len(session.outbox)
+        try:
+            rid = fightreport.save(
+                registry, conn, pid, FIGHT_TYPE_GVE, attacker,
+                [_defender(dummy, hp_left(cfg, dummy, 0.0), stage_power)], 0, score, rng,
+                int(now))
+            conn.execute(
+                "UPDATE gve SET used = used + 1, best_score = MAX(best_score, ?),"
+                " total_score = total_score + ? WHERE player_id = ?", (score, score, pid))
+            res = M(name)(damage=damage, rate=rate, score=score, prize_status=0,
+                          chapter_prize_status=0)
+            for entry in _grant(session, pid, battle):    # the one commit
+                res.prizes.add().CopyFrom(entry)
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        res.fights.add(reporter_id=rid, fight_result=0, score=score)
+        fill_required(res)
+        log.info(
+            "5_2657 player %d dummy %d: power %d vs hard level %d (stage %d), damage %d,"
+            " score %d, report %d, battle reward %s", pid, level, power, int(hard["entry"]),
+            stage_power, damage, score, rid, battle)
+        return res
+
     def fight(session: Session, req):
         name = "GuildlevelFightRes"
         row, gve_row, _guild_row, now = _enter(session, name, "5_2657")
@@ -642,6 +732,12 @@ def handlers(
                           f"{gve_row['used']} fights used, {gve_row['bought']} bought")
         stage = _levels(gve_row).get(level)
         if stage is None:
+            dummy = _dummy_of(pid, gve_row)
+            if dummy is not None and int(dummy["entry"]) == level:
+                bad = _check_units(pid, units)
+                if bad is not None:
+                    return _inert(session, req, *bad)
+                return _dummy_fight(session, row, gve_row, dummy, units, now)
             return _inert(session, req, STATUS_INTERNAL,
                           f"level {level} is not in chapter {gve_row['chapter']}")
         got = _progress(conn, pid).get(level)
