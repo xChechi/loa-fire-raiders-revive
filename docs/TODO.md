@@ -533,9 +533,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       (112,901 power against ≥ 131,010 on every master opponent), so "a fight won takes the rank" was
       not seen in the client. Server `Traceback|ERROR` 0, `LUA ERROR` 0, no new unanswered id. Ready
       for Stefan's emulator pass. **Open from Wave 9 (review nits and run 24):**
-      - [ ] **`151_2011` (tourmaster buy) has no state gate:** a hand-made request in state 4 or 1 pays
+      - [x] **`151_2011` (tourmaster buy) has no state gate:** a hand-made request in state 4 or 1 pays
             for attempts that reset at 05:00, and in state 4 the price reads the score tier while the
-            phase is over (score vs master tier mismatch).
+            phase is over (score vs master tier mismatch). Closed by `5cff7f0` (338057 in state 4,
+            338054 off season); run 26 row 12: a hand-made `151_2011` at Fri 09:00 (state 4) got
+            338057 in the header, no diamonds spent.
       - [ ] **After a master win the hour coins are already accrued**, so the next `151_2029` reports
             `hour_award` 0 and the talk popup is skipped (no coins are lost).
       - [ ] Cosmetic: a point-board bot that is also among the six stored enemies shows as a point
@@ -584,11 +586,38 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             while the window is open (run 25a e), so a task done with the window open reads its old
             progress until the window is reopened (run 25 row 10: "4/5" until reopened, then
             Claimable). Only a push from the progress sources themselves could reach it.
-      - [ ] **An energy prize granted above the level's cap lowers energy to the cap**:
+      - [x] **An energy prize granted above the level's cap lowers energy to the cap**:
             `db.add_energy` stores `MIN(cap, energy + amount)` (`server/db.py:1107-1115`), so
             claiming carnival 40100 (+100 energy) at 350/152 left 152 (run 25 row 10). Not a Wave 10
             change; every grant without `over_cap` takes this path (a banquet mail claim likely
-            too; not checked in the client).
+            too; not checked in the client). Fixed by `f05af6b` (`MAX(energy, MIN(cap, energy +
+            amount))`); run 26 row 14: the same claim at 350/152 keeps 350.
+      **Wave 11 status 03-12-2026 (run 26 = ACC-W11 in `docs/dev-loop.md` §7; export of `f05af6b` =
+      Wave 11 A2, A3 + A3c, B1-B5, C1 `a2a7610` and the energy fix, 334 handlers; APK run 23's,
+      `lastUpdateTime 2026-12-03 11:00:13`; clock-offset launcher, every row on a copy, `data/player.db`
+      SHA-1 unchanged; `data/player.db.pre-w11-acc` made):** 13 of 14 rows PASS, and row 7's hand-made
+      outside-set line-up is recorded as not reachable in the client. Sign-up at Friday 12:00 (the
+      client floats h13089/h13090 for a short line-up itself), the group stage at 15:00 (16-row
+      ladder, 15-row schedule, a three-bout report, a fight-type-32 replay to Victory, +45 reports),
+      the group mail 101500 once, the knock-out with inspire (−2000 twice, morale 20, own packets
+      10/10, next price 2500) and a grab (+90 diamonds, 4/5), 布阵 within the signed units, the final
+      and mail 101620 once with the top-4 discount, store 22 at 2.0折 for three buys then full price,
+      the 14:00 poll push changing card 4, the next edition's recap, the `151_2011` gate and the
+      energy fix all work. Server greps 0, logcat `LUA ERROR` 0, no new unanswered id, no `153_*`
+      zero stub. Ready for Stefan's emulator pass. **New from that run:**
+      - [ ] **The level-72 test account never reaches the peak knock-out**: `prep-p-ko` ends overall
+            rank 78 (the bots spread over the whole ladder), so Cheer and Formation never show; run
+            26 rows 5-8 and 11 used a copy with every hero at level 300. A later run needs a
+            stronger account, or the bot spread is a design question for the owner.
+      - [ ] **The `5_2039` poll does not run while the peak window is open**: a knock-out round due
+            while the bracket is on screen resolves only when the window is re-entered (run 26 row
+            5: round 2 at 20:30, resolved at 20:31:40 on re-entry).
+      - [ ] **Store 22 has no entry outside the peak window**: the city Shop lists no Peak Shop tab,
+            and the state-0 sign-up panel of a player with no previous edition has no Shop button
+            (run 26 row 9, run 26a finding 4).
+      - [ ] Cosmetic (run 26): in state 5 the finals tab shows the player's own catalog-1 packets
+            (10/10) in the finals cell (`magic._packets_total` ignores the catalog for the player);
+            the clash panel draws no morale; an opened, unclaimed mail stays under Unread.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -660,3 +689,8 @@ because `git worktree remove` deletes through them. Tests:
   that id: the dispatcher floats the code from inside its loop over the id's listeners
   (`MMMsgDispatcher.lua:98-116`, `isAlert`). An id with no listener floats nothing (run 22 row 4,
   `5_2818` before patch 36; run 23 row 7 after it).
+- The peak PvP (`153_*`) times on the wire are seconds of the local day, which the client prints as
+  HH:MM (`MMTools.lua:228-247`; Wave 11 settled 3): 52200 reads "14:30" (runs 26a and 26).
+- `ClientEliminationFinalInfo.player1/2` are uint64 in the descriptor, yet the client's "self" compare
+  with `g_roleData.player.id` holds (Cheer and Formation shown to the finalist) and `153_2023 {owner,
+  final true}` arrives decodable with a bot's id below 2³² (run 26a row d; run 26 row 8).

@@ -2883,6 +2883,126 @@ unchanged), `prep-{g14,g18,gnew,gve-m,gtoday,car}.db` (SHA-1 in `mkprep.log`),
 and `look.py`. Frames: `C:/tmp/loa-run25/frames/` (75 frames, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 26 (03-12-2026): Wave 11 peak cross-server PvP, store 22 and the energy fix (ACC-W11)
+
+Server: **`f05af6b`** (`master` HEAD: Wave 11 A2, A3 + A3c, B1-B5, C1 `a2a7610`, and the energy fix
+`f05af6b`), exported with `git archive f05af6b` into `C:/tmp/loa-run26/srv/` (`settings.toml` copied
+from run 26a's export; no reparse point under `C:/tmp/loa-run26`). The launcher is `srv/acc_26.py`
+(run 24's `acc_24.py` renamed, export only, `QA-DELETE-ME-acc_26.txt`): `time.time` and `time.time_ns`
+are shifted before `server` is imported. Offsets: A Fri 04-12-2026 12:00, B Sat 05-12 15:00, C Sat 18:05,
+D Sat 20:20, E Sat 21:10, F Sat 21:45, G Sun 06-12 06:00; row 10 Sat 13:57, row 12 Fri 04-12 09:00. Row
+14 ran on run 8's `throwaway_server.py` at the real clock. Stock handlers of the export, no probe, no
+repo code changed. **No APK build** (C2: none): the installed APK is run 23's build, reinstalled by run
+26a (`firstInstallTime = lastUpdateTime = 2026-12-03 11:00:13`, versionName 1.0.0.5, `apk-dates.txt`).
+AVD `LOA_API30` was running and is left running; the app was force-stopped between servers and at the
+end. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `03-12-2026 13:22:38` and the
+same at `03-12-2026 15:09:13`; `data/player.db.pre-w11-acc` copied first (same SHA-1); `find .stock data
+-name "*.db" -size 0` prints nothing. The emulator rows ran from `14:24` to `15:09`.
+
+Copies (`mkprep.py`, from run 22's `prep-c72.db`, SHA-1 `ddcb915a...`, unchanged; migrated by the
+export's `db.connect`; SHA-1 in `mkprep.log`): `prep-p.db` (level 72, VIP 0, 50,389 diamonds);
+`prep-p-j.db` (a `magic` row for edition 2026-12-05, `joined` 1, run 26a row (a)'s 21-int line-up,
+`magic.check_lineup` → `(0, '')`); `prep-p-ko.db` (as `-j`; the diamonds are already 50,389 ≥ 10000);
+`prep-p-s.db` (`magic_money` 5000, `discount_left` 3, `discount_pct` 20 = `magic.discount_for(cfg, 1)`,
+`discount_until` Sat 12-12-2026 22:00). Added by this run: `prep-p75.db` (`prep-p` at level 75, row 12,
+deviation 1), `prep-p-q.db` (`prep-p-ko` with every hero at level 300, deviation 3) and `prep-car.db`
+(run 25's, unchanged, row 14), one `QA-DELETE-ME-*.txt` each.
+
+**Offline check before the emulator** (`dry.py` on a scratch copy of `prep-p-ko`, deleted): formation
+1624 ms, group rank 12, overall rank 78 at 18:05, **not qualified**, so the plan copy sees a bot-only
+bracket (row 5's fallback). `dryq.py` raised the heroes on scratch copies: level 100 qualifies (rank 30)
+and loses round 0; level 300 wins the edition (final rank 1). Rows 5-8 and 11 therefore also ran on
+`prep-p-q` (deviation 3).
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-x` | `throwaway-x` (`prep-p`) | Fri 04-12 09:00 | 15948 / 35740 | 12 (first try) |
+| `server-x2` | `throwaway-x2` (`prep-p75`) | Fri 04-12 09:00 | 24768 / 12848 | 12 |
+| `server-a` | `throwaway-a` (`prep-p`) | A | 384 / 33476 | 1, 2 |
+| `server-s` | `throwaway-s` (`prep-p-s`) | A | 35820 / 26408 | 9 (first try) |
+| `server-s2` | `throwaway-s2` (`prep-p-s`) | D | 36236 / 28624 | 9 |
+| `server-t` | `throwaway-t` (`prep-p-j`) | Sat 13:57 | 31752 / 30940 | 10 |
+| `server-b` | `throwaway-b` (`prep-p-j`) | B | 32108 / 34272 | 3 |
+| `server-c` | `throwaway-b` | C | 31936 / 33160 | 4 |
+| `server-c2` | `throwaway-b` (restart) | Sat 18:10 | 32176 / 33268 | 4 (relaunch), 13 |
+| `server-k` | `throwaway-k` (`prep-p-ko`) | D | 29644 / 32920 | 5 (plan copy), 6 (grab) |
+| `server-q` | `throwaway-q` (`prep-p-q`) | D | 5948 / 11084 | 5, 6, 7 |
+| `server-e` | `throwaway-q` | E | 37728 / 37716 | 8 (E) |
+| `server-f` | `throwaway-q` | F | 37732 / 2868 | 8 (F) |
+| `server-g` | `throwaway-q` | G | 37792 / 14776 | 11 |
+| `server-car` | `throwaway-car` (`prep-car`) | real | 37332 / 37144 | 14 |
+
+Every listener was killed with `stop.sh`; all 15 launchers were gone at the end (`tasklist` on each
+`startpid-*.txt`), and nothing listens on 8112.
+
+**Outcome: 14 rows; 13 PASS, and row 7's hand-made line-up is recorded as not reachable. The plan copy
+does not qualify (overall rank 78); on the level-300 copy the player goes through the knock-out with
+morale 20 and wins the final. Server `Traceback|ERROR` 0 in all 30 logs, logcat `LUA ERROR` 0 and
+`FATAL` 0 in all 74 captures, the unanswered ids are run 25's two, no `153_*` zero stub.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 334 handlers; card 4 at A | **PASS** | Export `f05af6b31da79eda07c710e2805a74863833b555`. `hcount.py` (scratch copy of `prep-p`, deleted): `build_handlers -> 334`, `assert len(build_handlers(registry, settings)) == 334 holds`; `153_2001`-`2013` in `server.modules.magicgroup`, `2015`-`2019` in `magicko`, `2021`/`2023` in `magicmorale`. APK run 23's (above). Login at A (12:01): `153_2001` → `153_2002(2)`; Arena → card 4 **"Sign-up Phase"** (h13080). `LUA ERROR` 0. | `r1-01-city`, `r1-02-arena-select`, `logcat-r1-*.txt`, `hcount.py`, `apk-dates.txt` |
+| 2 | (B1) Sign-up at A on `prep-p` | **PASS** | Enter → `153_2003`, `153_2004(50)`: Sign Up / Last Season Recap, three empty teams, "(Not Registered) Sign Up", "Until 14:00". Sign Up with the empty line-up → float **"Team not full. Please adjust your team before signing up.."** (h13089), nothing sent. Adjust → editor; Auto Formation on team 1 → Confirm Lineup → float **"Team Not Full"** (h13090), nothing sent. Auto Formation on teams 2 and 3 → Confirm → `153_2005`, `153_2006(0)`; `12:02:47 INFO loa.magicgroup 153_2005 player 1 signed up for 2026-12-05: [502000, 206000, 315000, 0, 210000, 309000, 209000, 501000, ...]`; the panel reads **"Registered"** and **"Group Stage starts at 14:30"**, Total Power 15000. `dbdiff`: `magic` new row, **`joined` 1**, `edition` 2026-12-05. | `r2-01-enter` to `r2-08-saved-3s`, `logcat-r2-*.txt`, `db-before-r2.db`, `db-after-r2.db`, `dbdiff-r2.txt` |
+| 3 | (B1) Group stage at B on `prep-p-j` | **PASS** | Login at 15:00: `15:00:39 INFO loa.magic magic 05-12-2026 for player 1 formed: 128 entrants, joined True, group rank 12, 2061 ms` (C1's `roll_season`). Card 4 **"Group Stage"**. Enter → `153_2003`, `153_2011`, `153_2004(1511)`, `153_2012(1425)`: the ladder with crowns, **16 rows** (_stefan 14th, 51 points after four rounds), Ranking Rewards 400/380/360/360/340 … 320/300, footer **"Round 5: 15:10"**, Overall Rank 101. My Schedule: **15 rows**; rounds 1-4 **"Loss (1 : 2)" 12, "Loss (0 : 3)" 10, "Loss (1 : 2)" 11, "Win (3 : 0)" 18** at 14:30-15:00; rounds 5-15 "Upcoming ---" at 15:10-16:50. Round 1 → `153_2013`, `153_2014(1585)`: three rows (胜/负/负), "Points: 6/2/4" against "4/8/6", "Score: 12". Bout 1 replay → `211_2251`, `211_2252(3577)` (fight type 32): plays from 02:27 to **Victory**; the arrow goes back to the clash panel (eight `5_2041` guide refusals, as runs 23a-26a). Detailed Stats → per-unit kills, "MVP: Dragonfire Judgment(Oath of Snow 682)". `dbdiff` `prep-p-j` → after: **`magic_editions` +1**, **`fight_reports` 11 → 56 (+45)**, `magic.signed` = the line-up; the `mails` +2 are the arena login mails. | `r3-01-arena-select` to `r3-11-detail`, `logcat-r3-*.txt`, `db-after-r3-end.db`, `dbdiff-r3.txt` |
+| 4 | (A3) Group mail at C, once | **PASS** | Same copy, server at 18:05: `18:05:37 INFO loa.mail mail 3 (template 101500) delivered to player 1: [[79, 0, 320]]`. Mailbox → **"Group Stage Reward"**, 320; opened → **"You placed No.12 in the Cross-Server Peak Group Stage"**, 320 peak coins. `dbdiff`: `mails` +1 (101500, body `12`), `magic.group_mailed` 0 → 1. Relaunch after a server restart (`server-c2`, 18:10): **no mail**, the mailbox lists the same three. | `r4-01-city`, `r4-02-mailbox`, `r4-03-mail-open`, `r13-02-mailbox`, `db-before-r4.db`, `db-before-restart.db`, `dbdiff-r4.txt` |
+| 5 | (B2) Half panel at D | **PASS** (plan copy not qualified, recorded) | **Plan copy `prep-p-ko`:** formed at login 20:20:39, `2 knock-out rounds`, mail 101500 (rank 12); Group Recap **"Overall Rank 78"**; Upper Bracket all bots, every bot **5/5**, no Cheer or Formation, "Top 4 20:30"; a round-0 magnifier → `153_2019`, `153_2020(1595)`: Spellcaller Spirit 539 1:2 Rose Knight 1696, three rows; its replay → `211_2251`, float **"Battle report expired"** (`refused 331022: no report 0.0`). **`prep-p-q`:** `group rank 1`, mail 101500 `[[79, 0, 400]]`; the Lower Bracket (own half) opens first: _stefan's cell, **"Morale: 0/100"**, **Cheer** and **Formation**, rounds 0-1 played, "Top 4 20:30", no magnifier on the round-2 pair before 20:30. Own round 1 → `153_2019`, stefan **3:0** Count Netherblade 333. The poll does not run in the open window (finding 2): re-entered at 20:31 → `20:31:40 ... 3 knock-out rounds`; the round-2 magnifier → Panda 761 **0:3** stefan; the stored match holds **`morale [0, 20]`** and reports 63-65 (`r5-own-ko.txt`; rounds 0-1 `morale [0, 0]`, before the inspire). Footer "Top 2 20:45". | `r5k-02-enter` to `r5k-05-bot-replay-1s`, `r5-01-enter`, `r5-03-round1-report`, `r5-04-after-2030`, `r5-05-round2-report`, `r5-own-ko.txt`, `logcat-r5*.txt` |
+| 6 | (B3) Inspire twice, grab a packet | **PASS** | `prep-p-q` at D: Cheer → `153_2021 {query 1}`, "Current Morale: 0", **2000**; Cheer → `20:21:26 ... paid 2000, morale 10, 5 packets in catalog 1`; Cheer → `20:21:34 ... paid 2000, morale 20, 10 packets in catalog 1`; the panel reads **"Current Morale: 20"** and **2500**, the own cell **10/10**, the label **"Morale: 20/100"**. A bot's packet → `153_2023`, `153_2024(10)`, `153_2032(18)`: **Rewards** Diamonds 90, Hero Breakthrough Stone 6, Large EXP Flask 6; the counter **4/5**, greyed. `dbdiff`: `diamond` 50389 → 46479 (−4000 + 90), `magic` morale 0 → 20, inspires 0 → 2, `grabbed ["1:2000001047"]`, `items` +2. Plan copy: the same grab (`1:2000000539`, +90 diamonds, 4/5); **a second tap on that packet sends nothing** (only `3_2009`). | `r6-01-cheer-panel` to `r6-06-after-grab`, `r5k-07-grab-*`, `r5k-09-grab-again`, `db-before-r6-inspire.db`, `db-after-r6.db`, `dbdiff-r6.txt`, `dbdiff-r6k.txt` |
+| 7 | (B1/B2) 布阵 at D | **PASS**; a hand-made outside-set line-up **not reachable** (recorded) | Formation → the editor with **"Only registered Heroes and Angels can be adjusted"** (h13092); a drag moved team 1's hero into its empty slot → Confirm → `153_2005`, `153_2006(0)`; `20:22:27 INFO loa.magicgroup 153_2005 player 1 changed the knock-out line-up: [...]`. `magic.lineup` changed, `signed` kept (`r5-own-ko.txt`). A line-up outside the signed set cannot be built in the client; no hand-made request was sent (deviation 10). | `r7-01-formation`, `r7-02-dragged`, `r7-03-saved-*`, `logcat-r7-*.txt`, `r5-own-ko.txt` |
+| 8 | (B2) Finals at E and F, playoff mail once | **PASS** | E (21:10): `4 knock-out rounds, final due`; the **Finals** tab: _Azure Tear 302 (5/5) VS _stefan (10/10), "Morale: 20/100", Cheer and Formation, **"Championship 21:30"**. F (21:45): `21:45:37 ... final played, final rank 1`, `mail 5 (template 101620) delivered to player 1: [[79, 0, 1500]]`; the champion's avatar (stefan) with the magnifier, **"Championship Ended"**; the magnifier → `153_2019`, `153_2020(1586)`: Azure Tear 302 **0:3** stefan. Mailbox → **"Knockout Rewards"** 1500: "You were unrivaled ... crowned Champion!". `dbdiff` D → F: `mails` +2 (101620 and an arena mail), `fight_reports` +6 (round 3 and the final), `magic` `ko_mailed` 1, **`discount_left` 3, `discount_pct` 20, `discount_until` 12-12 22:00**, `final_rank` 1. G mails nothing (row 11). | `r8-01-arena-select-e` to `r8-08-ko-mail`, `logcat-r8*.txt`, `dbdiff-r8.txt` |
+| 9 | (B4) Store 22 on `prep-p-s` | **PASS** | At A the city Shop has no Peak Shop tab and the sign-up panel no Shop button (first try, deviation 2). At D (`throwaway-s2`): the half panel's Shop → `5_2129`, `5_2130(587)`: **Peak Shop**, header **5,000**, every row **"2.0折"**, 500 rows at **100**. Jungle Ranger soulstone ×5 → `bought merchandise 2300380 (store 22 slot 0) for 100 in 79`, 4,900, re-listed by `5_2129`; Medusa soulstone (a 3000 row, shown 600) → `... slot 13) for 600`, 4,300; Nightfall Blade → `... slot 2) for 100`, 4,200, and the re-list shows **no badge, full prices** (500, 2000, 480). Goldglow Bangle → `... slot 1) for 500`, **3,700**. `dbdiff`: `magic_money` 5000 → 3700, `discount_left` 3 → 0, `items` +4. | `r9-03-tabs`, `r9-05-enter` to `r9-16-bought4-3s`, `logcat-r9-*.txt`, `db-before-r9-buy.db`, `db-after-r9-buy.db`, `dbdiff-r9.txt` |
+| 10 | (B5) 13:59 → 14:00 with the city open | **PASS** | Server at 13:57 on `prep-p-j`; at about 13:58 card 4 reads **"Sign-up Phase"**; back to the city. `14:00:38 INFO loa.magic magic 05-12-2026 for player 1 formed ...` from the poll, and the client got `5_2008(31)`, **`153_2026(2)`** (38 s after 14:00). Arena → card 4 **"Group Stage Prep"**; enter → `153_2003`, `153_2011`, `153_2004(1511)`, `153_2012(1425)`: the group panel, points 0, **"Round 1: 14:30"**. | `r10-01-arena-select`, `r10-03-city-after-push`, `r10-04-arena-select`, `r10-05-enter`, `logcat-r10-*.txt` |
+| 11 | At G: next edition, 上届回顾 | **PASS** | `06:00:36 INFO loa.magic magic for player 1: edition 12-12-2026 (prev 05-12-2026, joined 1)`; card 4 **"Sign-up Phase"** (h13080). Enter → `153_2004(1747)`; Last Season Recap: Grand Champion **stefan**, _Azure Tear 302 VS _stefan, Upper/Lower Bracket; Lower Bracket: the finished half, stefan **Division Champion**, every cell with its avatar. `dbdiff` F → G: only `magic` (edition 2026-12-12, joined 0, morale 0, prev_edition 2026-12-05, prev_join 1); no mail. | `r11-01-arena-select` to `r11-04-recap-lower`, `logcat-r11-*.txt`, `dbdiff-r11.txt` |
+| 12 | (B5 c2) `151_2011` in tournament state 4 | **PASS** | `fc12.py` (`tools/fake_client.py`'s `Conn`): `tournament.season(Fri 04-12-2026 09:00).state = 4`. Level 72 → status **327957** (function level, deviation 1). Level 75 → **`151_2011 -> 151_2012 TounamentBuyChallengeNumRes status 338057`**, `09:00:12 INFO loa.tourmaster 151_2011 for player 1 refused 338057: score match over`; diamonds 50389 before and after; `tournament.buy_count` 0. | `fc12.log`, `fc12b.log`, `server-x*.err.log` |
+| 13 | Relaunch, restart, greps, unanswered ids | **PASS** | After row 4 on `throwaway-b`: force-stop, listener 33160 killed, `db-before-restart.db`, restarted (`server-c2`), relaunch → `login ok, player id 1`; `dbdiff.py`: `magic`, `magic_editions`, `mails`, `fight_reports` identical; `players` `energy_at` and `trains` only. `grep -cE "Traceback\|ERROR"` = **0** in all 30 `server-*.{err,out}.log`; "undecodable" 0; **"no handler" 0**. WARNINGs: the five post-replay `5_2041` guide refusals only. Logcat `LUA ERROR` 0 and `FATAL` 0 in all 74 captures. Sent ids without an answer key over all captures (33 ids sent): **`150_2059` and `5_2039`**, run 25's list; no `153_*` zero stub; the `153_*` ids sent were `2001, 2003, 2005, 2011, 2013, 2019, 2021, 2023`. | `dbdiff-r13.txt`, `unans.py`, the logs above |
+| 14 | Energy above the cap is kept (`f05af6b`) | **PASS** | Run 25's `prep-car` on the stock server: energy 200/152 → city "+" → Buy Stamina → `bought 150 energy for 250 diamonds`, **350/152**; Launch Carnival → day 4 → Stamina Bonanza "Buy Stamina 5 Times (5/5)" → Claimable → `claimed carnival event 40100 (kind 10, 0 diamonds): [(2, 0, 100)]`, Rewards float Stamina 100; the header stays **350/152**. DB `(energy, max_energy, diamond, energy_buys_total)` = `(350, 152, 50139, 1)` before and after the claim (run 25: 152). `dbdiff`: `carnival_claims` +1 only. | `r14-01-city` to `r14-07-after-ok`, `r14-energy.txt`, `db-before-r14-claim.db`, `db-after-r14-claim.db`, `dbdiff-r14.txt`, `logcat-r14-*.txt` |
+
+Findings (no repo code was changed):
+
+1. **The plan's ACC copy does not reach the knock-out.** `prep-p-ko` (level 72, three teams of about
+   39k power) ends group rank 12, overall rank 78; level 100 qualifies and loses round 0; level 300
+   wins. The bot entrants spread over the whole ladder, so a level-72 account sees a bot-only bracket
+   and never sees Cheer or Formation.
+2. **The `5_2039` poll does not run while the peak window is open** (as with the carnival window, run
+   25a e): round 2 (20:30) resolved only when the window was re-entered at 20:31:40, and the open half
+   panel kept "Top 4 20:30" until then. B5's online settlement reaches a player in the city, not one
+   watching the bracket.
+3. **Store 22 is reachable only from the peak window's Shop button**, which the state-0 sign-up panel
+   of a player without a previous edition does not show; the city Shop lists no Peak Shop tab (run 26a
+   finding 4). The Shop button shows in the half panel, the finals tab and the recap.
+4. The finals tab draws the player's own cell with the catalog-1 count (**10/10**) in state 5:
+   `_packets_total` returns 5 × inspires for the player in either catalog. Cosmetic; nothing grabbable.
+5. The clash panel does not draw `attacker_morale`/`defender_morale`; a match's morale is seen only in
+   the stored `ko.matches` (`morale [0, 20]`). Own team "Power: 5000" is the client's own ability (as
+   runs 24a-26a), also for level-300 heroes.
+6. A mail opened without claiming stays under Unread (rows 4 and 13).
+
+Deviations: (1) row 12 first ran on `prep-p` (level 72) and got 327957 from the tournament's function
+level; it was repeated on `prep-p75` (level 75, as run 24's copies); (2) row 9 first ran at A, where the
+client has no store-22 entry (finding 3); it was repeated at D on a fresh copy `throwaway-s2`; (3) rows
+5-8 and 11 ran on `prep-p-q` (every hero level 300), since the plan copy does not qualify; the plan copy
+still ran at D for row 5's recorded rank, the bot-only bracket, the bot report's 331022 and a grab;
+(4) row 2 edited the line-up with Auto Formation per team, not a drag; (5) row 3's dbdiff compares
+`prep-p-j.db` with the copy after the row, because `roll_season` formed the edition at login, before an
+in-game snapshot was possible; (6) row 10's server started at 13:57, not 13:59, to leave time for the
+login; (7) row 5's round-2 VS was seen after 20:30 by re-entering (finding 2); before 20:30 the round-2
+pair had no magnifier; (8) row 13's restart ran right after row 4 on the same copy, not at the end of
+the run; (9) row 14 bought the stamina through the city "+" rather than the carnival's Go, on run 25's
+copy at the real clock; (10) row 7's hand-made outside-set line-up was not sent with `fake_client`
+(recorded as not reachable in the client; `magic.check_lineup(signed=...)` is covered by the unit
+tests only).
+
+Copies (all in `C:/tmp/loa-run26/`, never served from `data/`): `prep-c72.db` (run 22's, unchanged),
+`prep-p.db`, `prep-p-j.db`, `prep-p-ko.db`, `prep-p-s.db`, `prep-p75.db`, `prep-p-q.db`, `prep-car.db`,
+`throwaway-{x,x2,a,s,s2,t,b,k,q,car}.db`, `db-before-*.db`, `db-after-*.db`; `QA-DELETE-ME-*.txt` (4).
+Logs: `server-{x,x2,a,s,s2,t,b,c,c2,k,q,e,f,g,car}` (`.err.log`/`.out.log`), `logcat-*.txt` (74),
+`dbdiff-*.txt`, `sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`, `mkprep.log`,
+`fc12.log`, `fc12b.log`, `r5-own-ko.txt`, `r14-energy.txt`. Helpers as run 25 with paths changed
+(`h.sh`, `c.sh`, `save.sh`, `stop.sh`, `snap.py`, `dbdiff.py`; `start.sh` runs `srv/acc_26.py` with a
+target time and writes the pid to a file; `start-stock.sh` runs `throwaway_server.py`), plus
+`mkprep.py`, `hcount.py`, `dry.py`, `dryq.py`, `fc12.py`, `unans.py` and `srv/acc_26.py`. Frames:
+`C:/tmp/loa-run26/frames/` (85 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
