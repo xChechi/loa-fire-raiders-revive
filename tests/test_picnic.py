@@ -463,12 +463,45 @@ def test_join_own_banquet_refused_333592(reg, settings, cfg, world, caplog) -> N
     assert list(conn.iterdump()) == before
 
 
-def test_invitee_list_empty(reg, settings, cfg, world) -> None:
-    conn, pid, session = world
-    res = _h(reg, settings, conn, cfg)[(5, 2601)](
-        session, reg.message_class("PicnicInviteeListReq")())
+def _invitees(reg, h, session):
+    res = h[(5, 2601)](session, reg.message_class("PicnicInviteeListReq")())
     assert type(res) is reg.message_class("PicnicInviteeListRes")
-    assert list(res.invitees) == []
+    res.SerializeToString()
+    return res
+
+
+def test_invitee_list_of_a_guild_of_one_holds_the_player(reg, settings, cfg, world) -> None:
+    """Run 25a row (c): an empty list reaches the Lua as nil and Invite raises
+    at SociatyPartyInvitationPanel.lua:154. One row (the player, can false)
+    builds the panel; the fields are the ones the item and panel read."""
+    conn, pid, session = world
+    conn.execute("UPDATE players SET level = 33, avatar = 7, avatar_type = 2 WHERE id = ?", (pid,))
+    conn.commit()
+    res = _invitees(reg, _h(reg, settings, conn, cfg), session)
+    assert [(i.id, i.name, i.avatar, i.avatar_type, i.level, i.role, i.last_login_time, i.can)
+            for i in res.invitees] == [(pid, "Stefan", 7, 2, 33, 1, 0, False)]
+
+
+def test_invitee_list_without_a_guild_is_empty(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET guild_id = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    assert list(_invitees(reg, _h(reg, settings, conn, cfg), session).invitees) == []
+
+
+def test_deluxe_create_after_the_invitee_list_sends_no_ids(reg, settings, cfg, world, caplog) -> None:
+    """The panel offers only can-true rows (SociatyPartyInvitationPanel.lua:
+    112), so Invite sends 5_2437 with no player_ids and the create needs no
+    follow-up request."""
+    conn, pid, session = world
+    conn.execute("UPDATE players SET vip = 4 WHERE id = ?", (pid,))
+    conn.commit()
+    h = _h(reg, settings, conn, cfg)
+    _invitees(reg, h, session)
+    with caplog.at_level(logging.WARNING, logger="loa.picnic"):
+        _create(reg, h, session, mode=2)
+    assert "would refuse" not in caplog.text
+    assert int(_row(conn, pid)["mode"]) == 2
 
 
 def test_handlers_answer_six_ids(reg, settings, cfg, world) -> None:

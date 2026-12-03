@@ -83,6 +83,20 @@ What the client reads (Step 1, read-only; paths under
   Effect 8 arg0/arg1 are the common/deluxe extra per cook ((0,1) at level
   1): the end mail pays cooking_effect_host + cook_count x (gain_energy +
   extra). Its arg1 for effect 7 is read by no Lua and is ignored.
+- Invitees (5_2602, run 25a row c): the 5_2602 listener passes msg.invitees
+  to SociatyPartyInvitationUI.new (SociatyPartyCtr.lua:31-36). An empty list
+  reaches the Lua as nil, so the panel's ctor skips updateUI and selectedList
+  is never made (SociatyPartyInvitationPanel.lua:41-43, 93); Invite then
+  raises at getSelectedInfo (:154). The panel draws only rows with can ==
+  true (:110-115), sorted by role then level (:118-124), and keys
+  selectedList by id (:70, 138). An item reads avatar, avatar_type (via
+  getGroupHeadUrl), name, level, role (w10038-40) and last_login_time (0 =
+  h03005 在线) (SociatyPartyInvitationItem.lua:150-171). The guild of one
+  has no other member (no bot roster; member_number 1, guild.py:474), so the
+  answer is the player alone, as guild._member fills it (role 1, online),
+  with can false: the panel reads "0/<capacity-1>" and Invite sends 5_2437
+  with no player_ids (SociatyPartyInvitationUI.lua:178-219), no follow-up
+  request. Without a guild the answer stays empty.
 - No banquet Res has a `status` field (allProtos.proto:8755-8850).
 
 Treasure: drops 1100000 / 1101000 hold a category-60 group (公会功勋,
@@ -128,6 +142,7 @@ CATEGORY_GUILD_EXPLOIT = 60          # 公会功勋 (ClientPlayer.lua:200); no b
 TECH_BUILDING = 21000                # 宴会厅
 EFFECT_DISCOUNT = 7                  # 开宴打折: arg0 the price factor
 EFFECT_SAUCE = 8                     # 酱料升级: arg0/arg1 the common/deluxe cook extra
+ROLE_PRESIDENT = 1                   # guild.ROLE_PRESIDENT (picnic never imports guild)
 
 STATUS_NOT_ENOUGH_GOLD = 327937      # 金币不足
 STATUS_NOT_ENOUGH_DIAMOND = 327938   # 钻石不足
@@ -489,6 +504,13 @@ def handlers(
 
     def invitees(session: Session, req):
         res = registry.message_class("PicnicInviteeListRes")()
+        player = _player(session)
+        if player is not None and int(player["guild_id"]):
+            res.invitees.add(
+                id=int(player["id"]), name=str(player["nickname"]),
+                avatar=int(player["avatar"]), avatar_type=int(player["avatar_type"]),
+                level=int(player["level"]), role=ROLE_PRESIDENT, last_login_time=0,
+                can=False)
         fill_required(res)
         return res
 
