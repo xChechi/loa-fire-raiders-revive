@@ -263,8 +263,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             ids are closed (`activity.py:42, 55-59`), so this matches the server's intent; your
             call whether it should come back. GM Store, Resource Store and Super Discount stay
             hidden only because 90380-90400 are blacklisted (`GameActivityBtnPanel.lua:764-767`).
-      - [ ] Slot 19 is the only red-point slot the server sends; any later feature that should
+      - [x] Slot 19 is the only red-point slot the server sends; any later feature that should
             light a city button (slots 1-48) has to be added to the `5_2039` answer.
+            Closed by ACC-W10 (run 25, 03-12-2026): Wave 10 B5 sends slot 14 (Launch Carnival) next
+            to 19; the city dot shows while a task is claimable and clears after the last claim.
       - [ ] A chronicles chapter whose `hero_req` hero you lack (Vampires, 204000) does nothing
             on Challenge, without a message (client gate).
       **Status 30-11-2026 (run 17a, Wave 5 A1, in `docs/dev-loop.md` section 7; export of
@@ -293,9 +295,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] **City leaderboard, arena tab: Details asks for id 0** (`5_2033` refused 335093,
             `7_3007` refused 331011), empty panel. The `7_3025` rows reach this path without the
             bot's id.
-      - [ ] **A new guild cannot donate**: the Academy unlocks at guild level 15
+      - [x] **A new guild cannot donate**: the Academy unlocks at guild level 15
             (`guild_building_info` 19000) and the guild of one starts at 1 with only arena activity
             for exp. Your call (O-W5-7): start higher, another exp source, or accept it.
+            Closed by ACC-W10 (run 25): O-W5-7 built in Wave 10 B1 (empty seats mirror the player's
+            activity); one arena fight took level 14 to 15, the Academy opened and a gold donation went in.
       - [x] **C2:** restore guide 14202 (it reached 14203 and finished at 14204 with a guild);
             keep 11700 reported (11710's node is in the Trial carousel, inert until level 25).
       - [x] Unanswered ids new since run 16: `150_2059` SpardaRedPointReq (arena hub, sends
@@ -305,6 +309,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             GVE replay's own damage counter disagrees with the server's (end screen right); the
             arena header always reads Power 5000; the profile reads "Guild: None" until the next
             login; the Hall of Merit stays 0/300 after donations.
+            ACC-W10 (run 25): the profile guild name is **closed** (Wave 10 B1 pushes `5_2474` after
+            the create; the profile reads the new name at once). The **Hall of Merit 0/300 is re-filed
+            to Wave 13** (O-W10-4, roadmap O-R-4): it is the nobility panel (`Sociaty_RANK` 55008 →
+            `UI_SOCIATY_BANNERET`, `SociatyBanneretUI.lua:98-100, 161-166` draws `nobility_exp`
+            against `nobility_level_info.exp`; level 0's text says donations raise it), so it needs
+            nobility exp with its effects. The other cosmetics stay for the Wave 16 sweep.
       - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
             (run 24) commit: both sections now name the JDK 21 path.
@@ -344,10 +354,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] **Ancient arena refresh stores nothing** (by plan, `plan:96-98`), so `7_3035` accepts
             any rank in `[0.7·rank, rank)`, not only the four offered (`toparena.py:457-460`).
             Closed by `a1a07f9` (`top_arena.offered`); run 22 row 5 on the emulator.
-      - [ ] **Guild vault: a refused chapter pick floats success.** `GuildlevelChangeChapterRes` has
+      - [x] **Guild vault: a refused chapter pick floats success.** `GuildlevelChangeChapterRes` has
             no status; `GuildChapterSelectedUI.lua:137-144` floats d00151 on every answer
             (`gve.py:725-742` refuses 338007 / 327681 silently). Needs a client patch to show it.
             The training dummy (chapter type 10) and the join-day rule 338008 are not built.
+            Closed by ACC-W10 (run 25): the header refusal (Wave 10 B3, no client patch; B4 dropped)
+            floats "Chapter already cleared" with no d00151; the dummy is listed after a passed
+            chapter and fights (score, 100 vault coins, one attempt); 338008 refuses a fight on the
+            day the guild was joined, attempts unchanged.
       - [x] **`5_2437` PicnicCreateReq** gets the zero stub: the client shows a created banquet,
             no row exists, `5_2445` is unhandled too. Wave 6 (picnics 5_2431-5_2456).
             Stale, closed by ACC-W9 (run 24): the picnic ids are registered since Wave 6.
@@ -391,6 +405,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
       - [x] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
             level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
+            Confirmed closed by ACC-W10 (run 25): at guild level 18 the stock client shows 970 / 4850,
+            the Deluxe create charges 4850, the cook dialog reads "Tech Bonus +1" and the settle mails 72.
             Out (Wave 8 Triage, O-W8-10): unreachable while a guild starts at level 1; it follows the
             owner's guild-level question O-W5-7.
       - [x] **C2 expects 42 `patched` lines** from `py -3.14 -m client.build_assets` (patches 30-33
@@ -551,6 +567,28 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       uint64 self compare and the final packet request work → O-W11-6 as planned, no fallback; (e) the
       polled `153_2026` changes card 4 → **B5 commit 1b built**; (f) "2.0折" price 100 and the buy
       succeed → **B4 as planned** (must charge 100); (g) h13087 and s00072.
+      **Wave 10 status 03-12-2026 (run 25 = ACC-W10 in `docs/dev-loop.md` §7; export of `030b99c` =
+      Wave 10 B1-B5 and C1, 325 handlers; APK run 23's, reinstalled 03-12-2026 11:00:13 after the AVD's
+      user data was wiped (run 26a); `data/player.db` SHA-1 unchanged; `data/player.db.pre-w10-acc`
+      made):** all 12 rows PASS. Empty seats mirror the player (`credited 3100 (x31 seats)` took level
+      14 to 15; 14 energy sweeps to the 800 cap made `tdy_total_actives` 28780, boxes 1-2 paid, box 3
+      unlit); the new guild's name reaches the profile at once; Docks and Guild Clash at 30 stay
+      harmless with no level cap; at 18 the stock invite panel now opens a **Deluxe banquet in a guild of
+      one** (`030b99c`: `5_2602` holds the player, "Invites Left: 0/5", no Lua error), 4850 charged,
+      Effect 60 → 72 after two cooks, mail 100070 with 72 energy after 900 s; the vault dummy, the
+      join-day 338008 and the chapter-pick 338007 float as built; the city carnival dot (slot 14)
+      shows while a task is claimable and clears after the last claim. Server greps 0, logcat `LUA
+      ERROR` 0, no new unanswered id. C2/B4 were not built (A1 d1), the B5 ident-18 commit was dropped
+      (A1 e). **New from that run:**
+      - [ ] **Ident 18 (carnival progress in the open window) is not built**: `5_2039` does not poll
+            while the window is open (run 25a e), so a task done with the window open reads its old
+            progress until the window is reopened (run 25 row 10: "4/5" until reopened, then
+            Claimable). Only a push from the progress sources themselves could reach it.
+      - [ ] **An energy prize granted above the level's cap lowers energy to the cap**:
+            `db.add_energy` stores `MIN(cap, energy + amount)` (`server/db.py:1107-1115`), so
+            claiming carnival 40100 (+100 energy) at 350/152 left 152 (run 25 row 10). Not a Wave 10
+            change; every grant without `over_cap` takes this path (a banquet mail claim likely
+            too; not checked in the client).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

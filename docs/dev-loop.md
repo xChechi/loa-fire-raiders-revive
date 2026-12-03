@@ -2789,6 +2789,100 @@ Copies (all in `C:/tmp/loa-run26a/`, never served from `data/`): `prep-c72.db` (
 `srv/probe_26a.py`. Frames: `C:/tmp/loa-run26a/frames/` (43 frames, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 25 (03-12-2026): Wave 10 guild progression, banquet research, vault dummy and the carnival red point (ACC-W10)
+
+Server: **`030b99c`** (Wave 10 B1-B5 and C1, ending with `030b99c`, the banquet invite list holding
+the guild's own member), exported with `git archive 030b99c` into `C:/tmp/loa-run25/srv/`
+(`settings.toml` copied from run 26a's export; no reparse point under `C:/tmp/loa-run25`). `master`
+HEAD carried later Wave 11 commits, which this run does not test. Served by run 8's
+`throwaway_server.py` (stock handlers of the export, no probe). No repo code changed. **No APK build:**
+C2 was skipped because B4 was dropped (run 25a d1). The installed APK is run 23's build, reinstalled on
+03-12-2026 by run 26a after the AVD's user data was wiped (`firstInstallTime = lastUpdateTime =
+2026-12-03 11:00:13`, versionName 1.0.0.5, `apk-dates.txt`). AVD `LOA_API30` was running and is left
+running; the app was force-stopped between servers and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `03-12-2026 11:31:53` and the same at `03-12-2026
+12:29:06`; `data/player.db.pre-w10-acc` copied first (same SHA-1); `find .stock data -name "*.db" -size
+0` prints nothing. The rows ran from `11:57` to `12:28`.
+
+The copies (`mkprep.py`, migrated by the export's `db.connect`; one `QA-DELETE-ME-prep-<n>.txt` each,
+`mkprep.log`): from run 25a's `prep-g.db` (guild `QADELETE` level 1, created 30-11-2026):
+`prep-g14.db` guild level 14 exp 6000, **energy 1000** (deviation 1), arena attempts 5/5;
+`prep-g18.db` level 18, VIP 4 (50,389 diamonds, 21 M gold); `prep-gnew.db` no guild (`guilds`,
+`guild_techs`, `guild_daily`, `picnics` emptied, `guild_id` 0), level 72; `prep-gtoday.db`
+`guilds.created` = 11:38 today; `prep-car.db` VIP 3, `carnival.day1` = **today − 3** (open_day 4,
+deviation 2), `energy_base` = total − 4, every other done task of days 1-4 pre-claimed except day 4's
+login gift (40000) and "Buy Stamina 5 Times" (40100, 4/5). `prep-gve-m.db` is run 25a's `prep-gve.db`
+(chapter 6010000 passed, `used` 0, day 2026-12-03) migrated. Row 5 used a fresh copy of run 25a's
+`prep-g30.db` (`QA-DELETE-ME-g30.txt`).
+
+| Log | Copy | Launcher / listener | Rows |
+|---|---|---|---|
+| `server-g14` | `throwaway-g14` | 35224 / 35020 | 1, 2, 3 |
+| `server-g14b` | `throwaway-g14` (restart) | 35200 / 26508 | 11 |
+| `server-g18` | `throwaway-g18` | 30900 / 7164 | 6 (create, cook) |
+| `server-gnew` | `throwaway-gnew` | 1948 / 1892 | 4 |
+| `server-gve` | `throwaway-gve` | 13032 / 34908 | 7, 9 |
+| `server-gtoday` | `throwaway-gtoday` | 36584 / 13040 | 8 |
+| `server-car` | `throwaway-car` | 11324 / 24988 | 10 |
+| `server-g18b` | `throwaway-g18` (after 900 s) | 8336 / 29892 | 6 (settle) |
+| `server-g30` | `throwaway-g30` | 12848 / 13972 | 5 |
+
+Every listener was killed with `stop.sh`; all nine launchers were gone at the end.
+
+**Outcome: all 12 rows PASS. Empty seats mirror the player into guild exp and the day's total, the
+Academy opens at 15, boxes 1-2 pay, the new guild's name reaches the profile at once, a guild of one now
+hosts a Deluxe banquet through the stock invite panel with the research discount and cook extra, the
+vault dummy, the join-day 338008 and the chapter-pick 338007 work in the client, and the city carnival
+dot follows slot 14. Server `Traceback|ERROR` 0 in all 18 logs, logcat `LUA ERROR` 0 and `FATAL` 0 in
+all 19 captures, no new unanswered id.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 325 handlers; city | **PASS** | `hcount.py` on the export (scratch copy of `prep-g`, deleted): `build_handlers -> 325`, `assert len(build_handlers(registry, settings)) == 325` holds. APK run 23's (above). Login on `throwaway-g14`: city, level 72, VIP 0, 50,389 diamonds, energy 1000/152, the Launch Carnival button with a dot (a fresh carnival row, day 1). `LUA ERROR` 0. | `r1-00-launch`, `r1-01-city`, `logcat-r1-01-city.txt`, `hcount.py`, `apk-dates.txt` |
+| 2 | (B1) Mirror at 14 → 15, Academy, research, donation | **PASS** | Arena → Rose Knight 1714 → Auto Formation → Start Battle → **Victory**; `11:58:04 INFO loa.guild player 1: 2 arena points, +100 guild activity (100 today); guild 1 credited 3100 (x31 seats, 3100 today) level 15 exp 100`. `dbdiff`: `guilds` (14, 6000) → (15, 100); `guild_daily` new `(1, 2026-12-03, 0, 0, 100, 0, 0, 3100)`; task 14060 100/600 (personal). Guild → Lobby **"Level: 15", "Players: 1/32"**, bar 100/10000 (guild exp), member Daily Activity 100. Scene → **Academy** drawn → Training Grounds open (EXP Bonus / Rolling in Gold LV.1, the 11000 lines), Lobby 17, Mercenary Camp 20, Banquet Hall 18, Docks 22 → Contribute → Gold Donation 40000 → OK → `12:01:38 ... donated 40000 (GUILD_TECH_DONATE_GOLD) to tech (11000, 3): level 1 exp 3, +300 guild_money`; EXP **3/60**, Daily Donation **4/5**, gold 21,039,927 → 20,999,927. `dbdiff`: `gold` −40000, `guild_money` 0 → 300, `guild_techs` new `(1, 11000, 3, 1, 3)`, `gold_donations` 0 → 1. | `r2-02-arena` to `r2-16-donated-2s`, `logcat-r2-fight.txt`, `logcat-r2-guild.txt`, `db-before-r2-fight.db`, `db-after-r2-fight.db`, `db-before-r2-donate.db`, `db-after-r2-donate.db` |
+| 3 | (B1) Energy to the 800 cap, boxes | **PASS** | Adventure → Death Mine (cost 6) → **Sweep 10 times** ×14: each `60 energy spent, +60 guild activity ... credited 1920 (x32 seats ...)`, at level 17 `x33`, the 14th `+20 ... (900 today, 800 from energy); guild 1 credited 660 (x33 seats, 28780 today) level 17 exp 4280`. `dbdiff`: energy 1000 → 160, `guilds` (15, 100) → (17, 4280), `guild_daily` activity 100 → 900, `energy_activity` 0 → 800, `guild_activity` 3100 → **28780**. Lobby "Level: 17", bar 4280/13000. Chest → **"Today's Total Activity: 28780"**, 10000 and 20000 **Claim**, 40000 **未达成**. Claim 1 → `12:06:16 ... guild active reward 0 (10000 activity)`, **Rewards** (Common Rune Spirit Stone ×2, Gold 60000, 30); Claim 2 → `12:06:30 ... guild active reward 1 (20000 activity)`, **Rewards** (Fine Rune Spirit Stone ×3, Gold 80000, 50); both stamped 已领取, box 3 stays unlit. `dbdiff`: gold +140000, `guild_money` 300 → 380, `items` +2, `active_rewards` 0 → 3. | `r3-01-adventure` to `r3-08-claim2-3s`, `logcat-r3-sweeps.txt`, `logcat-r3-boxes.txt`, `db-before-r3-energy.db`, `db-after-r3-energy.db`, `db-before-r3-claim.db`, `db-after-r3-claim.db` |
+| 4 | (B1) Create on `prep-gnew` → profile | **PASS** | Guild → "You haven't joined a Guild yet" → Create Guild → "Spend 3000 Diamonds" → `QADELNEW` → Create → `5_2401`; `5_2402(263)`, `5_2008(29)`, **`5_2474(10)`**, `5_2008(23)`; `12:12:08 INFO loa.guild player 1 created guild 2 'QADELNEW' for 3000 diamonds`. Back → avatar → profile **"Guild: QADELNEW"** with no relogin. `dbdiff`: `diamond` 50389 → 47389, `guild_id` 0 → 2, `guilds` new `(2, 1, 'QADELNEW', 1, 0, ...)`. | `r4-01-guild-list` to `r4-05-profile`, `logcat-r4-04-created.txt`, `db-before-r4-create.db`, `db-after-r4-create.db` |
+| 5 | (A1 a) The level-22/30 taps, no cap | **PASS** (recorded harmless) | No `MIRROR_LEVEL_CAP` in the export (run 25a outcome 1). On the 030b99c server with run 25a's guild-level-30 copy: Docks → `150_2001`, `12:27:29 ... no handler for 150_2001 SpardaQueueReq, answering a zero stub`, `150_2002(0)`, nothing opens, no float; Guild Clash → `152_2001`/`152_2003` zero stubs, the empty off-season crusade map ("Off-season ends in:00:00:00"); back → the guild scene. `LUA ERROR` 0. Same as run 25a. | `r5-01-left`, `r5-02-docks-6s`, `r5-03-clash-8s`, `r5-04-back`, `logcat-r5-taps.txt` |
+| 6 | (B2, C1) Banquet at 18 through the stock invite panel | **PASS** | Login: `5_2409` carries `tech_picnic_big_effect = 1`, `tech_picnic_small_effect = 0` (logcat, C1). Banquet Hall → **Common Cost 970, Deluxe Cost 4850**. Deluxe Host → "Hosting a banquet will 4850 Diamonds / Start the banquet?" → OK → `5_2601`, **`5_2602(24)`** (stock server, `030b99c`): "Guild Invite", **"Invites Left: 0/5"** → Invite → `5_2437`, `5_2438(0)`, `5_2445`, `5_2446(32)`; `12:09:56 ... opened a mode-2 banquet at grill 2 for 4850 diamonds`; "Banquet Chest sent to your Bag.", "Banquet in Progress", **Effect +60**, no Lua error. Sauce → "Stamina gained will increase by 6. **(Tech Bonus +1)**" → OK twice → `cooked banquet 2 (1/10)`, `(2/10)`; **Effect +72**, Cooking Log "Effect + when eaten 6" ×2. `dbdiff`: diamond 50389 → 45539 (−4850), gold +300000 (chest) −20000, `picnics` new, `picnic_daily` new. After 900 s (`server-g18b`, relogin, Guild): `12:25:47 INFO loa.mail mail 3 (template 100070) delivered to player 1: [[2, 0, 72]]`, `banquet at grill 2 (mode 2, 2 cooks) ended`; Mailbox **"Banquet Roast Pig", 72**. `dbdiff`: `mails` +1 (100070, `[[2, 0, 72]]`), `picnics` row gone, `join_count` 0 → 1. | `r6-01-scene` to `r6-11-mailbox`, `logcat-r6-*.txt`, `db-before-r6-create.db`, `db-after-r6-cook.db`, `db-before-r6-settle.db`, `db-after-r6-settle.db` |
+| 7 | (B3) Dummy on `prep-gve` | **PASS** | Vault: attempts 5, coins 280; Chapter 1 100%. Level list scrolled to the end: Village Guard, Village Elite Guard, **Training Dummy** (简单, no progress bar, Rec. Power 9426, x1). Tap → `5_2655`, `5_2656(164)`: six dummies at full bars, BOSS!. Challenge → Auto Formation → Start Battle → `12:14:47 INFO loa.gve 5_2657 player 1 dummy 6990100: power 39084 vs hard level 6013001 (stage 162763), damage 364103, score 3641, report 12, battle reward [(70, 0, 100)]`; the replay plays to 00:00; end **"Battle Over", Points Earned 3641, Obtained 100**. Back: attempts **4**, coins **380**, the dummy still listed. `dbdiff`: `gve_money` 280 → 380, `gve` `used` 0 → 1, best/total 0 → 3641, `fight_reports` +1 (type 20); no `gve_levels` row. | `r7-01-vault` to `r7-09-levels-after`, `logcat-r7-fight.txt`, `db-before-r7-fight.db`, `db-after-r7-fight.db` |
+| 8 | (B3) Join day on `prep-gtoday` | **PASS** | The vault rolled to 03-12 (Chapter 1 0%, attempts 5). Village Vanguard → Challenge → Auto Formation → Start Battle → `5_2657`, `5_2658(0)`, `12:19:46 WARNING loa.gve 5_2657 for player 1 refused 338008: guild 1 joined today (1796290457)`; float **"You can't join the Guild Vault on the day you join a G[uild]"**, the line-up stays open. `dbdiff`: identical (attempts unchanged, no report). | `r8-01-vault` to `r8-04-start-8s`, `logcat-r8-start.txt`, `db-before-r8-fight.db`, `db-after-r8-fight.db` |
+| 9 | (B3; B4 dropped) Picker | **PASS** | On `throwaway-gve`: 攻击目标 → "Next Day's Target" (tick on Chapter 2) → tick Chapter 1 → OK → `5_2669`, `5_2670(0)`, `12:17:53 WARNING loa.gve 5_2669 for player 1 refused 338007: chapter 6010000 is passed`; float **"Chapter already cleared"**, **no 修改成功 (d00151)**, the picker stays open. | `r9-01-picker` to `r9-03-ok-3s`, `logcat-r9-pick.txt` |
+| 10 | (B5) Slot 14 on `prep-car` | **PASS** (slot 14; ident 18 not built) | Login: `5_2039` → `5_2008` ident 10 `data {1, 0}` (slots 14, 19), logcat "Main UI red point:14 / 1"; the **Launch Carnival button carries a dot**. Window → day 4: Daily Login Gift Claimable; Stamina Bonanza "Buy Stamina 5 Times (4/5)" → Go → "Used Today 0/3" → OK → `12:21:41 ... bought 150 energy for 250 diamonds (1/3 today)`; the row stays **4/5** in the open window (no ident 18). Closed and reopened → **5/5 Claimable** → claim (`event 40100 (kind 10 ...): [(2, 0, 100)]`) → Daily Rewards → claim the login gift (`event 40000`), Rewards float. Closed → the **dot is gone**; the next poll at `12:23:43` carries slot 14 = **0** (logcat "Main UI red point:14 / 0") and the city stays without a dot. `dbdiff`: diamond −250, `energy_buys_total` 0 → 1, `carnival_claims` 18 → 20, `items` +2, energy 200 → 152 (finding 1). | `r10-01-city` to `r10-13-city-after-poll`, `logcat-r10-01-city.txt`, `logcat-r10-poll.txt`, `db-before-r10-buy.db`, `db-after-r10.db` |
+| 11 | Relaunch and server restart | **PASS** | After rows 2-3 on `throwaway-g14`: force-stop, listener 35020 killed, `db-before-restart.db`, restarted (`server-g14b`), relaunch → `12:07:21 INFO loa.login login ok, player id 1` (no `created character`); Lobby → boxes: "Today's Total Activity: 28780", boxes 1-2 已领取, box 3 未达成. `dbdiff.py`: `guilds`, `guild_daily`, `guild_techs`, `items` identical; `players` `energy_at` only (`trains` moved its own tick). Rows 4, 6, 7, 10 each have their own before/after `dbdiff` over `guilds`, `picnics`, `mails`, `gve`, `carnival_claims`, `players`. | `r11-01-city`, `r11-02-boxes`, `logcat-r11-relaunch.txt`, `db-before-restart.db`, `db-after-r11-relaunch.db` |
+| 12 | Greps and the unanswered ids | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in all 18 `server-*.{err,out}.log`; "undecodable" 0; "no handler" 3 (row 5: `150_2001`, `152_2001`, `152_2003`, by design). WARNINGs: the five post-replay `5_2041` guide refusals (10159/10330/10500/10540/10580, as runs 23a-26a), the 338008 and 338007 refusals of rows 8 and 9. Logcat `LUA ERROR` 0 and `FATAL` 0 in all 19 captures. Sent ids without an answer key over all captures (43 ids sent): **`150_2059` and `5_2039`**, the same as run 24; none new (`150_2001`/`152_*` got their zero stubs). | the logs above |
+
+Findings (no repo code was changed):
+
+1. **An energy prize above the level's cap lowers energy to the cap.** Claiming carnival 40100 (+100
+   energy) at 350/152 left 152: `db.add_energy` stores `MIN(cap, energy + amount)`
+   (`server/db.py:1107-1115`). Not a Wave 10 change; recorded in TODO.
+2. **The carnival window keeps the old progress until it is reopened** (row 10, "4/5" after the buy);
+   the dropped ident-18 push is what would have refreshed it (run 25a e). Recorded in TODO.
+3. The Deluxe banquet now opens through the stock invite panel in a guild of one (`030b99c`), which
+   closes run 25a finding 1.
+
+Deviations: (1) `prep-g14` has **energy 1000**, not the plan's 200, since row 3 spends to the 800 cap
+(800 energy at `USE_ENERGY_CALC_ACTIVITY` 1); (2) `prep-car` has `day1` = today − 3, not today − 1, because
+the kind-10 "Buy Stamina" tasks are day-4 tasks; the four earlier stamina buys come from `energy_base` =
+total − 4 and every other done task of days 1-4 was pre-claimed in the copy, so the dot depends on exactly
+two claims; (3) row 10's "within 60 s the row reads claimable" applies only with the ident-18 commit,
+which was not built; the row turned claimable on reopening the window; (4) row 5 ran on a fresh copy of
+run 25a's `prep-g30.db` (level 30), since the run's own copies reached guild level 17 only; (5) row 6's
+settle came from a relogin after 900 s (`server-g18b`), with rows 4, 7-10 in between; the mail was
+read but not claimed; (6) row 11 ran on the row-2/3 copy right after row 3, not at the end of the run;
+(7) the first `start.sh` piped the pid through `tee`, which the server inherited, so it hung; that `tee`
+(pid 24012) was killed and `start.sh` now writes the pid to a file.
+
+Copies (all in `C:/tmp/loa-run25/`, never served from `data/`): `prep-g.db`, `prep-gve.db` (run 25a's,
+unchanged), `prep-{g14,g18,gnew,gve-m,gtoday,car}.db` (SHA-1 in `mkprep.log`),
+`throwaway-{g14,g18,gnew,gve,gtoday,car,g30}.db`, `db-before-*.db`, `db-after-*.db`;
+`QA-DELETE-ME-*.txt` (7). Logs: `server-{g14,g14b,g18,g18b,gnew,gve,gtoday,car,g30}`
+(`.err.log`/`.out.log`), `logcat-*.txt` (19), `sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`,
+`apk-dates.txt`. Helpers as run 26a with paths changed (`h.sh` plus `launch`/`fstop`, `c.sh`, `save.sh`,
+`stop.sh`, `snap.py`, `dbdiff.py`; `start.sh` runs `throwaway_server.py`), plus `mkprep.py`, `hcount.py`
+and `look.py`. Frames: `C:/tmp/loa-run25/frames/` (75 frames, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
