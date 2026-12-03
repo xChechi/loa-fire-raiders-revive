@@ -15,7 +15,9 @@ from datetime import date, datetime
 
 from server import db
 from server.config import Config
-from server.modules import activity, angeltrial, arena, checkin, level, magicgroup, tourmaster
+from server.modules import (
+    activity, angeltrial, arena, checkin, level, magicgroup, spardaworld, tourmaster,
+)
 from server.net.registry import Registry
 from server.net.server import Handler, Session
 from server.settings import Settings
@@ -167,6 +169,9 @@ def handlers(
         # The peak edition's group and playoff mails (plan B2 Wave 11); a no-op
         # without a magic row or for a row never joined.
         magicgroup.roll_season(registry, conn, cfg, player_id, now_of())
+        # The island mines' output mails 100280 (plan B2 Wave 12); a no-op
+        # without a sparda row. It only settles, never rolls the bot snapshot.
+        spardaworld.settle_at_login(registry, conn, cfg, player_id, now_of())
 
     def login(session: Session, req):
         # STATUS_NO_ROLE never reaches the client's gate, so the server creates

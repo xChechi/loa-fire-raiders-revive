@@ -705,13 +705,14 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
     Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
     tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
-    magicgroup and registers 9 peak ids: 334."""
+    magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
+    island-war ids: 352."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 334
+    assert len(handlers) == 352
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -755,8 +756,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # the 222 (activity) into carnival (WAVE8_IDS); Wave 9 C1 moves 151_2041
     # out of the 222 (player) into tourpoint and registers 16 tournament ids
     # (WAVE9_IDS); Wave 11 C1 moves 153_2001 out of the 222 (player) into
-    # magicgroup and registers 9 peak ids (WAVE11_IDS).
-    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 == 334
+    # magicgroup and registers 9 peak ids (WAVE11_IDS); Wave 12 C1 registers
+    # 18 island-war ids (WAVE12_IDS).
+    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 + 18 == 352
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -797,8 +799,9 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     # Wave 8 C1 moves 5_2581 and 5_2583 from activity to carnival: 309;
     # Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
     # tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
-    # magicgroup and registers 9 peak ids: 334.
-    assert len(handlers) == 334
+    # magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
+    # island-war ids: 352.
+    assert len(handlers) == 352
 
 
 # Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
@@ -823,7 +826,7 @@ def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
     for key in ids:
         assert key not in closed
         assert handlers[key].__module__ == "server.modules.carnival"
-    assert len(handlers) == 334
+    assert len(handlers) == 352
 
 
 # Every id the three Wave 9 tournament modules register (plan 2026-12-02,
@@ -854,7 +857,7 @@ def test_build_handlers_covers_wave9_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (151, 2041) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(151, 2041)].__module__ == "server.modules.tourpoint"
-    assert len(handlers) == 334
+    assert len(handlers) == 352
 
 
 # Every id the three Wave 11 peak PvP modules register (plan 2026-12-03, C1):
@@ -884,7 +887,65 @@ def test_build_handlers_covers_wave11_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (153, 2001) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(153, 2001)].__module__ == "server.modules.magicgroup"
-    assert len(handlers) == 334
+    assert len(handlers) == 352
+
+
+# Every id the four Wave 12 island-war modules register (plan 2026-12-03, C1):
+# B1 spardaworld, B2 spardamine, B3 spardadefence, B4 spardafight.
+WAVE12_IDS = {
+    "spardaworld": [(150, 2001), (150, 2005), (150, 2035), (150, 2011)],
+    "spardamine": [(150, 2009), (150, 2015), (150, 2029), (150, 2057), (150, 2067),
+                   (150, 2075)],
+    "spardadefence": [(150, 2013), (150, 2019), (150, 2031)],
+    "spardafight": [(150, 2017), (150, 2021), (150, 2023), (150, 2025), (150, 2027)],
+}
+
+
+def test_build_handlers_covers_wave12_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+
+    ids = [k for keys in WAVE12_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 18
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE12_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}"
+    assert len(handlers) == 352
+
+
+def test_login_settles_a_due_island_mine(reg, settings, cfg) -> None:
+    from datetime import datetime
+
+    from server.modules import sparda
+
+    start = datetime(2026, 12, 8, 10, 0).timestamp()
+    clock = [start + 4 * 3600]      # the 3 h mine ended an hour ago
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+    conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, start)
+    conn.commit()
+
+    def mine_mails():
+        return conn.execute("SELECT COUNT(*) FROM mails WHERE player_id = ? AND entry = ?",
+                            (pid, sparda.MAIL_MINE)).fetchone()[0]
+
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert mine_mails() == 1
+    assert sparda.own_mines(conn, pid) == []
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    assert mine_mails() == 1
 
 
 def test_login_rolls_the_peak_edition(reg, settings, cfg, monkeypatch) -> None:
