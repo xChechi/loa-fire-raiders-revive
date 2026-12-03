@@ -636,3 +636,49 @@ def test_grant_prizes_overflow_mail_rolls_back_without_commit(reg, cfg, conn) ->
     conn.rollback()
     assert list(conn.iterdump()) == before
     assert conn.execute("SELECT * FROM mails").fetchall() == []
+
+
+def test_magic_money_is_prize_category_79(reg, cfg, conn) -> None:
+    # Plan B2 Wave 11 settled 7: COST_CROSS_PVP 79 巅峰赛代币
+    # (ClientPlayer.lua:86, 168, 678-679), the client's magic_money (PLAYER_FIELDS).
+    from server.modules import item, notify
+
+    assert item.CATEGORY_MAGIC_MONEY == 79
+    assert item.COIN_FIELDS[79] == "magic_money"
+    assert 79 in item.KNOWN_CATEGORIES
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_prizes(conn, cfg, pid, [(79, 0, 40)])
+    out = grant_prizes(conn, cfg, pid, [(79, 0, 360)])
+    row = conn.execute("SELECT magic_money FROM players").fetchone()
+    assert int(row[0]) == 400
+    assert out["coins"] == {"magic_money": 400}
+    session = _session()
+    item.announce(reg, session, out)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert msg.flags == notify.flags_for(["magic_money"])
+    assert list(msg.data) == [400.0]
+
+
+def test_group_prize_drop_900300_pays_360_magic_money(cfg, conn) -> None:
+    """Settled 4: MAGIC_GROUP_RANK_PRIZE's drop 900300 (ranks 3-4) is one
+    group of one drop_base row, type 79 x 360."""
+    from server.modules import drops
+
+    assert drops.as_triples(drops.roll(cfg, 900300)) == [(79, 0, 360)]
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, [(79, 0, 360)])
+    assert out["coins"] == {"magic_money": 360}
+
+
+def test_red_packet_drop_902100_pays_three_groups(cfg, conn) -> None:
+    """Settled 4: red-packet drop 902100 has three groups, each probability 1:
+    90 diamonds (type 9), 6 x item 2100 and 6 x item 1130."""
+    from server.modules import drops
+
+    assert [int(g["probability"]) for g in cfg.drop_groups(902100)] == [1, 1, 1]
+    rolled = drops.as_triples(drops.roll(cfg, 902100))
+    assert sorted(rolled) == [(9, 0, 90), (20, 1130, 6), (20, 2100, 6)]
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, rolled)
+    assert out["mails"] == []

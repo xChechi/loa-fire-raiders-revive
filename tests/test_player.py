@@ -871,6 +871,21 @@ def test_query_myself_sends_the_cross_coins(reg, cfg, row) -> None:
     assert (parsed.player.tounament_point, parsed.player.tounament_master_point) == (875, 32000)
 
 
+def test_query_myself_sends_magic_money(reg, cfg, row) -> None:
+    """Plan B2 Wave 11 settled 7: ClientPlayer.magic_money (field 65,
+    allProtos.proto:3391) carries players.magic_money (category 79)."""
+    conn, r = row
+    pid = int(r["id"])
+    fresh = player.build_query_myself_res(reg, cfg, conn, r).player
+    assert fresh.HasField("magic_money") and fresh.magic_money == 0
+    conn.execute("UPDATE players SET magic_money = 1500 WHERE id = ?", (pid,))
+    conn.commit()
+    res = player.build_query_myself_res(reg, cfg, conn, find_player(conn, "stefan"))
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    assert parsed.player.magic_money == 1500
+
+
 def test_arena_rank_changed_notify_shape(reg) -> None:
     """5_2008 ident 11 NOTIFICATION_ARENA_CHANGED (RoleData.lua:29, 287-289):
     ArenaCtr.lua:311-334 tests bit 1 of the first flag byte and reads data[1]

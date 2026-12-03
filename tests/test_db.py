@@ -1490,3 +1490,111 @@ def test_wave9_world_migrates_without_loss(tmp_path) -> None:
     assert "guild_activity" in _columns(conn, "guild_daily")
     assert all(int(r[0]) == 0 for r in conn.execute("SELECT guild_activity FROM guild_daily"))
     conn.close()
+
+
+# --- Wave 11 A2, the peak cross-server PvP tables (plan B2 Wave 11, "Schema change")
+MAGIC_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL
+    "edition": ("TEXT", "''"), "joined": ("INTEGER", "0"),
+    "lineup": ("TEXT", "''"), "signed": ("TEXT", "''"),
+    "morale": ("INTEGER", "0"), "inspires": ("INTEGER", "0"),
+    "grabbed": ("TEXT", "'[]'"), "group_mailed": ("INTEGER", "0"),
+    "ko_mailed": ("INTEGER", "0"), "prev_edition": ("TEXT", "''"),
+    "prev_join": ("INTEGER", "0"), "discount_left": ("INTEGER", "0"),
+    "discount_pct": ("INTEGER", "100"), "discount_until": ("INTEGER", "0"),
+}
+
+MAGIC_EDITION_COLUMNS = {
+    # name: (type, default, pk position)
+    "player_id": ("INTEGER", None, 1), "edition": ("TEXT", None, 2),
+    "entrants": ("TEXT", None, 0), "groups": ("TEXT", None, 0),
+    "own_matches": ("TEXT", "'[]'", 0), "ko": ("TEXT", "'{}'", 0),
+    "group_rank": ("INTEGER", "0", 0), "final_rank": ("INTEGER", "0", 0),
+}
+
+
+def test_magic_tables_exist(tmp_path) -> None:
+    """Plan B2 Wave 11 A2, O-W11-1..10: one magic row per player and one
+    magic_editions row per (player, edition); every column NOT NULL with its
+    default, both primary keys."""
+    conn = connect(tmp_path / "player.db")
+    m = _columns(conn, "magic")
+    assert set(m) == {"player_id"} | set(MAGIC_COLUMNS)
+    assert (m["player_id"]["type"], m["player_id"]["pk"]) == ("INTEGER", 1)
+    for name, (kind, default) in MAGIC_COLUMNS.items():
+        col = m[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, 0), name
+    e = _columns(conn, "magic_editions")
+    assert set(e) == set(MAGIC_EDITION_COLUMNS)
+    for name, (kind, default, pk) in MAGIC_EDITION_COLUMNS.items():
+        col = e[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, pk), name
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO magic (player_id) VALUES (?)", (pid,))
+    row = conn.execute("SELECT * FROM magic").fetchone()
+    assert (row["grabbed"], row["discount_pct"], row["edition"]) == ("[]", 100, "")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO magic (player_id) VALUES (?)", (pid,))
+    insert = ("INSERT INTO magic_editions (player_id, edition, entrants, groups)"
+              " VALUES (?, '2026-12-05', '[]', '[]')")
+    conn.execute(insert, (pid,))
+    row = conn.execute("SELECT * FROM magic_editions").fetchone()
+    assert (row["own_matches"], row["ko"], row["group_rank"], row["final_rank"]) == (
+        "[]", "{}", 0, 0)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (pid,))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO magic_editions (player_id, edition, groups)"
+            " VALUES (?, '2026-12-12', '[]')", (pid,))
+    conn.close()
+
+
+def test_magic_money_column_exists(tmp_path) -> None:
+    """Settled 7: players.magic_money (category 79), INTEGER NOT NULL DEFAULT 0,
+    through ADDED_COLUMNS."""
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "players")["magic_money"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0")
+    assert ("players", "magic_money") in {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    conn.close()
+
+
+def test_wave10_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 25 opens in a COPY, keeps every row of every
+    table, and gains the two peak tables and players.magic_money at 0. Skips
+    where the file is not found."""
+    import shutil
+
+    src = _main_tree_data() / "player.db.pre-w10-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w10-acc is not found")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert "magic_money" not in columns["players"]
+    assert not {"magic", "magic_editions"} & set(tables)
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    assert all(int(r[0]) == 0 for r in conn.execute("SELECT magic_money FROM players"))
+    for table in ("magic", "magic_editions"):
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
+    conn.close()

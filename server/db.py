@@ -519,6 +519,35 @@ CREATE TABLE IF NOT EXISTS tournament_records (
     defender_teams TEXT    NOT NULL,
     fight_time     INTEGER NOT NULL
 );
+-- Wave 11 A2, O-W11-1..10
+CREATE TABLE IF NOT EXISTS magic (
+    player_id      INTEGER PRIMARY KEY,
+    edition        TEXT    NOT NULL DEFAULT '',   -- ISO Saturday of the current/upcoming edition (O-W11-1)
+    joined         INTEGER NOT NULL DEFAULT 0,
+    lineup         TEXT    NOT NULL DEFAULT '',   -- JSON 21 ints as last accepted
+    signed         TEXT    NOT NULL DEFAULT '',   -- JSON 21 ints frozen at 14:00 (O-W11-8)
+    morale         INTEGER NOT NULL DEFAULT 0,
+    inspires       INTEGER NOT NULL DEFAULT 0,
+    grabbed        TEXT    NOT NULL DEFAULT '[]', -- JSON ["<catalog>:<owner>"] this edition
+    group_mailed   INTEGER NOT NULL DEFAULT 0,
+    ko_mailed      INTEGER NOT NULL DEFAULT 0,
+    prev_edition   TEXT    NOT NULL DEFAULT '',
+    prev_join      INTEGER NOT NULL DEFAULT 0,
+    discount_left  INTEGER NOT NULL DEFAULT 0,    -- O-W11-9
+    discount_pct   INTEGER NOT NULL DEFAULT 100,
+    discount_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS magic_editions (
+    player_id   INTEGER NOT NULL,
+    edition     TEXT    NOT NULL,
+    entrants    TEXT    NOT NULL,                 -- JSON 128 x {"rank" (0 = self), "name", "level", "avatar", "avatar_type", "power": [3], "teams": 3 x 7 unit rows {entry, star, level, quality, type, power}} (the snapshot; reports never re-read bots.bot)
+    groups      TEXT    NOT NULL,                 -- JSON 8 x 16 entrant indexes
+    own_matches TEXT    NOT NULL DEFAULT '[]',    -- JSON the player's 15 group matches with bouts, units, reports
+    ko          TEXT    NOT NULL DEFAULT '{}',    -- JSON {"bracket": [32], "rounds": [[winners]...], "final": {...}, "own": [...]}
+    group_rank  INTEGER NOT NULL DEFAULT 0,
+    final_rank  INTEGER NOT NULL DEFAULT 0,       -- 1, 2, 4, 8, 16, 32, or 0
+    PRIMARY KEY (player_id, edition)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -776,6 +805,9 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("players", "cross_rise_money", "INTEGER NOT NULL DEFAULT 0"),
     # Wave 10 B1, O-W10-1: the day's mirrored guild total (tdy_total_actives)
     ("guild_daily", "guild_activity", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 11 A2, settled 7: peak coins (category 79 COST_CROSS_PVP,
+    # ClientPlayer.magic_money field 65), ClientPlayer.lua:86, 168, 678-679.
+    ("players", "magic_money", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

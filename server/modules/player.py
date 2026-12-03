@@ -134,6 +134,9 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     # (allProtos.proto:3380, 3383; ClientPlayer.lua:438-439).
     msg.tounament_point = int(row["cross_money"])
     msg.tounament_master_point = int(row["cross_rise_money"])
+    # Wave 11 A2, settled 7: peak coins (category 79) travel as magic_money
+    # (field 65, allProtos.proto:3391; ClientPlayer.lua:678-679).
+    msg.magic_money = int(row["magic_money"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
