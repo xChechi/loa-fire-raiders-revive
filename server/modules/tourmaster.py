@@ -233,6 +233,11 @@ def handlers(
 
     def buy_challenge(session: Session, req):
         def body(pid, now, player, row, s, res):
+            # attempts are bought only while a phase runs (TODO 520-522)
+            if s.state == tournament.STATE_SCORE_OVER:
+                return tournament.STATUS_SCORE_OVER, "score match over"
+            if s.state not in (tournament.STATE_SCORE, tournament.STATE_MASTER):
+                return tournament.STATUS_OFF_SEASON, "off season"
             view = tournament.attempts(cfg, row, s)
             # explicit cap: buy_price keeps the trailing |999 tier past it
             if view["buy_times"] >= view["max_buy_times"]:

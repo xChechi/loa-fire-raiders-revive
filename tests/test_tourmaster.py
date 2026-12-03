@@ -382,6 +382,28 @@ def test_buy_short_refused_327938(reg, cfg, conn, pid, hs, session):
     assert _pushes(session) == []
 
 
+def test_buy_in_score_over_refused_338057(reg, cfg, conn, pid, hs, session, clock):
+    clock.t = at(FRI, 9)                            # state 4, score match over
+    res = _call(reg, hs, session, (151, 2011))
+    assert session.reply_status == 338057
+    assert (res.buy_times, res.max_buy_times) == (0, 0)
+    assert int(_player(conn, pid)["diamond"]) == 10000
+    assert _row(conn, pid)["buy_count"] == 0
+    assert _pushes(session) == []
+    assert not conn.in_transaction
+
+
+def test_buy_off_season_refused_338054(reg, cfg, conn, pid, hs, session, clock):
+    clock.t = at(SUN, 23)                           # state 1, off season
+    res = _call(reg, hs, session, (151, 2011))
+    assert session.reply_status == 338054
+    assert (res.buy_times, res.max_buy_times) == (0, 0)
+    assert int(_player(conn, pid)["diamond"]) == 10000
+    assert _row(conn, pid)["buy_count"] == 0
+    assert _pushes(session) == []
+    assert not conn.in_transaction
+
+
 # -- 151_2017 player info ------------------------------------------------------------
 
 
