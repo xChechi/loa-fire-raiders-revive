@@ -437,6 +437,31 @@ def test_mall_view_answers_own_guild(reg, settings, cfg, world) -> None:
     res.SerializeToString()
 
 
+def _cook_extras(reg, h, session):
+    out = []
+    for key, req in (((5, 2409), "QueryGuildInfoReq"), ((5, 2417), "QueryGuildMallReq")):
+        res = h[key](session, reg.message_class(req)())
+        res.SerializeToString()
+        out.append((res.guild.tech_picnic_small_effect, res.guild.tech_picnic_big_effect))
+    return out
+
+
+def test_guild_view_sends_the_cook_extras_from_level_18(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 18)
+    assert _cook_extras(reg, h, session) == [(0, 1), (0, 1)]
+
+
+def test_guild_view_below_18_sends_zero_extras(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 17)
+    assert _cook_extras(reg, h, session) == [(0, 0), (0, 0)]
+
+
 def test_kick_self_refused_333598(reg, settings, cfg, world, caplog) -> None:
     conn, pid, session = world
     h = _h(reg, settings, conn, cfg)

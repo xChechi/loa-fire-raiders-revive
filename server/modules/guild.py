@@ -477,6 +477,9 @@ def handlers(
         msg.is_review = int(guild["is_review"])
         msg.review_lv = int(guild["review_lv"])
         msg.tdy_total_actives = daily(conn, int(player["id"]), now_of())["guild_activity"]
+        effects = picnic.tech_effects(conn, cfg, int(guild["id"]))
+        msg.tech_picnic_small_effect = effects["small"]
+        msg.tech_picnic_big_effect = effects["big"]
         for building in cfg.guild_buildings():
             if int(building["unlock_level"]) <= level:
                 msg.buildings.add(
