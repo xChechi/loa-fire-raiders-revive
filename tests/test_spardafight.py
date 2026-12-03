@@ -476,6 +476,30 @@ def test_result_after_cd_still_applies_pending(reg, hs, session, conn, cfg, pid,
     assert (ses["army"], ses["cd"], ses["pending"]) == (1, NOW + 900, {})
 
 
+def test_result_after_cd_within_grace_still_applies(reg, hs, session, conn, cfg, pid, bot_rows,
+                                                    clock):
+    mine = _open(reg, hs, session, conn, cfg, pid, bot_rows)
+    clock.t = NOW + 590
+    _fight(reg, hs, session, cfg, mine)
+    clock.t = NOW + 600 + sparda.PENDING_GRACE - 1      # the last second of the grace
+    res = _result(reg, hs, session)
+    assert session.reply_status == 0 and res.fight_result == 1
+    ses = _ses(conn, pid)
+    assert (ses["army"], ses["cd"], ses["fights"], ses["pending"]) == (1, NOW + 900, 5, {})
+
+
+def test_result_after_grace_is_dropped_and_other_mines_open(reg, hs, session, conn, cfg, pid,
+                                                            bot_rows, clock):
+    mine = _open(reg, hs, session, conn, cfg, pid, bot_rows)
+    _fight(reg, hs, session, cfg, mine)
+    clock.t = NOW + 600 + sparda.PENDING_GRACE
+    _result(reg, hs, session)
+    assert session.reply_status == 334110 and _ses(conn, pid) == {}
+    other = _mine(cfg, _row(conn, pid), member=2, now=clock.t)
+    _call(reg, hs, session, (150, 2017), mine=other["id"])
+    assert session.reply_status == 0 and _ses(conn, pid)["mine"] == other["id"]
+
+
 def test_three_wins_rob_success_pays_loot_and_marks_robbed(reg, hs, session, conn, cfg, pid,
                                                            bot_rows):
     mine = _open(reg, hs, session, conn, cfg, pid, bot_rows)

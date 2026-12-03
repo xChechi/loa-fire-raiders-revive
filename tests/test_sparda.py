@@ -489,8 +489,17 @@ def test_load_expires_a_session_past_cd(reg, conn, cfg, pid):
     assert _row(conn, pid)["session"] == "{}"
     pending = {"mine": 6, "cd": at(8, 10), "pending": {"win": True}}
     _seed_row(conn, pid, session=json.dumps(pending))
-    sparda.load(reg, conn, cfg, pid, at(8, 11))
+    sparda.load(reg, conn, cfg, pid, at(8, 10) + sparda.PENDING_GRACE - 1)
     assert json.loads(_row(conn, pid)["session"]) == pending
+
+
+def test_load_drops_a_stale_pending_after_grace(reg, conn, cfg, pid):
+    """An abandoned fight must not block every other mine with 334118 forever."""
+    assert sparda.PENDING_GRACE == 300
+    stale = {"mine": 6, "cd": at(8, 10), "fights": 2, "pending": {"win": True}}
+    _seed_row(conn, pid, session=json.dumps(stale))
+    sparda.load(reg, conn, cfg, pid, at(8, 10) + sparda.PENDING_GRACE)
+    assert _row(conn, pid)["session"] == "{}"
 
 
 def test_load_leaves_a_newer_season_alone(reg, conn, cfg, pid, monkeypatch):

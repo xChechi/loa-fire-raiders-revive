@@ -151,6 +151,11 @@ STATUS_OWN_GUILD = 334117       # 不可掠夺己方公会矿点
 STATUS_BEING_ROBBED = 334118    # 矿点正在被掠夺
 STATUS_NO_FIGHTS = 334119       # 战斗次数已用完，请放弃此次掠夺
 
+# A decided fight (`pending`) still applies after `cd` for this long; past it
+# load() drops the session, so an abandoned fight cannot block other mines with
+# 334118. A manual fight lasts 30-90 s. (pre-flight 03-12-2026, O-W12-8)
+PENDING_GRACE = 300
+
 _WEEK_MIN = 7 * 1440
 _MEMO: dict = {}
 
@@ -632,7 +637,8 @@ def check_defence(conn: sqlite3.Connection, cfg: Config, pid: int, ints) -> tupl
 def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
          commit: bool = True) -> tuple[sqlite3.Row, Season, dict]:
     """The player's row for `now`: made, the season and the day rolled, an
-    expired session without a pending fight cleared, due mines settled.
+    expired session without a pending fight cleared (with one, PENDING_GRACE
+    after cd), due mines settled.
     Returns (row, season, {"mails": n}). commit=True commits once and rolls
     back on any failure; commit=False leaves both to the caller."""
     pid, now = int(pid), int(now)
@@ -653,7 +659,10 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             conn.execute("UPDATE sparda SET day = ?, robs_used = 0, robs_bought = 0"
                          " WHERE player_id = ?", (today, pid))
         session = json.loads(row["session"] or "{}")
-        if session and now >= int(session.get("cd", 0)) and not session.get("pending"):
+        cd = int(session.get("cd", 0))
+        if session and (now >= cd + PENDING_GRACE
+                        or now >= cd and not session.get("pending")):
+            # past the grace an abandoned pending is dropped unapplied (its fight was spent)
             conn.execute("UPDATE sparda SET session = '{}' WHERE player_id = ?", (pid,))
         mails = settle(conn, cfg, pid, now, commit=False)
         if commit:
