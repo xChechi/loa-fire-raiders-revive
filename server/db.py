@@ -552,7 +552,8 @@ CREATE TABLE IF NOT EXISTS magic_editions (
 CREATE TABLE IF NOT EXISTS sparda (
     player_id   INTEGER PRIMARY KEY,
     season      TEXT    NOT NULL DEFAULT '',   -- ISO Monday of the season the snapshot belongs to (O-W12-1)
-    guilds      TEXT    NOT NULL DEFAULT '[]', -- JSON 7 x {"slot", "id", "name", "level", "members": 6 x {"rank", "name", "level", "avatar", "avatar_type", "power": [3], "teams": 3 x 7 unit rows {entry, star, level, quality, type, power}}} (O-W12-2/3)
+    seed        INTEGER NOT NULL DEFAULT 0,   -- players.arena_seed at roll time; bot mines use it (O-W12-4; pre-flight 03-12-2026)
+    guilds      TEXT    NOT NULL DEFAULT '[]', -- JSON 7 x {"slot", "id", "name", "level", "members": 6 x {"rank", "name", "level", "avatar", "avatar_type", "power": [3], "teams": 3 x up to 7 unit rows {entry, star, level, quality, type, power, position, "fight": <base64 ClientFightUnit>}}} (O-W12-2/3; pre-flight 03-12-2026)
     defence     TEXT    NOT NULL DEFAULT '',   -- JSON 21 ints as accepted by 150_2013
     day         TEXT    NOT NULL DEFAULT '',   -- db.day_key(5) of the counters (O-W12-7)
     robs_used   INTEGER NOT NULL DEFAULT 0,
@@ -574,6 +575,7 @@ CREATE TABLE IF NOT EXISTS sparda_mines (
     fix_factor    REAL    NOT NULL,
     settled       INTEGER NOT NULL DEFAULT 0   -- 1 once mail 100280 went out; 2 cancelled
 );
+CREATE UNIQUE INDEX IF NOT EXISTS sparda_mines_open ON sparda_mines(player_id, island) WHERE settled = 0;  -- Wave 12 A3a (pre-flight 03-12-2026): one open mine per island
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -834,6 +836,10 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # Wave 11 A2, settled 7: peak coins (category 79 COST_CROSS_PVP,
     # ClientPlayer.magic_money field 65), ClientPlayer.lua:86, 168, 678-679.
     ("players", "magic_money", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 12 A3a (pre-flight 03-12-2026): the snapshot's seed (O-W12-4). The
+    # CREATE TABLE has it; this reaches a world made at dc245d4, whose sparda
+    # table was created without it.
+    ("sparda", "seed", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

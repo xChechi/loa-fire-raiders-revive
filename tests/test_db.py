@@ -1645,7 +1645,7 @@ def test_wave10_world_migrates_without_loss(tmp_path) -> None:
 # --- Wave 12 A2, the island war tables (plan B2 Wave 12, "Schema change")
 SPARDA_COLUMNS = {
     # name: (type, default) -- every column NOT NULL
-    "season": ("TEXT", "''"), "guilds": ("TEXT", "'[]'"),
+    "season": ("TEXT", "''"), "seed": ("INTEGER", "0"), "guilds": ("TEXT", "'[]'"),
     "defence": ("TEXT", "''"), "day": ("TEXT", "''"),
     "robs_used": ("INTEGER", "0"), "robs_bought": ("INTEGER", "0"),
     "robbed": ("TEXT", "'[]'"), "session": ("TEXT", "'{}'"),
@@ -1688,9 +1688,9 @@ def test_sparda_tables_exist(tmp_path) -> None:
     pid = create_player(conn, "stefan", "stefan", guide_id=0)
     conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
     row = conn.execute("SELECT * FROM sparda").fetchone()
-    assert (row["season"], row["guilds"], row["defence"], row["day"], row["robs_used"],
-            row["robs_bought"], row["robbed"], row["session"], row["exploit"]) == (
-        "", "[]", "", "", 0, 0, "[]", "{}", 0)
+    assert (row["season"], row["seed"], row["guilds"], row["defence"], row["day"],
+            row["robs_used"], row["robs_bought"], row["robbed"], row["session"],
+            row["exploit"]) == ("", 0, "[]", "", "", 0, 0, "[]", "{}", 0)
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
 
@@ -1708,6 +1708,38 @@ def test_sparda_tables_exist(tmp_path) -> None:
             "INSERT INTO sparda_mines (player_id, island, entry, start_time, end_time,"
             " total_output, total_exploit, ability) VALUES (?, 10020, 1, 100, 200, 1, 1, 1)",
             (pid,))
+
+    # A3a (pre-flight 03-12-2026): at most one open mine per island; a
+    # settled (1) or cancelled (2) mine does not block the next one.
+    idx = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'sparda_mines_open'"
+    ).fetchone()
+    assert idx is not None and "WHERE SETTLED = 0" in " ".join(idx[0].upper().split())
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (pid,))
+    conn.execute("INSERT INTO sparda_mines (player_id, island, entry, start_time, end_time,"
+                 " total_output, total_exploit, ability, fix_factor)"
+                 " VALUES (?, 10030, 2, 100, 200, 1, 1, 1, 1.0)", (pid,))
+    conn.execute("UPDATE sparda_mines SET settled = 1 WHERE id = ?", (second,))
+    conn.execute(insert, (pid,))
+    conn.execute("UPDATE sparda_mines SET settled = 2 WHERE island = 10020 AND settled = 0")
+    conn.execute(insert, (pid,))
+    conn.close()
+
+
+def test_sparda_seed_reaches_a_world_made_before_it(tmp_path) -> None:
+    """A world created at dc245d4 has `sparda` without `seed`; connect adds
+    it through ADDED_COLUMNS (pre-flight 03-12-2026, A3a)."""
+    path = tmp_path / "player.db"
+    raw = sqlite3.connect(path)
+    raw.execute("CREATE TABLE sparda (player_id INTEGER PRIMARY KEY,"
+                " season TEXT NOT NULL DEFAULT '')")
+    raw.execute("INSERT INTO sparda (player_id, season) VALUES (1, '2026-11-30')")
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    row = conn.execute("SELECT * FROM sparda").fetchone()
+    assert (row["player_id"], row["season"], row["seed"]) == (1, "2026-11-30", 0)
     conn.close()
 
 

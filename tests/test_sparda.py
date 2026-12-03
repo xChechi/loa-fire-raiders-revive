@@ -1,0 +1,520 @@
+"""The island war core (plan B2 Wave 12 A3a): the weekly season, the gate,
+the map and the mines tables, the bot-guild snapshot, bot mines, own mines
+and their settlement mail, the robbing counters, the defence check and load."""
+
+import json
+import logging
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from server.config import Config
+from server.db import connect, create_player, day_key, grant_angel, grant_hero
+from server.modules import bots, mail, sparda
+from server.net.registry import Registry
+
+STOCK = Path(".stock")
+ROOT = Path(__file__).resolve().parent.parent
+
+ANGELS = (500000, 600000, 700000)
+S = "2026-12-07"            # the reference season: Mon 07-12 09:00 to Mon 14-12 09:00
+
+
+def at(day: int, hour: int, minute: int = 0, month: int = 12) -> int:
+    """Local unix time of day-month-2026 hour:minute."""
+    return int(datetime(2026, month, day, hour, minute).timestamp())
+
+
+@pytest.fixture(scope="module")
+def reg() -> Registry:
+    return Registry.load(STOCK)
+
+
+@pytest.fixture(scope="module")
+def cfg() -> Config:
+    c = Config.load(STOCK)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = connect(tmp_path / "player.db")
+    yield c
+    c.close()
+
+
+def _hero_entries(cfg, n=16):
+    return [int(r["entry"]) for r in cfg.stock_heroes()[:n]]
+
+
+@pytest.fixture
+def pid(conn, cfg):
+    """A level-75 player with 16 heroes and three angels, in no guild."""
+    p = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("UPDATE players SET level = 75, arena_seed = 3 WHERE id = ?", (p,))
+    for entry in _hero_entries(cfg):
+        quality = int(cfg.hero_qualities(entry)[0]["quality"])
+        grant_hero(conn, p, entry, quality, star=1, level=75, commit=False)
+    for a in ANGELS:
+        grant_angel(conn, p, a, level=75, star=1, commit=False)
+    conn.commit()
+    return p
+
+
+def guild22(conn, pid, level=22):
+    gid = conn.execute("INSERT INTO guilds (owner, name, level, created) VALUES (?, ?, ?, 0)",
+                       (pid, f"g{pid}", level)).lastrowid
+    conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (gid, pid))
+    conn.commit()
+    return gid
+
+
+def vip(conn, pid, n):
+    conn.execute("UPDATE players SET vip = ? WHERE id = ?", (n, pid))
+    conn.commit()
+
+
+def _lineup(cfg):
+    """21 ints: per team the angel, then heroes 1-6 (five heroes, one empty)."""
+    heroes = _hero_entries(cfg)
+    out = []
+    for k in range(3):
+        out += [ANGELS[k]] + heroes[k * 5:k * 5 + 5] + [0]
+    return out
+
+
+def _row(conn, pid):
+    return conn.execute("SELECT * FROM sparda WHERE player_id = ?", (pid,)).fetchone()
+
+
+def _mails(conn, pid, entry=None):
+    sql, args = "SELECT * FROM mails WHERE player_id = ?", [pid]
+    if entry is not None:
+        sql, args = sql + " AND entry = ?", args + [entry]
+    return conn.execute(sql + " ORDER BY id", args).fetchall()
+
+
+def _dump(conn, table):
+    return sorted(tuple(r) for r in conn.execute(f"SELECT * FROM {table}"))
+
+
+def _snapshot(powers=(30000, 30000, 30000)):
+    """A hand-written snapshot: 7 guilds x 6 members with fixed powers."""
+    guilds = []
+    for slot in range(1, sparda.BOT_GUILDS + 1):
+        members = [{"rank": 100 * slot + m, "name": f"bot{slot}.{m}", "level": 75,
+                    "avatar": 1, "avatar_type": 2, "power": list(powers),
+                    "teams": [[], [], []]}
+                   for m in range(1, sparda.BOT_MEMBERS + 1)]
+        guilds.append({"slot": slot, "id": sparda.BOT_GUILD_BASE + slot,
+                       "name": members[0]["name"], "level": 22, "members": members})
+    return guilds
+
+
+def _seed_row(conn, pid, season=S, seed=7, **cols):
+    """A sparda row already rolled for `season` (no bots.bot)."""
+    conn.execute("INSERT OR IGNORE INTO sparda (player_id) VALUES (?)", (pid,))
+    values = {"season": season, "seed": seed, "guilds": json.dumps(_snapshot()), **cols}
+    conn.execute("UPDATE sparda SET " + ", ".join(f"{k} = ?" for k in values)
+                 + " WHERE player_id = ?", (*values.values(), pid))
+    conn.commit()
+    return _row(conn, pid)
+
+
+# -- imports ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("module", [
+    "server.modules.sparda", "server.modules.tournament", "server.modules.guild",
+    "server.modules.player", "server.modules.shop", "server.__main__",
+])
+def test_modules_import_in_a_fresh_interpreter(module):
+    proc = subprocess.run([sys.executable, "-c", f"import {module}"],
+                          cwd=ROOT, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+# -- calendar (O-W12-1, settled 1) ------------------------------------------------
+
+
+def test_states_through_the_week(cfg):
+    def st(t):
+        s = sparda.season(cfg, t)
+        return s.state, s.name
+
+    assert st(at(7, 4, 59)) == (2, "2026-11-30")
+    assert st(at(7, 5, 0)) == (3, "2026-11-30")
+    assert st(at(7, 5, 14)) == (3, "2026-11-30")
+    assert st(at(7, 5, 15)) == (4, "2026-11-30")
+    assert st(at(7, 5, 30)) == (1, "2026-11-30")
+    assert st(at(7, 8, 59)) == (1, "2026-11-30")
+    s = sparda.season(cfg, at(7, 9, 0))
+    assert (s.state, s.name, s.match) == (2, S, 20261207)
+    assert (s.start, s.end) == (at(7, 9), at(14, 9))
+    assert st(at(13, 23, 0)) == (2, S)
+    assert st(at(14, 5, 0)) == (3, S)
+
+
+def test_state_end_is_the_next_boundary(cfg):
+    assert sparda.season(cfg, at(8, 10)).state_end == at(14, 5)
+    s = sparda.season(cfg, at(7, 6))
+    assert (s.state, s.state_end) == (1, at(7, 9))
+
+
+def test_missing_schedule_row_raises(cfg, monkeypatch):
+    rows = [r for r in sparda._schedule_rows(cfg) if r["state"] != 3]
+    monkeypatch.setattr(sparda, "_schedule_rows", lambda _cfg: rows)
+    with pytest.raises(ValueError, match="state"):
+        sparda.season(cfg, at(8, 10))
+
+
+# -- map and mine tables (settled 2-4) -------------------------------------------
+
+
+def test_four_mine_islands_per_base(cfg):
+    assert sparda.mine_islands(cfg, 13000) == {1: 10020, 2: 10030, 3: 10000, 4: 10010}
+    assert len(sparda.islands(cfg)) == 73
+    for k in range(8):
+        assert sorted(sparda.mine_islands(cfg, 13000 + 10 * k)) == [1, 2, 3, 4]
+
+
+def test_efficiency_for_level_and_lasttime(cfg):
+    assert int(sparda.efficiency_for(cfg, 1, 3)["entry"]) == 1
+    assert int(sparda.efficiency_for(cfg, 4, 12)["entry"]) == 12
+    with pytest.raises(KeyError):
+        sparda.efficiency_for(cfg, 4, 5)
+
+
+def test_fix_factor_first_row_at_or_above(cfg):
+    assert sparda.fix_factor(cfg, 5000) == 1.0
+    assert sparda.fix_factor(cfg, 39000) == 1.04
+    assert sparda.fix_factor(cfg, 40000) == 1.04
+    assert sparda.fix_factor(cfg, 500000) == 3.2
+
+
+# -- gate ----------------------------------------------------------------------------
+
+
+def test_gate_no_guild_333569(conn, cfg, pid):
+    assert sparda.gate(conn, cfg, pid)[0] == 333569
+
+
+def test_gate_level_21_338065(conn, cfg, pid):
+    guild22(conn, pid, level=21)
+    assert sparda.gate(conn, cfg, pid)[0] == 338065
+    conn.execute("UPDATE guilds SET level = 22")
+    assert sparda.gate(conn, cfg, pid) == (0, "")
+
+
+def test_write_gate_codes(cfg):
+    assert sparda.write_gate(sparda.season(cfg, at(7, 6))) == 333846
+    assert sparda.write_gate(sparda.season(cfg, at(7, 5, 0))) == 333852
+    assert sparda.write_gate(sparda.season(cfg, at(7, 5, 20))) == 333852
+    assert sparda.write_gate(sparda.season(cfg, at(8, 10))) == 0
+
+
+def test_bases_own_guild_first(conn, cfg, pid):
+    gid = guild22(conn, pid)
+    out = sparda.bases(conn, pid, _seed_row(conn, pid))
+    assert out[0] == (gid, 13000)
+    assert out[1:] == [(sparda.BOT_GUILD_BASE + k, 13000 + 10 * k) for k in range(1, 8)]
+
+
+# -- the season snapshot (O-W12-2/3) -------------------------------------------
+
+
+def test_roll_builds_7_guilds_of_6_around_the_arena_rank(reg, conn, cfg, pid, caplog):
+    guild22(conn, pid)
+    conn.execute("INSERT INTO arena (player_id, rank, best_rank) VALUES (?, 1805, 1805)", (pid,))
+    conn.execute("INSERT INTO sparda (player_id, robbed, session) VALUES (?, '[1]', '{\"mine\": 1}')",
+                 (pid,))
+    conn.commit()
+    s = sparda.season(cfg, at(8, 10))
+    t0 = time.perf_counter()
+    with caplog.at_level(logging.INFO, logger="loa.sparda"):
+        sparda.roll(reg, conn, cfg, pid, _row(conn, pid), s, {})
+    ms = (time.perf_counter() - t0) * 1000
+    print(f"roll elapsed {ms:.0f} ms")
+    row = _row(conn, pid)
+    guilds = json.loads(row["guilds"])
+    assert (row["season"], row["seed"], row["robbed"], row["session"]) == (S, 3, "[]", "{}")
+    assert [g["id"] for g in guilds] == [1_000_000_000 + k for k in range(1, 8)]
+    assert [m["rank"] for m in guilds[0]["members"]] == list(range(1785, 1791))
+    assert [m["rank"] for m in guilds[6]["members"]] == list(range(1821, 1827))
+    for g in guilds:
+        assert g["name"] == g["members"][0]["name"]
+        assert g["level"] == 22
+        assert len(g["members"]) == 6
+    lead = bots.bot(reg, cfg, conn, pid, 1785)
+    assert guilds[0]["name"] == lead.nickname
+    m = guilds[0]["members"][0]
+    assert len(m["power"]) == 3 and len(m["teams"]) == 3
+    unit = m["teams"][0][0]
+    assert {"entry", "star", "level", "quality", "type", "power", "position", "fight"} <= set(unit)
+    parsed = reg.message_class("ClientFightUnit").FromString(
+        __import__("base64").b64decode(unit["fight"]))
+    assert int(parsed.refer) == unit["entry"]
+    assert any("ms" in r.getMessage() for r in caplog.records)
+
+
+def test_roll_unranked_player_takes_the_bottom(reg, conn, cfg, pid):
+    guild22(conn, pid)
+    conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+    sparda.roll(reg, conn, cfg, pid, _row(conn, pid), sparda.season(cfg, at(8, 10)), {})
+    guilds = json.loads(_row(conn, pid)["guilds"])
+    assert guilds[0]["members"][0]["rank"] == 1959
+    assert guilds[6]["members"][5]["rank"] == 2000
+
+
+def test_roll_once_per_season_and_clears_robbed_and_session(reg, conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    calls = []
+
+    def fake_roll(registry, c, cf, p, row, s, cache):
+        calls.append(s.name)
+        c.execute("UPDATE sparda SET season = ?, seed = 9, guilds = ?, robbed = '[]',"
+                  " session = '{}' WHERE player_id = ?", (s.name, json.dumps(_snapshot()), p))
+
+    monkeypatch.setattr(sparda, "roll", fake_roll)
+    sparda.load(reg, conn, cfg, pid, at(8, 10))
+    sparda.load(reg, conn, cfg, pid, at(9, 10))
+    assert calls == [S]
+    conn.execute("UPDATE sparda SET robbed = '[5]', session = ? WHERE player_id = ?",
+                 (json.dumps({"mine": 5, "cd": at(20, 10), "pending": {"win": True}}), pid))
+    conn.commit()
+    sparda.load(reg, conn, cfg, pid, at(14, 10))
+    assert calls == [S, "2026-12-14"]
+    row = _row(conn, pid)
+    assert (row["season"], row["robbed"], row["session"]) == ("2026-12-14", "[]", "{}")
+
+
+def test_roll_real_through_load_does_not_raise(reg, conn, cfg, pid):
+    """The real roll through load, for a player with no arena row."""
+    guild22(conn, pid)
+    row, s, out = sparda.load(reg, conn, cfg, pid, at(8, 10))
+    assert (row["season"], s.name, out) == (S, S, {"mails": 0})
+    assert len(json.loads(row["guilds"])) == 7
+
+
+# -- bot mines (O-W12-4) ---------------------------------------------------------
+
+
+def test_bot_mines_are_stable_within_a_season(conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(9, 12))
+    a = [sparda.bot_mine(cfg, row, s, 3, 2, lv, at(9, 12)) for lv in (1, 2, 3, 4)]
+    b = [sparda.bot_mine(cfg, row, s, 3, 2, lv, at(9, 12)) for lv in (1, 2, 3, 4)]
+    assert a == b
+    assert all(m is not None for m in a)
+    other = _seed_row(conn, pid, seed=8)
+    c = [sparda.bot_mine(cfg, other, s, 3, 2, lv, at(9, 12)) for lv in (1, 2, 3, 4)]
+    assert [m["entry"] for m in a] != [m["entry"] for m in c] or \
+        [m["start"] for m in a] != [m["start"] for m in c]
+
+
+def test_bot_mine_ids_decode(conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(9, 12))
+    for slot in range(1, 8):
+        for member in range(1, 7):
+            for lv in range(1, 5):
+                m = sparda.bot_mine(cfg, row, s, slot, member, lv, at(9, 12))
+                assert sparda.BOT_MINE_BASE <= m["id"] < 2**32
+                back = sparda.bot_mine_by_id(cfg, row, s, m["id"], at(9, 12))
+                assert {k: back[k] for k in m} == m
+                assert (back["slot"], back["member"], back["level"]) == (slot, member, lv)
+                assert back["island"] == sparda.mine_islands(cfg, 13000 + 10 * slot)[lv]
+                assert back["base"] == 13000 + 10 * slot
+                assert back["ended"] is False
+    m = sparda.bot_mine(cfg, row, s, 1, 1, 1, at(9, 12))
+    # rebuilt by its own cycle whatever `now` is
+    later = sparda.bot_mine_by_id(cfg, row, s, m["id"], at(13, 20))
+    assert (later["start"], later["end"], later["entry"], later["ended"]) == (
+        m["start"], m["end"], m["entry"], True)
+    assert sparda.bot_mine_by_id(cfg, row, s, 5, at(9, 12)) is None
+    assert sparda.bot_mine_by_id(cfg, row, s, sparda.BOT_MINE_BASE + 8 * 100000 + 10000,
+                                 at(9, 12)) is None
+    assert sparda.bot_mine_by_id(cfg, row, s, m["id"] - m["c"] + 999, at(9, 12)) is None
+
+
+def test_bot_mines_cover_now_and_chain_back_to_back(conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(9, 12))
+    first = sparda.bot_mine(cfg, row, s, 2, 4, 3, s.start)
+    assert first["c"] == 0 and first["start"] <= s.start < first["end"]
+    assert s.start - first["start"] < first["lasttime"] * 3600
+    prev = first
+    t = first["end"]
+    while t < s.end:
+        m = sparda.bot_mine(cfg, row, s, 2, 4, 3, t)
+        assert m["c"] == prev["c"] + 1 and m["start"] == prev["end"]
+        assert m["end"] - m["start"] == m["lasttime"] * 3600
+        assert int(sparda.efficiency(cfg, m["entry"])["level"]) == 3
+        prev, t = m, m["end"]
+    assert prev["c"] < 1000
+    mid = sparda.bot_mine(cfg, row, s, 2, 4, 3, at(10, 13, 17))
+    assert mid["start"] <= at(10, 13, 17) < mid["end"]
+    power = sum(sparda.member_of(row, 2, 4)["power"])
+    f = sparda.fix_factor(cfg, power)
+    eff = sparda.efficiency(cfg, mid["entry"])
+    assert (mid["ability"], mid["fix_factor"]) == (power, f)
+    assert mid["total_output"] == int(eff["basic_output"] * f + 1e-9)
+
+
+# -- own mines (O-W12-5) ------------------------------------------------------------
+
+
+def test_open_mine_numbers(conn, cfg, pid):
+    mid = sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
+    m = conn.execute("SELECT * FROM sparda_mines WHERE id = ?", (mid,)).fetchone()
+    assert (m["island"], m["entry"], m["start_time"], m["end_time"]) == (
+        10020, 1, at(8, 10), at(8, 13))
+    assert (m["total_output"], m["total_exploit"], m["ability"], m["fix_factor"],
+            m["settled"]) == (60840, 70, 39000, 1.04, 0)
+    assert [r["id"] for r in sparda.own_mines(conn, pid)] == [mid]
+
+
+def test_settle_mails_100280_once(reg, conn, cfg, pid):
+    _seed_row(conn, pid)
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
+    _row_, _s, out = sparda.load(reg, conn, cfg, pid, at(8, 12, 59))
+    assert out == {"mails": 0} and _mails(conn, pid) == []
+    _row_, _s, out = sparda.load(reg, conn, cfg, pid, at(8, 13))
+    assert out == {"mails": 1}
+    (m,) = _mails(conn, pid, 100280)
+    assert m["body"] == "金币岛"
+    assert mail.attachments_of(m) == [(1, 0, 60840)]
+    assert _row(conn, pid)["exploit"] == 70
+    assert sparda.own_mines(conn, pid) == []
+    _row_, _s, out = sparda.load(reg, conn, cfg, pid, at(8, 14))
+    assert out == {"mails": 0} and len(_mails(conn, pid)) == 1
+    assert _row(conn, pid)["exploit"] == 70
+
+
+def test_settle_item_mine_attachment(conn, cfg, pid):
+    conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+    sparda.open_mine(conn, cfg, pid, 10030, 2, 10000, at(8, 10))
+    assert sparda.settle(conn, cfg, pid, at(8, 13)) == 1
+    (m,) = _mails(conn, pid, 100280)
+    assert (m["body"], mail.attachments_of(m)) == ("药水岛", [(20, 1120, 30)])
+
+
+# -- counters (O-W12-7, settled 5-6) ----------------------------------------------
+
+
+def test_vip0_gets_the_floor_4_robs_and_3_buys(conn, cfg, pid):
+    row = _seed_row(conn, pid, day=day_key(5, at(8, 10)), robs_used=1)
+    c = sparda.counters(cfg, row, 0, at(8, 10))
+    assert (c["rob_amount"], c["total_buy"], c["rob_times"], c["buy_times"],
+            c["next_cost"]) == (4, 3, 3, 0, 200)
+    c6 = sparda.counters(cfg, row, 6, at(8, 10))
+    assert (c6["rob_amount"], c6["total_buy"]) == (8, 4)
+
+
+def test_vip5_has_4_robs_and_3_buys(conn, cfg, pid):
+    row = _seed_row(conn, pid, day=day_key(5, at(8, 10)), robs_used=2, robs_bought=1)
+    c = sparda.counters(cfg, row, 5, at(8, 10))
+    assert (c["rob_amount"], c["total_buy"], c["rob_times"], c["buy_times"],
+            c["next_cost"]) == (4, 3, 3, 1, 400)
+
+
+def test_counters_reset_at_0500(conn, cfg, pid):
+    row = _seed_row(conn, pid, day=day_key(5, at(8, 10)), robs_used=4, robs_bought=2)
+    before = sparda.counters(cfg, row, 0, at(9, 4, 59))
+    assert (before["rob_times"], before["buy_times"]) == (2, 2)
+    after = sparda.counters(cfg, row, 0, at(9, 5, 0))
+    assert (after["rob_times"], after["buy_times"], after["next_cost"]) == (4, 0, 200)
+
+
+def test_load_rolls_the_day(reg, conn, cfg, pid):
+    _seed_row(conn, pid, day=day_key(5, at(8, 10)), robs_used=4, robs_bought=2)
+    sparda.load(reg, conn, cfg, pid, at(9, 5, 0))
+    row = _row(conn, pid)
+    assert (row["day"], row["robs_used"], row["robs_bought"]) == (day_key(5, at(9, 5)), 0, 0)
+
+
+def test_buy_price_tiers(cfg):
+    assert [sparda.buy_price(cfg, n) for n in (1, 2, 4, 5, 10)] == [200, 400, 400, 600, 800]
+    with pytest.raises(ValueError):
+        sparda.buy_price(cfg, 10_000)
+
+
+# -- defence ---------------------------------------------------------------------
+
+
+def test_check_defence_codes(conn, cfg, pid):
+    ints = _lineup(cfg)
+    assert sparda.check_defence(conn, cfg, pid, ints) == (0, "")
+    assert sparda.check_defence(conn, cfg, pid, ints[:20])[0] == 334113
+    dup = list(ints)
+    dup[8] = dup[1]
+    assert sparda.check_defence(conn, cfg, pid, dup)[0] == 334113
+    unowned = list(ints)
+    unowned[1] = 999999
+    assert sparda.check_defence(conn, cfg, pid, unowned)[0] == 327941
+    no_angel = list(ints)
+    no_angel[0] = 123456
+    assert sparda.check_defence(conn, cfg, pid, no_angel)[0] == 328457
+    empty = list(ints)
+    empty[14:21] = [0] * 7
+    assert sparda.check_defence(conn, cfg, pid, empty) == (0, "")
+    conn.execute("UPDATE heroes SET level = 19 WHERE player_id = ? AND entry = ?",
+                 (pid, ints[1]))
+    assert sparda.check_defence(conn, cfg, pid, ints)[0] == 334113
+
+
+def test_defence_power_sums_three_teams(reg, conn, cfg, pid):
+    ints = _lineup(cfg)
+    total = sparda.defence_power(reg, cfg, conn, pid, ints)
+    assert total > 0
+    one = list(ints)
+    one[7:21] = [0] * 14
+    assert 0 < sparda.defence_power(reg, cfg, conn, pid, one) < total
+
+
+# -- load --------------------------------------------------------------------------
+
+
+def test_load_expires_a_session_past_cd(reg, conn, cfg, pid):
+    _seed_row(conn, pid, session=json.dumps({"mine": 5, "cd": at(8, 10), "pending": {}}))
+    sparda.load(reg, conn, cfg, pid, at(8, 9, 59))
+    assert json.loads(_row(conn, pid)["session"])["mine"] == 5
+    sparda.load(reg, conn, cfg, pid, at(8, 10))
+    assert _row(conn, pid)["session"] == "{}"
+    pending = {"mine": 6, "cd": at(8, 10), "pending": {"win": True}}
+    _seed_row(conn, pid, session=json.dumps(pending))
+    sparda.load(reg, conn, cfg, pid, at(8, 11))
+    assert json.loads(_row(conn, pid)["session"]) == pending
+
+
+def test_load_leaves_a_newer_season_alone(reg, conn, cfg, pid, monkeypatch):
+    _seed_row(conn, pid, season="2026-12-14", robbed="[3]", day="2026-12-14")
+    before = tuple(_row(conn, pid))
+    monkeypatch.setattr(sparda, "roll", lambda *a, **k: pytest.fail("rolled"))
+    row, s, out = sparda.load(reg, conn, cfg, pid, at(8, 10))
+    assert tuple(row) == before and s.name == S and out == {"mails": 0}
+
+
+def test_failed_mail_rolls_back(reg, conn, cfg, pid, monkeypatch):
+    _seed_row(conn, pid)
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
+    sparda.open_mine(conn, cfg, pid, 10030, 2, 39000, at(8, 10))
+    before = {t: _dump(conn, t) for t in ("sparda", "sparda_mines", "mails")}
+    real, calls = mail.deliver, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("disk full")
+        return real(*a, **k)
+
+    monkeypatch.setattr(mail, "deliver", flaky)
+    with pytest.raises(RuntimeError):
+        sparda.load(reg, conn, cfg, pid, at(8, 14))
+    assert len(calls) == 2
+    assert {t: _dump(conn, t) for t in before} == before
