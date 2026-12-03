@@ -67,8 +67,13 @@ constraints, "Status"). A refusal changes nothing, logs a WARNING with its
 language.db code and answers the current state.
 
 The player's ClientPlayer.guild_name (field 37) is not a 5_2008 ident-1 field
-(notify.PLAYER_FIELDS), so a new name reaches the client only through the
-next QueryMyselfRes; guild_id and diamond are pushed.
+(notify.PLAYER_FIELDS); guild_id and diamond are pushed. So create also
+queues 5_2474 GuildNameChangeNotify {guild_name} after those pushes (plan B2
+Wave 10 B1, O-W10-10): its listener stores player.guild_name
+(view/RPGGame.lua:1137-1140), which the profile shows, f00177 "None" while it
+is "" or guild_id == 0 (view/ui/MyGroupInfoUI.lua:201-203). The rename uses
+the same push (run 22). A leave needs none: guild_id 0 reads as None
+(MyGroupInfoUI.lua:202).
 
 Research (5_2461 QueryGuildTechReq, 5_2463 DonateGuildTechReq):
 
@@ -532,6 +537,7 @@ def handlers(
         player = _player(session)
         notify.player_changed(registry, session, {
             "guild_id": guild_id, "diamond": int(player["diamond"])})
+        notify.guild_name_changed(registry, session, guild_name)   # O-W10-10
         events.refresh(conn, cfg, registry, session, pid, now=now_of())
         _base(res.guild, _guild_of(player), player, session)
         log.info("player %d created guild %d %r for %d diamonds", pid, guild_id, guild_name, cost)

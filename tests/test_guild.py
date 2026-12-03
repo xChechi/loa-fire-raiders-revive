@@ -751,6 +751,40 @@ def _name_pushes(reg, session):
             for s, c, m in session.outbox if (s, c) == (5, 2474)]
 
 
+# --- Wave 10 B1: the new guild's name reaches the profile (O-W10-10) ---------
+
+def test_create_pushes_the_guild_name_5_2474(reg, settings, cfg, world) -> None:
+    """guild_name is no ident-1 field, so create pushes 5_2474 after its
+    5_2008 (RPGGame.lua:1137-1140 -> MyGroupInfoUI.lua:201-203)."""
+    conn, pid, session = world
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    ids = [(s, c) for s, c, _m in session.outbox]
+    assert _name_pushes(reg, session) == ["Lions"]
+    assert (5, 2008) in ids and ids.index((5, 2008)) < ids.index((5, 2474))
+    for s, c, m in session.outbox:
+        m.SerializeToString()
+
+
+def test_refused_create_pushes_no_name(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET level = 29 WHERE id = ?", (pid,))
+    conn.commit()
+    _create(reg, _h(reg, settings, conn, cfg), session)
+    assert _name_pushes(reg, session) == []
+
+
+def test_failed_create_pushes_no_name(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+
+    def broken(*_a, **_k):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(guild.db, "spend", broken)
+    with pytest.raises(ValueError):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    assert _name_pushes(reg, session) == []
+
+
 def test_rename_pushes_the_new_name_5_2474(reg, settings, cfg, world) -> None:
     # RPGGame.lua:1137-1140 caches msg.guild_name in g_roleData.player, which
     # MyGroupInfoUI.lua:201 shows; without the push it stays stale.
