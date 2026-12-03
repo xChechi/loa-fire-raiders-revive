@@ -47,6 +47,30 @@ edition's 22:00. Only a joined player is mailed. An older edition is caught
 up in its own times before the row moves to the new one; prev_edition and
 prev_join are kept only when the old edition is Season.prev.
 
+Knock-out (O-W11-4, O-W11-5). The 32 qualifiers are shuffled with the
+edition seed into positions 0-31; round k pairs (2i, 2i+1) of the previous
+round's winners at 20:00 + k x MAGIC_ELIMINATION_INTERVAL, the final at
+21:30. Rounds resolve lazily at the first load at or after their time, with
+the player's line-up and morale read at that moment, and are never
+re-resolved. Morale: bonus(d) is marginal over MAGIC_MORALE_PROP for the side
+with more morale; bots hold 0. A lost round k gives final_rank = the round's
+field size (32, 16, 8, 4); the final 2 or 1. Own knock-out matches save three
+reports each; bot-vs-bot matches store the outcome only (reports 0).
+
+Views. Every view and report reads the stored edition (the entrant snapshot,
+own_matches and ko), never bots.bot. ClientMagicTeam lists are exactly 21
+entries (three teams of angel + six hero slots, empty slots all zero; the
+clash panel indexes defender_team with no nil check). An angel's entry is
+its angel_info.entry (cfg.angel_by_star, settled 11). Dead, rest_hp,
+kill_num and damage follow the bout: the winner keeps its `alive` strongest
+heroes; each side deals the other's consumed power (the loser's power; the
+winner's, capped at the loser's) split by ability share, remainder to the
+strongest; kills go one each to heroes in ability order. table_id of a
+group record is its round number 1-15. Red packets (O-W11-6): every bot
+qualifier carries PACKETS_PER_INSPIRE x BOT_INSPIRES in catalog 1, the bot
+finalists as many in catalog 2, the player 5 x inspires; one grab per owner
+per catalog ("<catalog>:<owner>" in magic.grabbed).
+
 Imports (standing rule 14): only db, drops, mail, bots, fightreport and
 tournament of the server modules. No login, arena, toparena, memory or tour*
 handler module.
@@ -68,6 +92,7 @@ from types import SimpleNamespace
 from server.config import Config
 from server.modules import bots, drops, fightreport, mail, tournament
 from server.net.registry import Registry
+from server.net.server import Session, fill_required
 
 log = logging.getLogger("loa.magic")
 
@@ -83,6 +108,35 @@ BOT_INSPIRES = 1                # O-W11-6: a bot carrier holds one inspire's pac
 GROUP_FAST_INTERVAL = 5         # h13066: 5 minutes a round past 20 rounds
 FAST_ROUNDS = 20                # h13066
 MAIL_GROUP, MAIL_KO, MAIL_SECOND, MAIL_CHAMPION = 101500, 101600, 101610, 101620
+# MAGIC_PLAYOFF_INSPIRE field 4 (packets per inspire); packets_rest has no
+# cfg, so the stock value is copied here and pinned by a test.
+PACKETS_PER_INSPIRE = 5
+MAGIC_SEASON_PUSH = (153, 2026)     # MagicSeasonRes (FunctionType.lua:1005-1008)
+DISTRICT = tournament.DISTRICT
+
+# language.db codes (verified read-only 03-12-2026); no Magic*Res has a
+# status field, so the handlers send them in the header.
+STATUS_OK = 0
+STATUS_INTERNAL = 327681        # 系统内部错误
+STATUS_NO_DIAMOND = 327938      # 钻石不足
+STATUS_NO_HERO = 327941         # 英雄不存在
+STATUS_NOT_ENOUGH_ITEMS = 327942    # 没有足够道具
+STATUS_VIP_LOW = 327951         # VIP等级不足
+STATUS_LEVEL_LOW = 327957       # 未满足此玩法的等级
+STATUS_OWN_PACKET = 327986      # 不可以打开自己发的红包
+STATUS_NO_ANGEL = 328457        # 女神不存在
+STATUS_EXPIRED = 331022         # 战报已过期
+STATUS_NO_SIGNUP = 338126       # 跨服巅峰赛不可以报名
+STATUS_BAD_LINEUP = 338127      # 无效的报名阵容
+STATUS_KO_CLOSED = 338128       # 淘汰赛未开启
+STATUS_NOT_JOINED = 338129      # 未加入比赛
+STATUS_PACKET_TAKEN = 338130    # 跨服巅峰赛红包已经领取过
+STATUS_NO_PACKET = 338131       # 跨服巅峰赛没有红包可以领取
+STATUS_NO_FIGHT = 338132        # 跨服巅峰赛没有战斗
+STATUS_MORALE_FULL = 338133     # 玩家士气已达上限
+STATUS_NOT_IN_KO = 338134       # 未进入淘汰赛
+STATUS_OFF_SEASON = 338136      # 当前处于休赛期
+MAX_ZEROS = 3                   # CSPVPMineDefence.lua:246-261
 
 # variables.db (settled 2, 4, 5, 8), read fail-loud
 SCHEDULE_KEY = "MAGIC_SCHEDULE"
@@ -587,6 +641,8 @@ def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int
             ed = form(registry, conn, cfg, pid, row, s)
     if ed is None:
         return 0
+    if when >= s.times[4]:
+        ed = resolve_ko(registry, conn, cfg, pid, row, ed, when)
     if joined and when >= s.times[3] and not int(row["group_mailed"]):
         sent += settle_group(conn, cfg, pid, int(ed["group_rank"]), now)
         conn.execute("UPDATE magic SET group_mailed = 1 WHERE player_id = ?", (pid,))
@@ -643,3 +699,559 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             conn.rollback()
         raise
     return _row(conn, pid), _ed(conn, pid, s.edition), {"mails": mails}
+
+
+# -- morale (O-W11-5) ------------------------------------------------------------------
+
+
+def _inspire(cfg: Config) -> list[int]:
+    """MAGIC_PLAYOFF_INSPIRE: cap, step, packet drop, packets per inspire, ..."""
+    return _ints(cfg, INSPIRE_KEY)
+
+
+def morale_max(cfg: Config) -> int:
+    return _inspire(cfg)[0]
+
+
+def morale_step(cfg: Config) -> int:
+    return _inspire(cfg)[1]
+
+
+def packet_drop(cfg: Config) -> int:
+    return _inspire(cfg)[2]
+
+
+def morale_bonus(cfg: Config, d: int) -> Fraction:
+    """The power bonus of a morale lead d, marginal over MAGIC_MORALE_PROP."""
+    tiers = json.loads(_var(cfg, MORALE_PROP_KEY))
+    total, prev, d = Fraction(0), 0, int(d)
+    for bound, rate in tiers:
+        if d <= prev:
+            break
+        total += (min(d, int(bound)) - prev) * Fraction(str(rate))
+        prev = int(bound)
+    return total
+
+
+def inspire_price(cfg: Config, morale: int) -> int:
+    """The first MAGIC_PLAYOFF_INSPIRE_COST tier whose bound > morale; 0 at the cap."""
+    morale = int(morale)
+    if morale >= morale_max(cfg):
+        return 0
+    for price, bound in _tiers(cfg, INSPIRE_COST_KEY):
+        if bound > morale:
+            return price
+    raise ValueError(f"variables.{INSPIRE_COST_KEY} has no tier above morale {morale}")
+
+
+def _bonuses(cfg: Config, ma: int, mb: int) -> tuple[Fraction, Fraction]:
+    bonus = morale_bonus(cfg, abs(int(ma) - int(mb)))
+    return (bonus, Fraction(0)) if ma > mb else (Fraction(0), bonus if mb > ma else Fraction(0))
+
+
+# -- the knock-out (O-W11-4) ---------------------------------------------------------
+
+
+def _self_index(entrants: list) -> int | None:
+    return 0 if entrants and int(entrants[0]["rank"]) == 0 else None
+
+
+def resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+               row: sqlite3.Row, ed: sqlite3.Row, now: float, commit: bool = False,
+               rng: random.Random | None = None) -> sqlite3.Row:
+    """Resolve the due knock-out rounds and the final of edition `ed` with the
+    player's line-up and morale in `row` now; a resolved round is never
+    re-resolved. Saves the player's reports, stores winners and final_rank."""
+    pid, now = int(pid), int(now)
+    rng = rng or _default_rng
+    s = season_of(cfg, str(ed["edition"]))
+    rounds_t, final_t = ko_round_times(cfg, s)
+    ko = json.loads(ed["ko"])
+    if not ko.get("bracket"):
+        return ed
+    ko.setdefault("rounds", [])
+    ko.setdefault("matches", [])
+    ko.setdefault("own", [])
+    entrants = json.loads(ed["entrants"])
+    final_rank = int(ed["final_rank"])
+    live: dict = {}
+
+    def side(idx: int):
+        """(entrant, teams, power, morale) of an entrant at resolution time."""
+        e = entrants[idx]
+        if int(e["rank"]) != 0:
+            return e, e["teams"], e["power"], 0
+        if "me" not in live:
+            live["me"] = _entrant(registry, cfg, conn, pid, 0, {},
+                                  teams=_teams(row["lineup"] or row["signed"]))
+        me = live["me"]
+        return me, me["teams"], me["power"], int(row["morale"])
+
+    def play(a: int, b: int, when: int) -> dict:
+        ea, ta, pa, ma = side(a)
+        eb, tb, pb, mb = side(b)
+        ba, bb = _bonuses(cfg, ma, mb)
+        m = match(pa, pb, [_hero_count(t) for t in ta], [_hero_count(t) for t in tb], ba, bb)
+        rec = {"a": a, "b": b, "a_won": m["a_won"], "a_wins": m["a_wins"],
+               "b_wins": m["b_wins"], "bouts": m["bouts"], "morale": [ma, mb], "time": when}
+        me = _self_index(entrants)
+        if me in (a, b):
+            self_a = a == me
+            mine, opp = (ea, eb) if self_a else (eb, ea)
+            rec["reports"] = save_bouts(registry, conn, pid, mine, opp, mine["teams"],
+                                        opp["teams"], m["bouts"], self_a, when, rng)
+            rec["units"] = _strip(mine)["teams"]
+            rec["power"] = list(mine["power"])
+        return rec
+
+    changed = False
+    while len(ko["rounds"]) < len(rounds_t) and now >= rounds_t[len(ko["rounds"])]:
+        k = len(ko["rounds"])
+        field = ko["bracket"] if k == 0 else ko["rounds"][k - 1]
+        recs = [play(field[i], field[i + 1], rounds_t[k]) for i in range(0, len(field), 2)]
+        for i, r in enumerate(recs):
+            if 0 in (r["a"], r["b"]) and _self_index(entrants) == 0:
+                ko["own"].append([k, i])
+                if (r["a"] == 0) != r["a_won"]:
+                    final_rank = len(field)
+        ko["rounds"].append([r["a"] if r["a_won"] else r["b"] for r in recs])
+        ko["matches"].append(recs)
+        changed = True
+    if (len(ko["rounds"]) == len(rounds_t) and "final" not in ko and now >= final_t):
+        a, b = ko["rounds"][-1]
+        r = play(a, b, final_t)
+        ko["final"] = r
+        if 0 in (a, b) and _self_index(entrants) == 0:
+            ko["own"].append([len(rounds_t), 0])
+            final_rank = 1 if (r["a"] == 0) == r["a_won"] else 2
+        changed = True
+    if not changed:
+        return ed
+    conn.execute("UPDATE magic_editions SET ko = ?, final_rank = ? WHERE player_id = ?"
+                 " AND edition = ?", (json.dumps(ko), final_rank, pid, str(ed["edition"])))
+    log.info("magic %s for player %d: %d knock-out rounds, final %s, final rank %d",
+             tournament._dmy(str(ed["edition"])), pid, len(ko["rounds"]),
+             "played" if "final" in ko else "due", final_rank)
+    if commit:
+        conn.commit()
+    return _ed(conn, pid, str(ed["edition"]))
+
+
+def qualified(ed: sqlite3.Row, pid: int) -> bool:
+    """The player `pid` is one of edition `ed`'s 32 qualifiers."""
+    if int(ed["player_id"]) != int(pid):
+        return False
+    entrants = json.loads(ed["entrants"])
+    return _self_index(entrants) == 0 and 0 in json.loads(ed["ko"]).get("bracket", [])
+
+
+def still_in(ed: sqlite3.Row, pid: int, now: float) -> bool:
+    """Qualified and not knocked out by `now` (a lost round or the final)."""
+    if not qualified(ed, pid):
+        return False
+    ko = json.loads(ed["ko"])
+    for k, recs in enumerate(ko.get("matches", [])):
+        for r in recs:
+            if 0 in (r["a"], r["b"]) and int(r["time"]) <= int(now):
+                if (r["a"] == 0) != r["a_won"]:
+                    return False
+    f = ko.get("final")
+    if f and 0 in (f["a"], f["b"]) and int(f["time"]) <= int(now):
+        return (f["a"] == 0) == f["a_won"]
+    return True
+
+
+def packet_carriers(ed: sqlite3.Row, catalog: int) -> set[int]:
+    """The bot owners carrying packets in a catalog (O-W11-6): 1 = the bot
+    qualifiers, 2 = the bot finalists (once known). Never the player."""
+    entrants = json.loads(ed["entrants"])
+    ko = json.loads(ed["ko"])
+    if int(catalog) == CATALOG_KO:
+        field = ko.get("bracket", [])
+    elif int(catalog) == CATALOG_FINAL:
+        rounds = ko.get("rounds", [])
+        field = rounds[-1] if rounds and len(rounds[-1]) == 2 else []
+    else:
+        return set()
+    return {bots.BOT_OBJ_BASE + int(entrants[i]["rank"]) for i in field
+            if int(entrants[i]["rank"]) != 0}
+
+
+def _packets_total(row: sqlite3.Row | None, ed: sqlite3.Row, owner: int, catalog: int,
+                   pid: int) -> int:
+    if int(owner) == int(pid):
+        return PACKETS_PER_INSPIRE * int(row["inspires"]) if row is not None else 0
+    if int(owner) in packet_carriers(ed, catalog):
+        return PACKETS_PER_INSPIRE * BOT_INSPIRES
+    return 0
+
+
+def _grabbed(row: sqlite3.Row | None) -> list:
+    return json.loads(row["grabbed"]) if row is not None and row["grabbed"] else []
+
+
+def packets_rest(row: sqlite3.Row, ed: sqlite3.Row, owner: int, catalog: int) -> int:
+    """The packets `owner` still carries in `catalog` for this player: 5 per
+    bot carrier less 1 once grabbed, 5 x inspires for the player, else 0."""
+    pid = int(row["player_id"])
+    total = _packets_total(row, ed, owner, catalog, pid)
+    if int(owner) == pid or total == 0:
+        return total
+    return total - (1 if f"{int(catalog)}:{int(owner)}" in _grabbed(row) else 0)
+
+
+# -- views ---------------------------------------------------------------------------
+
+
+def _blank_unit(registry: Registry):
+    msg = registry.message_class("ClientMagicTeam")(
+        entry=0, quality=0, star=0, level=0, ability=0, dead=False, rest_hp=0, position=0,
+        type=0, model=0, kill_num=0, damage=0.0)
+    fill_required(msg)
+    return msg
+
+
+def magic_team(registry: Registry, cfg: Config, units: list, bout_results, side: str) -> list:
+    """21 ClientMagicTeam of three snapshot teams (angel, then hero slots;
+    empty slots all zero). `bout_results` None: an unplayed match."""
+    M = registry.message_class("ClientMagicTeam")
+    out = []
+    for k in range(tournament.TEAMS):
+        team = units[k] if k < len(units) else []
+        b = bout_results[k] if bout_results else None
+        heroes = sorted((u for u in team if int(u["type"]) == bots.UNIT_TYPE_HERO),
+                        key=lambda u: (-int(u["power"]), int(u["position"])))
+        rank_of = {id(u): i for i, u in enumerate(heroes)}
+        dead_heroes, lost, kills, dealt, rest_hp = set(), False, 0, 0, 100
+        if b is not None:
+            a_side = side == "a"
+            won = b["a_won"] == a_side
+            my_p, their_p = (b["p_a"], b["p_b"]) if a_side else (b["p_b"], b["p_a"])
+            my_n, their_n = (b["n_a"], b["n_b"]) if a_side else (b["n_b"], b["n_a"])
+            if won:
+                alive = int(b["alive"])
+                dead_heroes = {id(u) for u in heroes[alive:]}
+                kills, dealt = their_n, their_p
+                rest_hp = max(1, round(100 * (my_p - their_p) / my_p)) if my_p > their_p else 1
+            else:
+                lost = True
+                dead_heroes = {id(u) for u in heroes}
+                kills, dealt = their_n - int(b["alive"]), min(their_p, my_p)
+        total = sum(int(u["power"]) for u in heroes)
+        damage = {id(u): (dealt * int(u["power"]) // total if total else 0) for u in heroes}
+        if heroes and total:
+            damage[id(heroes[0])] += dealt - sum(damage.values())
+        n = len(heroes)
+        kill_of = {id(u): (kills // n + (1 if i < kills % n else 0)) if n else 0
+                   for i, u in enumerate(heroes)}
+        seven = []
+        for u in team:
+            entry = int(u["entry"])
+            if int(u["type"]) == bots.UNIT_TYPE_ANGEL:
+                info = cfg.angel_by_star(entry, int(u["star"]))
+                if info is None:
+                    raise KeyError(f"angel_info has no row for angel {entry} star {u['star']}")
+                entry, dead = int(info["entry"]), lost
+            else:
+                dead = id(u) in dead_heroes
+            played = b is not None
+            msg = M(entry=entry, quality=int(u["quality"]), star=int(u["star"]),
+                    level=int(u["level"]), ability=int(u["power"]), dead=dead,
+                    rest_hp=0 if dead else (rest_hp if played else 100),
+                    position=int(u["position"]), type=int(u["type"]), model=int(u["model"]),
+                    kill_num=kill_of.get(id(u), 0), damage=float(damage.get(id(u), 0)))
+            fill_required(msg)
+            seven.append(msg)
+        seven = seven[:7] + [_blank_unit(registry) for _ in range(7 - min(7, len(seven)))]
+        out.extend(seven)
+    return out
+
+
+def _my_view(m: dict) -> dict:
+    """An own group match from the player's side."""
+    a = m["self_a"]
+    bouts_ = m["bouts"]
+    mine = [b["a_score"] if a else b["b_score"] for b in bouts_]
+    theirs = [b["b_score"] if a else b["a_score"] for b in bouts_]
+    won = [b["a_won"] == a for b in bouts_]
+    return {"won": won, "mine": mine, "theirs": theirs, "wins": sum(won),
+            "losses": len(won) - sum(won)}
+
+
+def group_table(registry: Registry, cfg: Config, pid: int, ed: sqlite3.Row, now: float):
+    """ClientGroupTable of the player's group: only rounds with time <= now
+    count; group_next_index 0 after the last round. Empty when not joined."""
+    M = registry.message_class
+    msg = M("ClientGroupTable")()
+    entrants, groups = json.loads(ed["entrants"]), json.loads(ed["groups"])
+    if _self_index(entrants) is None:
+        fill_required(msg)
+        return msg
+    times = group_round_times(cfg, season_of(cfg, str(ed["edition"])))
+    played = sum(1 for t in times if t <= int(now))
+    scores = group_scores(entrants, groups, played)
+    members = next(g for g in groups if 0 in g)
+    lad = ladder(entrants, scores, members)
+    for pos, i in enumerate(lad):
+        e = entrants[i]
+        msg.grouptableladderrecord.add(
+            rank=pos + 1, owner=owner_of(e, pid), avatar=int(e["avatar"]),
+            avatar_type=int(e["avatar_type"]), name=str(e["name"]), level=int(e["level"]),
+            score=scores[i], district_name="")
+    for m in json.loads(ed["own_matches"]):
+        r, opp = int(m["round"]), entrants[int(m["opp"])]
+        rec = msg.records.add(
+            table_id=r, match_index=r, owner=owner_of(opp, pid), avatar=int(opp["avatar"]),
+            name=str(opp["name"]), level=int(opp["level"]),
+            fight_time=seconds_of_day(times[r - 1]), fight_result=0, win_times=0,
+            lose_times=0, score=0, avatar_type=int(opp["avatar_type"]), district_name="")
+        if times[r - 1] <= int(now):
+            v = _my_view(m)
+            rec.fight_result = 1 if m["won"] else 2
+            rec.win_times, rec.lose_times, rec.score = v["wins"], v["losses"], sum(v["mine"])
+    msg.group_score = scores[0]
+    msg.group_rank = lad.index(0) + 1
+    msg.group_global_rank = global_order(entrants, scores).index(0) + 1
+    msg.group_next_index = played + 1 if played < len(times) else 0
+    msg.group_next_time = seconds_of_day(times[played]) if played < len(times) else 0
+    fill_required(msg)
+    return msg
+
+
+def group_report(registry: Registry, cfg: Config, pid: int, ed: sqlite3.Row, table_id: int,
+                 now: float):
+    """MagicGroupReportRes of the player's group round `table_id` (1-15), from
+    the snapshot; a round not yet fought has final_result 0 and no reports.
+    Raises ValueError for any other table_id."""
+    own = json.loads(ed["own_matches"])
+    if not 1 <= int(table_id) <= len(own):
+        raise ValueError(f"no group round {table_id}")
+    entrants = json.loads(ed["entrants"])
+    m = own[int(table_id) - 1]
+    me, opp = entrants[0], entrants[int(m["opp"])]
+    times = group_round_times(cfg, season_of(cfg, str(ed["edition"])))
+    when = times[int(m["round"]) - 1]
+    played = when <= int(now)
+    mine_side, their_side = ("a", "b") if m["self_a"] else ("b", "a")
+    bouts_ = m["bouts"] if played else None
+    res = registry.message_class("MagicGroupReportRes")(
+        attacker_id=int(pid), attacker_name=str(me["name"]), attacker_win_times=0,
+        defender_id=owner_of(opp, pid), defender_name=str(opp["name"]), defender_win_times=0,
+        final_result=0, match_index=int(m["round"]), fight_time=seconds_of_day(when), score=0)
+    res.attacker_team.extend(magic_team(registry, cfg, me["teams"], bouts_, mine_side))
+    res.defender_team.extend(magic_team(registry, cfg, opp["teams"], bouts_, their_side))
+    if played:
+        v = _my_view(m)
+        res.final_result = 1 if m["won"] else 2
+        res.attacker_win_times, res.defender_win_times = v["wins"], v["losses"]
+        res.fight_results.extend(v["won"])
+        res.score = sum(v["mine"])
+        res.reports.extend(float(r) for r in m["reports"])
+        res.attacker_score.extend(v["mine"])
+        res.defender_score.extend(v["theirs"])
+    fill_required(res)
+    return res
+
+
+def _rank_in_bracket(ko: dict, idx: int) -> int:
+    f = ko.get("final")
+    if f is not None and idx in (f["a"], f["b"]):
+        return 1 if (f["a"] == idx) == f["a_won"] else 2
+    wins = sum(1 for r in ko.get("rounds", []) if idx in r)
+    return len(ko["bracket"]) >> wins
+
+
+def elimination(registry: Registry, cfg: Config, pid: int, row: sqlite3.Row | None,
+                ed: sqlite3.Row):
+    """ClientElimination of edition `ed`: positions 0-15 top, 16-31 bottom.
+    `row` None reads a past edition (no morale, no grabbable packet)."""
+    M = registry.message_class
+    msg = M("ClientElimination")()
+    entrants, ko = json.loads(ed["entrants"]), json.loads(ed["ko"])
+    bracket = ko.get("bracket", [])
+    half = len(bracket) // 2
+    grabbed = _grabbed(row)
+    for pos, idx in enumerate(bracket):
+        e = entrants[idx]
+        owner = owner_of(e, pid)
+        total = _packets_total(row, ed, owner, CATALOG_KO, pid)
+        rest = packets_rest(row, ed, owner, CATALOG_KO) if row is not None else total
+        get = (row is not None and owner != int(pid) and total > 0
+               and f"{CATALOG_KO}:{owner}" not in grabbed)
+        table = msg.top_table if pos < half else msg.bottom_table
+        table.add(position=pos, owner=owner, avatar=int(e["avatar"]), name=str(e["name"]),
+                  level=int(e["level"]), rank=_rank_in_bracket(ko, idx), red_packets=total,
+                  red_packets_rest=rest, get_red_packet=get,
+                  avatar_type=int(e["avatar_type"]), district=DISTRICT, district_name="")
+    rounds_t, final_t = ko_round_times(cfg, season_of(cfg, str(ed["edition"])))
+    n = len(ko.get("rounds", []))
+    msg.next_match_index = 5 if "final" in ko else n
+    msg.next_match_time = seconds_of_day(rounds_t[n] if n < len(rounds_t) else final_t)
+    morale = int(row["morale"]) if row is not None else 0
+    msg.morale, msg.morale_diamond, msg.morale_max = (
+        morale, inspire_price(cfg, morale), morale_max(cfg))
+    fill_required(msg)
+    return msg
+
+
+def final_info(registry: Registry, cfg: Config, pid: int, row: sqlite3.Row | None,
+               ed: sqlite3.Row):
+    """ClientEliminationFinalInfo: player1 the top half's finalist, player2 the
+    bottom's; champion 0 none, 1 or 2. Zeros before the finalists are known."""
+    msg = registry.message_class("ClientEliminationFinalInfo")()
+    entrants, ko = json.loads(ed["entrants"]), json.loads(ed["ko"])
+    _, final_t = ko_round_times(cfg, season_of(cfg, str(ed["edition"])))
+    rounds = ko.get("rounds", [])
+    finalists = rounds[-1] if rounds and len(rounds[-1]) == 2 else None
+    grabbed = _grabbed(row)
+    for n, idx in ((1, finalists[0] if finalists else None),
+                   (2, finalists[1] if finalists else None)):
+        if idx is None:
+            vals = {"": 0, "_avatar": 0, "_name": "", "_level": 0, "_entry": 0,
+                    "_red_packets": 0, "_red_packets_rest": 0, "_avatar_type": 0,
+                    "_district": DISTRICT, "_district_name": ""}
+            get = False
+        else:
+            e = entrants[idx]
+            owner = owner_of(e, pid)
+            total = _packets_total(row, ed, owner, CATALOG_FINAL, pid)
+            rest = packets_rest(row, ed, owner, CATALOG_FINAL) if row is not None else total
+            vals = {"": owner, "_avatar": int(e["avatar"]), "_name": str(e["name"]),
+                    "_level": int(e["level"]), "_entry": 0, "_red_packets": total,
+                    "_red_packets_rest": rest, "_avatar_type": int(e["avatar_type"]),
+                    "_district": DISTRICT, "_district_name": ""}
+            get = (row is not None and owner != int(pid) and total > 0
+                   and f"{CATALOG_FINAL}:{owner}" not in grabbed)
+        for suffix, v in vals.items():
+            setattr(msg, f"player{n}{suffix}", v)
+        setattr(msg, f"get_player{n}_red_packet", get)
+    f = ko.get("final")
+    msg.champion = 0 if f is None else (1 if f["a_won"] else 2)
+    msg.fight_time = seconds_of_day(final_t)
+    morale = int(row["morale"]) if row is not None else 0
+    msg.morale, msg.morale_diamond, msg.morale_max = (
+        morale, inspire_price(cfg, morale), morale_max(cfg))
+    fill_required(msg)
+    return msg
+
+
+def _ko_match(ko: dict, match_index: int, screen_index: int) -> tuple[int, int, dict | None]:
+    """(a, b, the stored match or None) of a knock-out pair; screen_index is
+    global across the halves. Raises ValueError for an unknown pair or an
+    unplayed final."""
+    k, s = int(match_index), int(screen_index)
+    rounds = ko.get("rounds", [])
+    if not 0 <= k <= 4:
+        raise ValueError(f"no knock-out round {k}")
+    if k == 4:
+        if s != 0 or "final" not in ko:
+            raise ValueError("the final is not played")
+        f = ko["final"]
+        return f["a"], f["b"], f
+    if k > len(rounds):
+        raise ValueError(f"knock-out round {k} has no known pairs")
+    field = ko["bracket"] if k == 0 else rounds[k - 1]
+    if not 0 <= s < len(field) // 2:
+        raise ValueError(f"knock-out round {k} has no screen {s}")
+    matches = ko.get("matches", [])
+    return field[2 * s], field[2 * s + 1], matches[k][s] if k < len(matches) else None
+
+
+def ko_report(registry: Registry, cfg: Config, pid: int, row: sqlite3.Row | None,
+              ed: sqlite3.Row, match_index: int, screen_index: int):
+    """MagicEliminationReportRes of a knock-out pair or the final ({4, 0}).
+    An unplayed round has final_result 0 with both teams and morale; an
+    unplayed final raises ValueError (the client cannot draw it)."""
+    entrants, ko = json.loads(ed["entrants"]), json.loads(ed["ko"])
+    a, b, rec = _ko_match(ko, match_index, screen_index)
+    rounds_t, final_t = ko_round_times(cfg, season_of(cfg, str(ed["edition"])))
+    when = final_t if int(match_index) == 4 else rounds_t[int(match_index)]
+    ea, eb = entrants[a], entrants[b]
+    ta, tb = ea["teams"], eb["teams"]
+    if rec is not None:
+        ma, mb = rec["morale"]
+        if "units" in rec:
+            if a == 0:
+                ta = rec["units"]
+            else:
+                tb = rec["units"]
+    else:
+        own = int(row["morale"]) if row is not None else 0
+        ma = own if int(ea["rank"]) == 0 else 0
+        mb = own if int(eb["rank"]) == 0 else 0
+    res = registry.message_class("MagicEliminationReportRes")(
+        attacker_id=owner_of(ea, pid), attacker_name=str(ea["name"]), attacker_morale=ma,
+        attacker_win_times=0, defender_id=owner_of(eb, pid), defender_name=str(eb["name"]),
+        defender_morale=mb, defender_win_times=0, final_result=0,
+        match_index=int(match_index), fight_time=seconds_of_day(when))
+    bouts_ = rec["bouts"] if rec is not None else None
+    res.attacker_team.extend(magic_team(registry, cfg, ta, bouts_, "a"))
+    res.defender_team.extend(magic_team(registry, cfg, tb, bouts_, "b"))
+    if rec is not None:
+        res.final_result = 1 if rec["a_won"] else 2
+        res.attacker_win_times, res.defender_win_times = rec["a_wins"], rec["b_wins"]
+        res.fight_results.extend(bool(x["a_won"]) for x in rec["bouts"])
+        res.reports.extend(float(r) for r in rec.get("reports", [0] * len(rec["bouts"])))
+    fill_required(res)
+    return res
+
+
+def prev_views(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+               prev_ed: str):
+    """(elimination_table, final_info) of a stored past edition, read without
+    forming or resolving; None when no row exists."""
+    ed = _ed(conn, pid, prev_ed) if prev_ed else None
+    if ed is None:
+        return None
+    return elimination(registry, cfg, pid, None, ed), final_info(registry, cfg, pid, None, ed)
+
+
+# -- line-ups (O-W11-8) --------------------------------------------------------------
+
+
+def _unit_set(ints: list[int]) -> set[tuple[int, int]]:
+    size = tournament.HERO_SLOTS + 1
+    return {(2 if i % size == 0 else 1, int(e)) for i, e in enumerate(ints) if int(e)}
+
+
+def check_lineup(conn: sqlite3.Connection, pid: int, ints, signed=None) -> tuple[int, str]:
+    """(status, why) of a 21-int line-up; (0, '') when valid. `signed` (the
+    frozen 21 ints) limits a knock-out change to the signed units."""
+    try:
+        ints = [int(x) for x in ints]
+    except (TypeError, ValueError):
+        return STATUS_BAD_LINEUP, "not integers"
+    need = tournament.TEAMS * (tournament.HERO_SLOTS + 1)
+    if len(ints) != need:
+        return STATUS_BAD_LINEUP, f"{len(ints)} ints, not {need}"
+    zeros = sum(1 for x in ints if x == 0)
+    if zeros > MAX_ZEROS:
+        return STATUS_BAD_LINEUP, f"{zeros} empty slots, at most {MAX_ZEROS}"
+    status, why = tournament.check_teams(conn, pid, tournament.teams_from_units(ints))
+    if status == tournament.STATUS_BAD_LINEUP:
+        return STATUS_BAD_LINEUP, why
+    if status:
+        return status, why
+    if signed is not None:
+        extra = _unit_set(ints) - _unit_set([int(x) for x in signed])
+        if extra:
+            return STATUS_BAD_LINEUP, f"units {sorted(e for _k, e in extra)} were not signed up"
+    return STATUS_OK, ""
+
+
+# -- the state push (O-W11-11) -------------------------------------------------------
+
+
+def state_push(registry: Registry, cfg: Config, session: Session, now: float) -> bool:
+    """Queue 153_2026 iff the session holds a reference state (set by
+    153_2001 or a previous push) and the state changed; update it."""
+    if "magic_state" not in session.data:
+        return False
+    state = season(cfg, now).state
+    if int(session.data["magic_state"]) == state:
+        return False
+    msg = registry.message_class("MagicSeasonRes")(magic_state=state)
+    fill_required(msg)
+    session.queue(*MAGIC_SEASON_PUSH, msg)
+    session.data["magic_state"] = state
+    return True

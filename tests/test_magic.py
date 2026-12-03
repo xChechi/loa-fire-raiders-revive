@@ -385,6 +385,16 @@ def test_reports_read_the_entrant_snapshot_after_an_arena_refresh(reg, cfg, conn
     assert ed["entrants"] == before
     bot = json.loads(before)[1]
     assert bot["level"] == 75 and bot["name"].endswith(f" {bot['rank']}")
+    # The report of every round reads the snapshot: the same before and after.
+    reports = [magic.group_report(reg, cfg, pid, ed, r, at(5, 18, 5)) for r in range(1, 16)]
+    snap = json.loads(before)
+    for r, rep in zip(json.loads(ed["own_matches"]), reports):
+        opp = snap[r["opp"]]
+        assert rep.defender_name == opp["name"]
+        assert rep.defender_id == bots.BOT_OBJ_BASE + opp["rank"]
+        assert [t.level for t in rep.defender_team if t.entry] == [75] * 18
+        assert sum(t.ability for t in rep.defender_team) == sum(
+            u["power"] for team in opp["teams"] for u in team)
 
 
 def test_form_with_an_unowned_signed_hero_does_not_raise(reg, cfg, conn, pid):
@@ -405,6 +415,10 @@ def test_form_with_an_unowned_signed_hero_does_not_raise(reg, cfg, conn, pid):
             mine_won = b["a_won"] if m["self_a"] else not b["a_won"]
             assert mine_won is False
     assert _count(conn, "fight_reports") == 45
+    rep = magic.group_report(reg, cfg, pid, ed, 1, at(5, 14, 30))
+    assert len(rep.attacker_team) == 21 and len(rep.defender_team) == 21
+    assert all(t.entry == 0 and t.type == 0 for t in rep.attacker_team)
+    assert rep.final_result == 2 and list(rep.fight_results) == [False] * 3
 
 
 def test_non_joined_player_gets_an_edition_with_128_bots(reg, cfg, conn, pid, monkeypatch,
@@ -515,3 +529,389 @@ def test_failed_mail_rolls_back(reg, cfg, conn, pid, monkeypatch, template):
     assert _count(conn, "magic_editions") == 0
     assert _count(conn, "fight_reports") == 0
     assert _mails(conn, pid) == []
+
+
+# == A3b: morale, the bracket, views and reports =====================================
+
+STRONG = 1_000_000
+
+
+def _strong_if_full(teams):
+    """The player's power: strong with two heroes in team 1, else 1."""
+    return STRONG if teams and int(teams[0]["heros"][1]) else 1
+
+
+def _weaken(cfg, conn, pid):
+    """Keep one hero per team (a subset of the signed set)."""
+    lu = _lineup(cfg)
+    for k in range(3):
+        for j in range(2, 7):
+            lu[k * 7 + j] = 0
+    _set(conn, pid, lineup=json.dumps(lu))
+
+
+def _ko(ed):
+    return json.loads(ed["ko"])
+
+
+def test_morale_bonus_is_marginal(cfg):
+    from fractions import Fraction as F
+    assert magic.morale_bonus(cfg, 0) == 0
+    assert magic.morale_bonus(cfg, 10) == F(1, 20)
+    assert magic.morale_bonus(cfg, 30) == F(3, 20)
+    assert magic.morale_bonus(cfg, 50) == F(23, 100)
+    assert magic.morale_bonus(cfg, 100) == F(7, 20)
+
+
+def test_inspire_price_by_tier(cfg):
+    assert [magic.inspire_price(cfg, m) for m in (0, 10, 20, 90, 100)] == [
+        2000, 2000, 2500, 4000, 0]
+    assert sum(magic.inspire_price(cfg, 10 * k) for k in range(10)) == 30000
+    assert magic.morale_max(cfg) == 100 and magic.morale_step(cfg) == 10
+
+
+def test_packets_per_inspire_is_the_stock_value(cfg):
+    assert magic.PACKETS_PER_INSPIRE == int(cfg.variable("MAGIC_PLAYOFF_INSPIRE").split(",")[3])
+
+
+def test_ko_morale_turns_the_match(cfg):
+    for morale, wins, power in ((0, 0, 100000), (30, 0, 115000), (50, 3, 123000),
+                                (100, 3, 135000)):
+        bonus = magic.morale_bonus(cfg, morale)
+        assert 100000 * (1 + bonus) == power
+        m = magic.match([100000] * 3, [120000] * 3, [5] * 3, [5] * 3, bonus_a=bonus)
+        assert m["a_wins"] == wins, morale
+
+
+def test_bracket_pairs_and_ranks(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    magic.load(reg, conn, cfg, pid, at(4, 12))
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    ko = _ko(ed)
+    entrants = json.loads(ed["entrants"])
+    br = ko["bracket"]
+    assert len(br) == 32 and len(ko["rounds"]) == 1
+    # round 0 pairs (2i, 2i+1); bot power 100000 - rank, so the lower rank wins
+    for i, m in enumerate(ko["matches"][0]):
+        assert (m["a"], m["b"]) == (br[2 * i], br[2 * i + 1])
+        lower = min(m["a"], m["b"], key=lambda x: entrants[x]["rank"])
+        assert ko["rounds"][0][i] == lower
+    el = magic.elimination(reg, cfg, pid, row, ed)
+    ranks = {r.position: r.rank for r in list(el.top_table) + list(el.bottom_table)}
+    winners = {br.index(w) for w in ko["rounds"][0]}
+    assert {p for p, r in ranks.items() if r == 16} == winners
+    assert {p for p, r in ranks.items() if r == 32} == set(range(32)) - winners
+    assert (el.next_match_index, el.next_match_time) == (1, 72900)
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 21, 30))
+    ko = _ko(ed)
+    assert [len(r) for r in ko["rounds"]] == [16, 8, 4, 2] and "final" in ko
+    el = magic.elimination(reg, cfg, pid, row, ed)
+    ranks = sorted(r.rank for r in list(el.top_table) + list(el.bottom_table))
+    assert ranks == [1, 2, 4, 4] + [8] * 4 + [16] * 8 + [32] * 16
+    assert el.next_match_index == 5
+    champ = min(br, key=lambda x: entrants[x]["rank"])
+    assert ko["final"]["a_won"] == (ko["final"]["a"] == champ)
+
+
+def test_resolve_ko_uses_the_line_up_at_resolution_time(reg, cfg, conn, pid, monkeypatch,
+                                                        template):
+    fixed(monkeypatch, template, self_power=_strong_if_full)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    assert magic.still_in(ed, pid, at(5, 20)) and ed["final_rank"] == 0
+    _weaken(cfg, conn, pid)                           # after round 0, before round 1
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 15))
+    ko = _ko(ed)
+    k, s = ko["own"][-1]
+    mine = ko["matches"][k][s]
+    assert k == 1 and mine["power"] == [1, 1, 1]
+    assert ko["matches"][0][ko["own"][0][1]]["power"] == [STRONG] * 3
+    assert ed["final_rank"] == 16
+    assert not magic.still_in(ed, pid, at(5, 20, 15))
+
+
+def test_resolve_ko_never_re_resolves_a_round(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template, self_power=_strong_if_full)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    before, reports = ed["ko"], _count(conn, "fight_reports")
+    _weaken(cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 10))
+    assert ed["ko"] == before and _count(conn, "fight_reports") == reports
+
+
+def test_own_ko_match_saves_three_reports_of_type_32(reg, cfg, conn, pid, monkeypatch,
+                                                     template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    assert _count(conn, "fight_reports") == 45
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    ko = _ko(ed)
+    assert ko["own"] == [[0, ko["bracket"].index(0) // 2]]
+    rids = ko["matches"][0][ko["own"][0][1]]["reports"]
+    assert len(rids) == 3 and _count(conn, "fight_reports") == 48
+    types = {r["fight_type"] for r in conn.execute(
+        f"SELECT fight_type FROM fight_reports WHERE id IN ({','.join('?' * 3)})", rids)}
+    assert types == {32}
+
+
+def test_failed_resolution_rolls_back(reg, cfg, conn, pid, monkeypatch, template):
+    from server.modules import fightreport
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    before, row_before = _ed(conn, pid)["ko"], dict(_row(conn, pid))
+
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(fightreport, "save", boom)
+    with pytest.raises(RuntimeError):
+        magic.load(reg, conn, cfg, pid, at(5, 20, 5))
+    assert _ed(conn, pid)["ko"] == before and dict(_row(conn, pid)) == row_before
+    assert _count(conn, "fight_reports") == 45 and _mails(conn, pid) == []
+
+
+def test_magic_team_has_21_entries_and_angel_info_entry(reg, cfg, template):
+    units = [template] * 3
+    team = magic.magic_team(reg, cfg, units, None, "a")
+    assert len(team) == 21
+    angel = next(u for u in template if u["type"] == 2)
+    info = cfg.angel_by_star(angel["entry"], angel["star"])["entry"]
+    for k in range(3):
+        seven = team[k * 7:(k + 1) * 7]
+        assert seven[0].type == 2 and seven[0].entry == int(info)
+        assert [t.type for t in seven[1:6]] == [1] * 5
+        assert (seven[6].entry, seven[6].type, seven[6].ability) == (0, 0, 0)
+        assert not any(t.dead for t in seven)
+    b = magic.bout(100000, 60000, 5, 5)                  # A wins, alive 2
+    b.update(p_a=100000, p_b=60000, n_a=5, n_b=5)
+    win = magic.magic_team(reg, cfg, units, [b] * 3, "a")
+    lose = magic.magic_team(reg, cfg, units, [b] * 3, "b")
+    for k in range(3):
+        w, lo = win[k * 7 + 1:k * 7 + 6], lose[k * 7 + 1:k * 7 + 6]
+        assert sum(t.dead for t in w) == 3 and all(t.dead for t in lo)
+        assert sum(t.kill_num for t in w) == 5 and sum(t.kill_num for t in lo) == 3
+        assert sum(t.damage for t in w) == 60000 and sum(t.damage for t in lo) == 60000
+        assert not win[k * 7].dead and lose[k * 7].dead       # the angels
+
+
+def test_group_table_hides_future_rounds(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    gt = magic.group_table(reg, cfg, pid, ed, at(5, 14, 45))
+    assert len(gt.records) == 15 and len(gt.grouptableladderrecord) == 16
+    assert [r.fight_result for r in gt.records[:3]] == [1, 1, 0]
+    assert all(r.fight_result == 0 and r.score == 0 for r in gt.records[2:])
+    # a dominant win: alive = (10 x (P - p) + P) // 2P = 5 per bout -> 10, so 30 a match
+    assert (gt.records[0].win_times, gt.records[0].lose_times, gt.records[0].score) == (3, 0, 30)
+    assert gt.records[0].fight_time == 52200
+    assert (gt.group_score, gt.group_rank, gt.group_global_rank) == (60, 1, 1)
+    assert (gt.group_next_index, gt.group_next_time) == (3, 53400)
+    done = magic.group_table(reg, cfg, pid, ed, at(5, 17))
+    assert (done.group_next_index, done.group_next_time) == (0, 0)
+    assert [r.rank for r in done.grouptableladderrecord] == list(range(1, 17))
+    assert done.group_rank == ed["group_rank"] == 1
+
+
+def test_group_table_not_joined_is_empty(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    gt = magic.group_table(reg, cfg, pid, ed, at(5, 15))
+    assert len(gt.records) == 0 and len(gt.grouptableladderrecord) == 0
+
+
+def test_elimination_positions_and_halves(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    el = magic.elimination(reg, cfg, pid, row, ed)
+    assert [r.position for r in el.top_table] == list(range(16))
+    assert [r.position for r in el.bottom_table] == list(range(16, 32))
+    cells = list(el.top_table) + list(el.bottom_table)
+    assert all(r.rank == 32 and r.district == 1 for r in cells)
+    assert (el.next_match_index, el.next_match_time) == (0, 72000)
+    assert (el.morale, el.morale_diamond, el.morale_max) == (0, 2000, 100)
+    assert all((r.red_packets, r.red_packets_rest, r.get_red_packet) == (5, 5, True)
+               for r in cells)
+
+
+def test_ko_report_screen_index_is_global(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    entrants, br = json.loads(ed["entrants"]), _ko(ed)["bracket"]
+    rep = magic.ko_report(reg, cfg, pid, row, ed, 0, 8)
+    assert rep.attacker_id == bots.BOT_OBJ_BASE + entrants[br[16]]["rank"]
+    assert rep.defender_id == bots.BOT_OBJ_BASE + entrants[br[17]]["rank"]
+    assert rep.final_result == 0 and len(rep.reports) == 0
+    assert (rep.attacker_morale, rep.defender_morale) == (0, 0)
+    assert len(rep.attacker_team) == len(rep.defender_team) == 21
+    assert rep.fight_time == 72000
+    with pytest.raises(ValueError):
+        magic.ko_report(reg, cfg, pid, row, ed, 0, 16)
+    with pytest.raises(ValueError):
+        magic.ko_report(reg, cfg, pid, row, ed, 1, 0)        # round 1's pairs not known yet
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 1))
+    rep = magic.ko_report(reg, cfg, pid, row, ed, 0, 8)
+    assert rep.final_result in (1, 2) and list(rep.reports) == [0, 0, 0]
+    assert len(rep.fight_results) == 3
+
+
+def test_final_report_unplayed_is_not_built(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 21))
+    assert len(_ko(ed)["rounds"]) == 4
+    with pytest.raises(ValueError):
+        magic.ko_report(reg, cfg, pid, row, ed, 4, 0)
+    fi = magic.final_info(reg, cfg, pid, row, ed)
+    assert fi.champion == 0 and fi.player1 and fi.player2 and fi.fight_time == 77400
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 21, 30))
+    rep = magic.ko_report(reg, cfg, pid, row, ed, 4, 0)
+    assert rep.final_result in (1, 2) and rep.match_index == 4
+    assert magic.final_info(reg, cfg, pid, row, ed).champion in (1, 2)
+
+
+def test_check_lineup_full_rule_and_codes(cfg, conn, pid):
+    ok = _lineup(cfg)
+    assert magic.check_lineup(conn, pid, ok) == (0, "")
+    four = list(ok)
+    four[2] = 0                                          # 3 empty slots + 1 = 4 zeros
+    assert magic.check_lineup(conn, pid, four)[0] == 338127
+    assert magic.check_lineup(conn, pid, ok[:20])[0] == 338127
+    reuse = list(ok)
+    reuse[8] = ok[1]
+    assert magic.check_lineup(conn, pid, reuse)[0] == 338127
+    unowned = list(ok)
+    unowned[1] = 999999
+    assert magic.check_lineup(conn, pid, unowned)[0] == 327941
+    no_angel = list(ok)
+    no_angel[0] = 799999
+    assert magic.check_lineup(conn, pid, no_angel)[0] == 328457
+    # knock-out: only units of the signed set
+    extra = _hero_entries(cfg)[15]
+    outside = list(ok)
+    outside[1] = extra
+    assert magic.check_lineup(conn, pid, outside)[0] == 0
+    assert magic.check_lineup(conn, pid, outside, signed=ok)[0] == 338127
+    swapped = list(ok)
+    swapped[1], swapped[8] = ok[8], ok[1]
+    assert magic.check_lineup(conn, pid, swapped, signed=ok) == (0, "")
+
+
+def test_state_push_only_on_change(reg, cfg):
+    from server.net.server import Session
+    s = Session(writer=None, peer="t", bound_port=0)
+    assert magic.state_push(reg, cfg, s, at(5, 14)) is False and s.outbox == []
+    s.data["magic_state"] = 0
+    assert magic.state_push(reg, cfg, s, at(5, 13)) is False and s.outbox == []
+    assert magic.state_push(reg, cfg, s, at(5, 14)) is True
+    assert [(sv, cmd, m.magic_state) for sv, cmd, m in s.outbox] == [(153, 2026, 1)]
+    assert s.data["magic_state"] == 1
+    assert magic.state_push(reg, cfg, s, at(5, 14, 1)) is False and len(s.outbox) == 1
+
+
+def test_qualified_flags_the_32_only(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    assert magic.qualified(ed, pid) and not magic.qualified(ed, pid + 1)
+
+
+def test_not_qualified_when_weak(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template, self_power=lambda teams: 1)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 30))
+    assert not magic.qualified(ed, pid) and not magic.still_in(ed, pid, at(5, 20, 30))
+    assert ed["final_rank"] == 0
+
+
+def test_still_in_ends_at_the_first_lost_round(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template, self_power=_strong_if_full)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    assert magic.still_in(ed, pid, at(5, 18, 5))
+    magic.load(reg, conn, cfg, pid, at(5, 20))
+    _weaken(cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 15))
+    assert magic.still_in(ed, pid, at(5, 20, 14))       # round 1 not yet fought then
+    assert not magic.still_in(ed, pid, at(5, 20, 15))
+
+
+def test_packet_carriers_are_the_bot_qualifiers_and_finalists(reg, cfg, conn, pid,
+                                                              monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    entrants, br = json.loads(ed["entrants"]), _ko(ed)["bracket"]
+    c1 = magic.packet_carriers(ed, magic.CATALOG_KO)
+    assert pid not in c1 and len(c1) == 31
+    assert c1 == {bots.BOT_OBJ_BASE + entrants[i]["rank"] for i in br if i != 0}
+    assert magic.packet_carriers(ed, magic.CATALOG_FINAL) == set()
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 21))
+    finalists = _ko(ed)["rounds"][3]
+    assert 0 in finalists                                # the dominant player
+    c2 = magic.packet_carriers(ed, magic.CATALOG_FINAL)
+    assert c2 == {bots.BOT_OBJ_BASE + entrants[i]["rank"] for i in finalists if i != 0}
+    assert len(c2) == 1 and pid not in c2
+
+
+def test_packets_rest_drops_by_one_after_a_grab(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid, inspires=2)
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    carrier = sorted(magic.packet_carriers(ed, 1))[0]
+    assert magic.packets_rest(row, ed, carrier, 1) == 5
+    assert magic.packets_rest(row, ed, carrier, 2) == 0          # not a finalist
+    assert magic.packets_rest(row, ed, pid, 1) == 10             # 5 x inspires
+    assert magic.packets_rest(row, ed, 7, 1) == 0                # not a carrier
+    _set(conn, pid, grabbed=json.dumps([f"1:{carrier}"]))
+    row = _row(conn, pid)
+    assert magic.packets_rest(row, ed, carrier, 1) == 4
+    el = magic.elimination(reg, cfg, pid, row, ed)
+    cells = list(el.top_table) + list(el.bottom_table)
+    cell = next(r for r in cells if r.owner == carrier)
+    assert (cell.red_packets, cell.red_packets_rest, cell.get_red_packet) == (5, 4, False)
+    me = next(r for r in cells if r.owner == pid)
+    assert (me.red_packets, me.red_packets_rest, me.get_red_packet) == (10, 10, False)
+
+
+def test_prev_views_read_the_stored_edition(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 12))      # catch-up, then edition 12-12
+    assert (row["prev_edition"], row["prev_join"]) == (E, 1)
+
+    def boom(*a, **k):
+        raise AssertionError("built an entrant")
+
+    monkeypatch.setattr(magic, "_entrant", boom)
+    monkeypatch.setattr(bots, "bot", boom)
+    el, fi = magic.prev_views(reg, conn, cfg, pid, row["prev_edition"])
+    assert len(el.top_table) == len(el.bottom_table) == 16 and el.next_match_index == 5
+    assert fi.champion in (1, 2)
+    assert pid == (fi.player1 if fi.champion == 1 else fi.player2)   # the player won
+    cells = list(el.top_table) + list(el.bottom_table)
+    assert not any(r.get_red_packet for r in cells)
+    assert magic.prev_views(reg, conn, cfg, pid, "2026-11-28") is None
+
+
+def test_table_id_is_the_group_round_number(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    gt = magic.group_table(reg, cfg, pid, ed, at(5, 17))
+    assert [r.table_id for r in gt.records] == list(range(1, 16))
+    assert [r.match_index for r in gt.records] == list(range(1, 16))
+    rep = magic.group_report(reg, cfg, pid, ed, 3, at(5, 17))
+    assert rep.match_index == 3 and rep.fight_time == 52200 + 2 * 600
+    assert rep.final_result == 1 and len(rep.reports) == 3
+    assert list(rep.attacker_score) == [10, 10, 10] and rep.score == 30
+    future = magic.group_report(reg, cfg, pid, ed, 15, at(5, 15))
+    assert future.final_result == 0 and len(future.reports) == 0
+    for bad in (0, 16):
+        with pytest.raises(ValueError):
+            magic.group_report(reg, cfg, pid, ed, bad, at(5, 17))
