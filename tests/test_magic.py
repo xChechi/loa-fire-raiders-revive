@@ -816,6 +816,18 @@ def test_final_report_unplayed_is_not_built(reg, cfg, conn, pid, monkeypatch, te
     assert magic.final_info(reg, cfg, pid, row, ed).champion in (1, 2)
 
 
+def test_ko_match_refusals_raise_nofight():
+    assert issubclass(magic.NoFight, ValueError)
+    ko = {"bracket": list(range(32)), "rounds": [list(range(0, 32, 2))], "matches": [[{}] * 16]}
+    for k, s in ((5, 0),            # no such round
+                 (0, 16), (1, 8),   # screens past the round's pairs
+                 (2, 0),            # round 2's pairs not known yet
+                 (4, 0), (4, 1)):   # the unplayed final
+        with pytest.raises(magic.NoFight):
+            magic._ko_match(ko, k, s)
+    assert magic._ko_match(ko, 0, 8)[:2] == (16, 17)
+
+
 def test_check_lineup_full_rule_and_codes(cfg, conn, pid):
     ok = _lineup(cfg)
     assert magic.check_lineup(conn, pid, ok) == (0, "")

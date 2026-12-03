@@ -1164,24 +1164,29 @@ def final_info(registry: Registry, cfg: Config, pid: int, row: sqlite3.Row | Non
     return msg
 
 
+class NoFight(ValueError):
+    """A knock-out pair the client asked for that has no fight to show (an
+    unknown round or screen, or the unplayed final); 153_2019 answers 338132."""
+
+
 def _ko_match(ko: dict, match_index: int, screen_index: int) -> tuple[int, int, dict | None]:
     """(a, b, the stored match or None) of a knock-out pair; screen_index is
-    global across the halves. Raises ValueError for an unknown pair or an
+    global across the halves. Raises NoFight for an unknown pair or an
     unplayed final."""
     k, s = int(match_index), int(screen_index)
     rounds = ko.get("rounds", [])
     if not 0 <= k <= 4:
-        raise ValueError(f"no knock-out round {k}")
+        raise NoFight(f"no knock-out round {k}")
     if k == 4:
         if s != 0 or "final" not in ko:
-            raise ValueError("the final is not played")
+            raise NoFight("the final is not played")
         f = ko["final"]
         return f["a"], f["b"], f
     if k > len(rounds):
-        raise ValueError(f"knock-out round {k} has no known pairs")
+        raise NoFight(f"knock-out round {k} has no known pairs")
     field = ko["bracket"] if k == 0 else rounds[k - 1]
     if not 0 <= s < len(field) // 2:
-        raise ValueError(f"knock-out round {k} has no screen {s}")
+        raise NoFight(f"knock-out round {k} has no screen {s}")
     matches = ko.get("matches", [])
     return field[2 * s], field[2 * s + 1], matches[k][s] if k < len(matches) else None
 
