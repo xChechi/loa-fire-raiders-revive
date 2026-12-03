@@ -466,6 +466,32 @@ def test_failed_elimination_rolls_back_the_resolution(world, reg, cfg, fixed, mo
     assert row["group_mailed"] == 0
 
 
+def test_report_config_fault_raises_and_rolls_back(world, reg, cfg, fixed, monkeypatch):
+    w = world()
+    _join(w, reg, cfg)
+    magic.load(reg, w.conn, cfg, w.pid, at(5, 14))    # formed: 45 group reports
+    before = _ed(w)["ko"]
+    reports = _count(w.conn, "fight_reports")
+    real, calls = magic.ko_round_times, []
+
+    def faulty(*a, **k):
+        """The load's resolution reads the times; the report's read is the fault."""
+        calls.append(1)
+        if len(calls) > 1:
+            raise ValueError("variables.MAGIC_ELIMINATION_INTERVAL is corrupt")
+        return real(*a, **k)
+
+    monkeypatch.setattr(magic, "ko_round_times", faulty)
+    _at(w, at(5, 20, 5))                              # load resolves round 0 and mails 101500
+    with pytest.raises(ValueError, match="corrupt"):
+        _report(w, reg, 0, 0)
+    assert len(calls) == 2
+    assert w.session.reply_status == 0               # not answered as a refusal
+    assert w.session.outbox == []
+    assert _ed(w)["ko"] == before
+    assert _count(w.conn, "fight_reports") == reports and _count(w.conn, "mails") == 0
+
+
 def test_load_mail_queues_mail_arrived(world, reg, cfg, fixed):
     w = world()
     _join(w, reg, cfg)

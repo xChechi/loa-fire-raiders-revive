@@ -43,7 +43,8 @@ States (O-W11-1): 153_2015 answers in 3-6, 153_2017 in 5-6, both else 338128.
 153_2019 answers the current edition in 3-6 (a pair not yet fought has
 final_result 0 with both teams and morale) and, in 0 and 99, the previous
 edition's stored bracket when prev_join is set (the 上届回顾 tab); else
-338128. An unknown pair or the unplayed final is 338132.
+338128. An unknown pair or the unplayed final (magic.NoFight) is 338132;
+any other error rolls back and propagates.
 
 Refusals (no Magic*Res has a status field, so they go in the header through
 session.reply_status with an empty Res; language.db opened read-only
@@ -75,11 +76,6 @@ log = logging.getLogger("loa.magicko")
 KO_STATES = (magic.STATE_KO_PREP, magic.STATE_KO, magic.STATE_FINAL_PREP, magic.STATE_FINAL)
 FINAL_STATES = (magic.STATE_FINAL_PREP, magic.STATE_FINAL)
 REVIEW_STATES = (magic.STATE_SIGNUP, magic.STATE_OFF)   # the 上届回顾 tab
-
-
-def _prev_ed(conn: sqlite3.Connection, pid: int, row: sqlite3.Row) -> sqlite3.Row | None:
-    """The previous edition's stored row (to become magic.edition_row, A3c)."""
-    return magic._ed(conn, pid, str(row["prev_edition"]))
 
 
 def handlers(
@@ -154,14 +150,15 @@ def handlers(
                 view_row, view_ed = row, ed
             elif s.state in REVIEW_STATES and int(row["prev_join"]) and row["prev_edition"]:
                 # the previous edition as stored: read only, never formed or resolved
-                view_row, view_ed = None, _prev_ed(conn, pid, row)
+                view_row, view_ed = None, magic.edition_row(
+                    conn, pid, str(row["prev_edition"]))
             else:
                 return magic.STATUS_KO_CLOSED, f"state {s.state}, no review", None
             if view_ed is None:
                 return magic.STATUS_KO_CLOSED, f"state {s.state}, no stored edition", None
             try:
                 res = magic.ko_report(registry, cfg, pid, view_row, view_ed, mi, si)
-            except ValueError as exc:
+            except magic.NoFight as exc:      # any other ValueError fails loud
                 return magic.STATUS_NO_FIGHT, f"{{{mi}, {si}}}: {exc}", None
             return 0, "", res
 
