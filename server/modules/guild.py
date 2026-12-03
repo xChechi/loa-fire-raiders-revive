@@ -111,14 +111,29 @@ Activity (O-W5-7) and active rewards (5_2475 ActiveRewardReq):
   called by mystery.on_energy_spent, keeps its share in
   guild_daily.energy_activity (sent as level_activity_val); the arena cap
   applies to activity - energy_activity. The angel source stays 0.
-- The guild's exp is its members' activity; guild_level_info.exp is the exp
-  to the next level (0 at the top), up to GUILD_MAX_LEVEL.
-- SociatyMainAwardPanel reads guild.tdy_total_actives and the player's
-  member.active_reward bits (bit index = row - 1) against
-  guild_active_reward_info.active_val (SociatyMainAwardPanel.lua:24-39,
-  138-180); the box sends 5_2475 {index = row - 1} and the 5_2476 listener
+- Empty seats mirror the player (plan B2 Wave 10 B1, O-W5-7 -> O-W10-1). A
+  guild of one could not level: its sources give at most 1,300 a day against
+  57,500 exp to level 15. guild_level_info (50 rows: entry, level, exp,
+  max_member) gives the exp to the next level (500 at level 1, +500 a level
+  to 5000 at 10, 6000-9000 at 11-14, 10000 at 15, ..., 0 at 50 = the top)
+  and max_member (25 at levels 1-2, +1 every two levels: 32 at 15, 35 at
+  22, 40 at 30). Each add credits added x max_member of the guild's level
+  read BEFORE the add (the player's seat plus max_member - 1 empty ones) to
+  guilds.exp, with its level steps up to GUILD_MAX_LEVEL (no cap, O-W10-3),
+  and the same to guild_daily.guild_activity, the day's guild total. The
+  player's activity, energy_activity, the 500 / 800 daily caps and task
+  14060 stay personal. The 人员增加 research (+1 member) is not counted, as
+  member_max ignores it. Only activity earned after Wave 10 is mirrored.
+- SociatyMainAwardPanel reads guild.tdy_total_actives (ClientGuildBase,
+  allProtos.proto:8306) and the player's member.active_reward bits (bit
+  index = row - 1) against guild_active_reward_info.active_val (10000 ->
+  1330000, 20000 -> 1330100, 40000 -> 1330200; SociatyMainAwardPanel.lua:
+  24-39, 138-180, a box lights at tdy_total_actives >= active_val, :31,
+  146-147); the box sends 5_2475 {index = row - 1} and the 5_2476 listener
   shows resData.reward and sets bit `index` (SociatyMainAwardBox.lua:
-  118-137).
+  118-137). _base sends guild_activity as tdy_total_actives, and 5_2475
+  checks the same total (O-W10-2), so the server pays what the panel
+  lights.
 - 5_2417 QueryGuildMallReq is the hall's own view (SociatyMain.lua:186,
   209-219): QueryGuildMallRes {guild}.
 
@@ -242,7 +257,7 @@ def daily(conn: sqlite3.Connection, pid: int, now: float | None = None) -> dict:
     day = today(now)
     row = conn.execute("SELECT * FROM guild_daily WHERE player_id = ?", (int(pid),)).fetchone()
     out = {"gold_donations": 0, "diamond_donations": 0, "activity": 0, "active_rewards": 0,
-           "energy_activity": 0}
+           "energy_activity": 0, "guild_activity": 0}
     if row is not None and row["day"] == day:
         out = {key: int(row[key]) for key in out}
     return out
@@ -251,14 +266,17 @@ def daily(conn: sqlite3.Connection, pid: int, now: float | None = None) -> dict:
 def _save_daily(conn: sqlite3.Connection, pid: int, counters: dict, now: float | None) -> None:
     conn.execute(
         "INSERT INTO guild_daily (player_id, day, gold_donations, diamond_donations,"
-        " activity, active_rewards, energy_activity) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        " activity, active_rewards, energy_activity, guild_activity)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(player_id)"
         " DO UPDATE SET day = excluded.day, gold_donations = excluded.gold_donations,"
         " diamond_donations = excluded.diamond_donations, activity = excluded.activity,"
         " active_rewards = excluded.active_rewards,"
-        " energy_activity = excluded.energy_activity",
+        " energy_activity = excluded.energy_activity,"
+        " guild_activity = excluded.guild_activity",
         (int(pid), today(now), counters["gold_donations"], counters["diamond_donations"],
-         counters["activity"], counters["active_rewards"], counters["energy_activity"]),
+         counters["activity"], counters["active_rewards"], counters["energy_activity"],
+         counters["guild_activity"]),
     )
 
 
@@ -294,14 +312,21 @@ def add_arena_score(
     if not added:
         return 0
     counters["activity"] += added
-    level, exp = _add_guild_exp(conn, cfg, pid, guild_id, added)
-    _save_daily(conn, pid, counters, now)             # after every raise above
-    if commit:
-        conn.commit()
+    try:
+        level, exp, credited = _add_guild_exp(conn, cfg, pid, guild_id, added)
+        counters["guild_activity"] += credited
+        _save_daily(conn, pid, counters, now)
+        if commit:
+            conn.commit()
+    except Exception:
+        if commit:
+            conn.rollback()
+        raise
     events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
                 commit=commit)
-    log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d level %d exp %d",
-             pid, score, added, counters["activity"], guild_id, level, exp)
+    log.info("player %d: %d arena points, +%d guild activity (%d today); guild %d credited %d"
+             " (x%d seats, %d today) level %d exp %d", pid, score, added, counters["activity"],
+             guild_id, credited, credited // added, counters["guild_activity"], level, exp)
     return added
 
 
@@ -328,29 +353,40 @@ def add_energy_activity(
         return 0
     counters["activity"] += added
     counters["energy_activity"] += added
-    level, exp = _add_guild_exp(conn, cfg, pid, guild_id, added)
-    _save_daily(conn, pid, counters, now)             # after every raise above
-    if commit:
-        conn.commit()
+    try:
+        level, exp, credited = _add_guild_exp(conn, cfg, pid, guild_id, added)
+        counters["guild_activity"] += credited
+        _save_daily(conn, pid, counters, now)
+        if commit:
+            conn.commit()
+    except Exception:
+        if commit:
+            conn.rollback()
+        raise
     events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_ACTIVITY, n=added, now=now,
                 commit=commit)
     log.info("player %d: %d energy spent, +%d guild activity (%d today, %d from energy);"
-             " guild %d level %d exp %d", pid, energy, added, counters["activity"],
-             counters["energy_activity"], guild_id, level, exp)
+             " guild %d credited %d (x%d seats, %d today) level %d exp %d", pid, energy, added,
+             counters["activity"], counters["energy_activity"], guild_id, credited,
+             credited // added, counters["guild_activity"], level, exp)
     return added
 
 
 def _add_guild_exp(
     conn: sqlite3.Connection, cfg: Config, pid: int, guild_id: int, added: int,
-) -> tuple[int, int]:
-    """Add `added` exp to the guild, step its level up through
-    guild_level_info (exp to the next level, 0 at the top) up to
-    GUILD_MAX_LEVEL, store it and return (level, exp). Every raise comes
-    before the one write."""
+) -> tuple[int, int, int]:
+    """O-W10-1: credit `added` x max_member of the guild's level before the
+    add (the player's seat and the empty ones) to the guild's exp, step its
+    level up through guild_level_info (exp to the next level, 0 at the top)
+    up to GUILD_MAX_LEVEL, store it and return (level, exp, credited). Every
+    raise comes before the one write."""
     guild = conn.execute("SELECT level, exp FROM guilds WHERE id = ?", (guild_id,)).fetchone()
     if guild is None:
         raise KeyError(f"player {pid} names guild {guild_id}, which has no guilds row")
-    level, exp = int(guild["level"]), int(guild["exp"]) + added
+    level = int(guild["level"])
+    factor = int(cfg.guild_level(level)["max_member"])   # read before the level steps
+    credited = int(added) * factor
+    exp = int(guild["exp"]) + credited
     top = int(_var(cfg, "GUILD_MAX_LEVEL"))
     while level < top:
         need = int(cfg.guild_level(level)["exp"])
@@ -359,7 +395,7 @@ def _add_guild_exp(
         exp -= need
         level += 1
     conn.execute("UPDATE guilds SET level = ?, exp = ? WHERE id = ?", (level, exp, guild_id))
-    return level, exp
+    return level, exp, credited
 
 
 def handlers(
@@ -435,7 +471,7 @@ def handlers(
         msg.rank = 1
         msg.is_review = int(guild["is_review"])
         msg.review_lv = int(guild["review_lv"])
-        msg.tdy_total_actives = daily(conn, int(player["id"]), now_of())["activity"]
+        msg.tdy_total_actives = daily(conn, int(player["id"]), now_of())["guild_activity"]
         for building in cfg.guild_buildings():
             if int(building["unlock_level"]) <= level:
                 msg.buildings.add(
@@ -740,8 +776,9 @@ def handlers(
             _warn(name, STATUS_REWARD_NOT_REACHED, f"index {index} of {len(rows)}")
             return res
         need = int(rows[index]["active_val"])
-        if counters["activity"] < need:
-            _warn(name, STATUS_REWARD_NOT_REACHED, f"activity {counters['activity']} < {need}")
+        if counters["guild_activity"] < need:              # O-W10-2: the guild total
+            _warn(name, STATUS_REWARD_NOT_REACHED,
+                  f"guild activity {counters['guild_activity']} < {need}")
             return res
         if counters["active_rewards"] >> index & 1:
             _warn(name, STATUS_REWARD_CLAIMED, f"index {index}")

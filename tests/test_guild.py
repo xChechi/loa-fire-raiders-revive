@@ -377,15 +377,20 @@ def test_guild_levels_from_activity(reg, settings, cfg, world) -> None:
     _create(reg, h, session)
     # ARENA_SCORE_CALC_ACTIVITY 0.02 arena points make 1 activity: 2 points = 100
     assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 100
-    _guild_at(conn, pid, 1, 450)
+    # O-W10-1: 100 x max_member 25 (level 1) = 2500 -> 500 + 1000 = level 3, exp 1000
+    g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
+    assert (int(g["level"]), int(g["exp"])) == (3, 1000)
+    _guild_at(conn, pid, 1, 0)
     guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
     g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
-    assert (int(g["level"]), int(g["exp"])) == (2, 50)     # level 1 needs 500
-    # MAX_ARENA_SCORE_CALC_ACTIVITY 500 a day
+    assert (int(g["level"]), int(g["exp"])) == (3, 1000)
+    # MAX_ARENA_SCORE_CALC_ACTIVITY 500 a day; 300 at level 3 x 26 = 7800
     assert guild.add_arena_score(conn, cfg, reg, session, pid, 20, now=NOW) == 300
+    g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
+    assert (int(g["level"]), int(g["exp"])) == (6, 2800)
     assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 0
     view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
-    assert view.guild.tdy_total_actives == 500
+    assert view.guild.tdy_total_actives == 12800          # 2500 + 2500 + 7800
     assert (view.member.activity_val, view.member.arena_activity_val) == (500, 500)
     task = conn.execute(
         "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
@@ -406,9 +411,10 @@ def test_active_reward_once(reg, settings, cfg, world, caplog) -> None:
     with caplog.at_level(logging.WARNING, logger="loa.guild"):
         below = h[(5, 2475)](session, claim(index=0))
     assert "330245" in caplog.text and list(below.reward) == []
+    # O-W10-2: the guild total is read, not the player's own 400.
     conn.execute(
-        "INSERT OR REPLACE INTO guild_daily (player_id, day, activity) VALUES (?, ?, 10000)",
-        (pid, guild.today(NOW)))
+        "INSERT OR REPLACE INTO guild_daily (player_id, day, activity, guild_activity)"
+        " VALUES (?, ?, 400, 10000)", (pid, guild.today(NOW)))
     conn.commit()
     res = h[(5, 2475)](session, claim(index=0))
     assert res.index == 0 and len(res.reward) > 0
@@ -577,14 +583,15 @@ def test_arena_cap_ignores_energy_activity(reg, settings, cfg, world) -> None:
 
 
 def test_energy_activity_levels_the_guild(reg, settings, cfg, world) -> None:
-    """The level steps are add_arena_score's: guild level 1 needs 500 exp."""
+    """The level steps are add_arena_score's: guild level 1 needs 500 exp,
+    level 2 1000; 100 x 25 seats = 2500 from 450."""
     conn, pid, session = world
     h = _h(reg, settings, conn, cfg)
     _create(reg, h, session)
     _guild_at(conn, pid, 1, 450)
     assert guild.add_energy_activity(conn, cfg, reg, session, pid, 100, now=NOW) == 100
     g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
-    assert (int(g["level"]), int(g["exp"])) == (2, 50)
+    assert (int(g["level"]), int(g["exp"])) == (3, 1450)
 
 
 def test_member_row_splits_level_and_arena_activity(reg, settings, cfg, world) -> None:
@@ -596,10 +603,120 @@ def test_member_row_splits_level_and_arena_activity(reg, settings, cfg, world) -
     guild.add_energy_activity(conn, cfg, reg, session, pid, 120, now=NOW)
     guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
     view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
-    assert view.guild.tdy_total_actives == 220
+    # energy 120 x 25 = 3000 (level 4, exp 0), then arena 100 x 26 = 2600
+    assert view.guild.tdy_total_actives == 5600
     assert (view.member.activity_val, view.member.level_activity_val,
             view.member.arena_activity_val) == (220, 120, 100)
     view.SerializeToString()
+
+
+# --- Wave 10 B1: empty seats mirror the player (O-W10-1, O-W10-2) ------------
+
+def _guild_row(conn, pid):
+    g = conn.execute("SELECT level, exp FROM guilds WHERE owner = ?", (pid,)).fetchone()
+    return int(g["level"]), int(g["exp"])
+
+
+def test_activity_credits_max_member_times_to_the_guild(reg, settings, cfg, world) -> None:
+    """Level 1 has max_member 25: 100 activity credits 2500 to guilds.exp and
+    to the day's guild total."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 100
+    total = conn.execute("SELECT exp FROM guilds WHERE owner = ?", (pid,)).fetchone()[0]
+    assert total == 2500 - 500 - 1000                     # the level steps take 1500
+    assert guild.daily(conn, pid, NOW)["guild_activity"] == 2500
+    assert guild.daily(conn, pid, NOW)["activity"] == 100
+
+
+def test_mirror_factor_is_read_at_the_level_before_the_add(reg, settings, cfg, world) -> None:
+    """Level 14 (max_member 31), exp 6000: +100 credits 3100 -> 9100, level 14
+    needs 9000 -> level 15 (max_member 32 is not used), exp 100."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 14, 6000)
+    guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW)
+    assert _guild_row(conn, pid) == (15, 100)
+    assert guild.daily(conn, pid, NOW)["guild_activity"] == 3100
+
+
+def test_personal_caps_and_task_stay_unmirrored(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 20, now=NOW) == 500
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 800, now=NOW) == 800
+    assert guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW) == 0
+    assert guild.add_energy_activity(conn, cfg, reg, session, pid, 1, now=NOW) == 0
+    counters = guild.daily(conn, pid, NOW)
+    assert (counters["activity"], counters["energy_activity"]) == (1300, 800)
+    # 500 x 25 = 12500 (level 1 -> 7), then 800 x 28 (level 7) = 22400
+    assert counters["guild_activity"] == 34900
+    task = conn.execute(
+        "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
+    ).fetchone()
+    assert int(task["progress"]) == 600      # task 14060's goal, personal
+
+
+def test_guild_reaches_15_from_one_full_day_twice(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    for day in (NOW, NOW + 86400):
+        assert guild.add_arena_score(conn, cfg, reg, session, pid, 20, now=day) == 500
+        assert guild.add_energy_activity(conn, cfg, reg, session, pid, 800, now=day) == 800
+    assert _guild_row(conn, pid)[0] >= 15
+    view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert 19000 in {b.building for b in view.guild.buildings}     # the Academy, level 15
+
+
+def _seed_day(conn, pid, activity, guild_activity):
+    conn.execute(
+        "INSERT OR REPLACE INTO guild_daily (player_id, day, activity, guild_activity)"
+        " VALUES (?, ?, ?, ?)", (pid, guild.today(NOW), activity, guild_activity))
+    conn.commit()
+
+
+def test_active_reward_reads_the_guild_total(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _seed_day(conn, pid, 400, 10000)
+    res = h[(5, 2475)](session, reg.message_class("ActiveRewardReq")(index=0))
+    assert len(res.reward) > 0
+    assert guild.daily(conn, pid, NOW)["active_rewards"] == 1
+    view = h[(5, 2409)](session, reg.message_class("QueryGuildInfoReq")())
+    assert view.guild.tdy_total_actives == 10000
+
+
+def test_active_reward_below_the_guild_total_refused_330245(
+        reg, settings, cfg, world, caplog) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _seed_day(conn, pid, 10000, 9999)
+    with caplog.at_level(logging.WARNING, logger="loa.guild"):
+        res = h[(5, 2475)](session, reg.message_class("ActiveRewardReq")(index=0))
+    assert "330245" in caplog.text and list(res.reward) == []
+    assert guild.daily(conn, pid, NOW)["active_rewards"] == 0
+
+
+def test_failed_activity_save_rolls_back_the_guild_exp(reg, settings, cfg, world) -> None:
+    """With commit=True a raise in _save_daily rolls the guild's exp back."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _fail_inserts_into(conn, "guild_daily")
+    for add in (lambda: guild.add_arena_score(conn, cfg, reg, session, pid, 2, now=NOW),
+                lambda: guild.add_energy_activity(conn, cfg, reg, session, pid, 10, now=NOW)):
+        with pytest.raises(sqlite3.DatabaseError):
+            add()
+        assert not conn.in_transaction
+        conn.commit()                              # the next handler's commit
+        assert _guild_row(conn, pid) == (1, 0)
+        assert conn.execute("SELECT count(*) FROM guild_daily").fetchone()[0] == 0
 
 
 # --- Wave 7 B1: 5_2699 rename (O-W7-3) ---------------------------------------

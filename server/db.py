@@ -774,6 +774,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # and master coins (73, cross_rise_money), ClientPlayer.lua:159-160, 670-673.
     ("players", "cross_money", "INTEGER NOT NULL DEFAULT 0"),
     ("players", "cross_rise_money", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 10 B1, O-W10-1: the day's mirrored guild total (tdy_total_actives)
+    ("guild_daily", "guild_activity", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

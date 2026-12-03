@@ -934,9 +934,9 @@ WAVE5_TABLES = {
     "guilds": {"id", "owner", "name", "level", "exp", "announcement", "is_review",
                "review_lv", "created"},
     "guild_techs": {"guild_id", "building", "effect_type", "level", "exp"},
-    # energy_activity joined in Wave 6 A2 (O-W6-7).
+    # energy_activity joined in Wave 6 A2 (O-W6-7); guild_activity in Wave 10 B1.
     "guild_daily": {"player_id", "day", "gold_donations", "diamond_donations",
-                    "activity", "active_rewards", "energy_activity"},
+                    "activity", "active_rewards", "energy_activity", "guild_activity"},
     "gve": {"player_id", "chapter", "used", "bought", "day", "best_score", "total_score"},
     "gve_levels": {"player_id", "level", "progress", "prize_status"},
     "gve_chapter_prizes": {"player_id", "chapter", "position", "entry"},
@@ -1426,4 +1426,67 @@ def test_wave8_world_migrates_without_loss(tmp_path) -> None:
     assert {"tournament", "tournament_records"} <= {
         r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
     }
+    conn.close()
+
+
+def test_guild_activity_column_exists(tmp_path) -> None:
+    """Wave 10 B1, O-W10-1: guild_daily.guild_activity, INTEGER NOT NULL
+    DEFAULT 0, through ADDED_COLUMNS (the day's mirrored guild total)."""
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "guild_daily")["guild_activity"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0")
+    assert ("guild_daily", "guild_activity") in {
+        (t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    conn.close()
+
+
+def _main_tree_data() -> Path:
+    """data/ of the main tree: this tree's own, else the one the git common
+    dir belongs to (a worktree has no data/)."""
+    import subprocess
+
+    if Path("data").is_dir():
+        return Path("data")
+    out = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, text=True)
+    if out.returncode != 0:
+        return Path("data")
+    return Path(out.stdout.strip()).parent / "data"
+
+
+def test_wave9_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 24 opens in a COPY, keeps every row of every
+    table, and gains guild_daily.guild_activity at 0. Skips where the file is
+    not found."""
+    import shutil
+
+    src = _main_tree_data() / "player.db.pre-w9-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w9-acc is not found")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    # The kept world may predate guild_daily; connect then creates it.
+    assert "guild_activity" not in columns.get("guild_daily", [])
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    assert "guild_activity" in _columns(conn, "guild_daily")
+    assert all(int(r[0]) == 0 for r in conn.execute("SELECT guild_activity FROM guild_daily"))
     conn.close()

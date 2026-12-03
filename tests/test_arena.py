@@ -688,19 +688,23 @@ def test_fights_feed_the_guild_activity(reg, cfg, world) -> None:
     conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (gid, pid))
     conn.commit()
     _join(reg, world)
-    exp = lambda: conn.execute(  # noqa: E731
-        "SELECT exp FROM guilds WHERE id = ?", (gid,)).fetchone()[0]
+    level_exp = lambda: tuple(conn.execute(  # noqa: E731
+        "SELECT level, exp FROM guilds WHERE id = ?", (gid,)).fetchone())
     rate = float(cfg.variable("ARENA_SCORE_CALC_ACTIVITY"))          # 0.02
     lost = _fight(reg, world, 1900, WEAK_LINE)                       # ARENA_FAIL_SCORE 2
     assert lost.fight_result == 0
-    assert exp() == round(int(cfg.variable("ARENA_FAIL_SCORE")) / rate) == 100
+    assert round(int(cfg.variable("ARENA_FAIL_SCORE")) / rate) == 100
+    # O-W10-1: 100 x max_member 25 (level 1) = 2500 -> level 3, exp 1000
+    assert level_exp() == (3, 1000)
     clock.now += 181
     won = _fight(reg, world, 1900, STRONG_LINE)                      # ARENA_WIN_SCORE 2
     assert won.fight_result == 1
-    assert exp() == 100 + round(int(cfg.variable("ARENA_WIN_SCORE")) / rate)
+    assert round(int(cfg.variable("ARENA_WIN_SCORE")) / rate) == 100
+    # 100 x 26 (level 3) = 2600 -> level 5, exp 100
+    assert level_exp() == (5, 100)
     task = conn.execute(
         "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)).fetchone()
-    assert task is not None and int(task["progress"]) == exp()
+    assert task is not None and int(task["progress"]) == 100 + 100   # personal, unmirrored
 
 
 def test_fight_without_a_guild_feeds_nothing(reg, world) -> None:

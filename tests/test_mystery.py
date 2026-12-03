@@ -422,7 +422,8 @@ def test_energy_spent_adds_guild_activity(reg, cfg, world, tmp_path) -> None:
     assert other.execute(
         "SELECT activity, energy_activity FROM guild_daily WHERE player_id = ?", (pid,)
     ).fetchone() == (12, 12)
-    assert other.execute("SELECT exp FROM guilds WHERE id = ?", (gid,)).fetchone() == (12,)
+    # O-W10-1: 12 x max_member 25 (level 1); the player's counters stay 12.
+    assert other.execute("SELECT exp FROM guilds WHERE id = ?", (gid,)).fetchone() == (300,)
     assert other.execute(
         "SELECT progress FROM events WHERE player_id = ? AND entry = 14060", (pid,)
     ).fetchone() == (12,)
