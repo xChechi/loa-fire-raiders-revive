@@ -38,10 +38,11 @@ Fields the Lua reads:
 Rules (O-W12-7, O-W12-8, O-W12-9). 150_2017 charges one attempt and opens the
 session (sparda.start_session); the same mine again answers the open session
 for free. 150_2021 decides by power, without rng, against the snapshot
-team's stored power and stores `pending {win, fielded}`; the defenders go
-out routed (ROUT_WIN / ROUT_LOSS) so the client's own simulation ends the
-same way. 150_2023 applies `pending` through sparda.apply_result (which spends
-the fight) even after `cd`, ignores the client's fight_result (logged when it
+team's stored power, spends the fight and stores `pending {win, fielded}` in
+one write, so killing the app before 150_2023 refunds nothing; a second
+150_2021 while `pending` is stored is 334083. The defenders go out routed
+(ROUT_WIN / ROUT_LOSS) so the client's own simulation ends the same way.
+150_2023 applies `pending` through sparda.apply_result even after `cd`, ignores the client's fight_result (logged when it
 differs) and pays the loot once the last team falls. Hires are off: renter ≠ 0
 is 334113.
 
@@ -52,7 +53,7 @@ Codes (language.db, verified read-only 03-12-2026; no Sparda*Res has a status
 field, so every refusal goes in the header via session.reply_status):
 327938 钻石不足, 327941 英雄不存在, 328457 女神不存在, 333569 你还没有加入一个公会,
 333846 公会战重整中, 333852 公会战赛季结算中, 338065 公会等级不足,
-334101 当天购买抢夺次数已达到上限, 334110 掠夺时间已耗尽，挑战失败 (also: no session
+334083 矿点战斗中, 334101 当天购买抢夺次数已达到上限, 334110 掠夺时间已耗尽，挑战失败 (also: no session
 or no pending), 334112 矿点生产结束, 334113 阵容不合法, 334114 您已掠夺过该资源点，
 请换个目标吧, 334116 您的掠夺次数不足, 334117 不可掠夺己方公会矿点, 334118
 矿点正在被掠夺, 334119 战斗次数已用完，请放弃此次掠夺.
@@ -241,6 +242,8 @@ def handlers(
                 return sparda.STATUS_TIME_UP, f"no session on mine {mine_id}"
             if int(ses["cd"]) <= now:
                 return sparda.STATUS_TIME_UP, f"session ended at {ses['cd']}"
+            if ses.get("pending"):
+                return sparda.STATUS_IN_FIGHT, "a decided fight awaits 150_2023"
             if int(ses["fights"]) <= 0:
                 return sparda.STATUS_NO_FIGHTS, "no fight left"
             if int(req.renter):
@@ -264,7 +267,8 @@ def handlers(
             res.defender.CopyFrom(base)
             res.units.extend(_positions(member["teams"][army]))
             res.flag = 0
-            _write_session(pid, {**ses, "pending": {"win": win, "fielded": units}})
+            _write_session(pid, {**ses, "fights": int(ses["fights"]) - 1,
+                                 "pending": {"win": win, "fielded": units}})
             log.info("150_2021 player %d mine %d team %d%s: power %d vs %d, %s", pid, mine_id,
                      army + 1, " (auto)" if req.auto else "", power, defender_power,
                      "win" if win else "loss")

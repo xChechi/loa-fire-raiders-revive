@@ -342,7 +342,7 @@ def test_battle_stronger_wins_with_routed_defenders(reg, hs, session, conn, cfg,
     assert (res.flag, res.defender.fightAbility, res.defender.name) == (0, 1, "bot1.1")
     ses = _ses(conn, pid)
     assert ses["pending"] == {"win": True, "fielded": _units(cfg)}
-    assert ses["fights"] == 3, "the fight is spent when 150_2023 applies it"
+    assert ses["fights"] == 2, "the fight is spent when 150_2021 decides it"
 
 
 def test_battle_weaker_loses_with_routed_defenders(reg, hs, session, conn, cfg, pid, bot_rows):
@@ -353,6 +353,25 @@ def test_battle_weaker_loses_with_routed_defenders(reg, hs, session, conn, cfg, 
     assert _max_hps(res.defender.units) == [int(h * spardafight.ROUT_LOSS)
                                            for h in _max_hps(team)]
     assert _ses(conn, pid)["pending"]["win"] is False
+
+
+def test_battle_spends_the_fight_at_once(reg, hs, session, conn, cfg, pid, bot_rows):
+    """Killing the app between 150_2021 and 150_2023 must not refund the fight (O-W12-8)."""
+    mine = _open(reg, hs, session, conn, cfg, pid, bot_rows, powers=(3_000_000,) * 3)
+    assert _ses(conn, pid)["fights"] == 3
+    _fight(reg, hs, session, cfg, mine)
+    assert session.reply_status == 0
+    ses = _ses(conn, pid)
+    assert (ses["fights"], ses["pending"]["win"]) == (2, False)
+
+
+def test_second_battle_before_result_refused(reg, hs, session, conn, cfg, pid, bot_rows):
+    mine = _open(reg, hs, session, conn, cfg, pid, bot_rows, powers=(3_000_000,) * 3)
+    _fight(reg, hs, session, cfg, mine)
+    before = _ses(conn, pid)
+    _fight(reg, hs, session, cfg, mine, k=1)            # a fresh line-up, same open fight
+    assert session.reply_status == sparda.STATUS_IN_FIGHT
+    assert _ses(conn, pid) == before, "the stored decision is not overwritten"
 
 
 def test_battle_without_session_334110(reg, hs, session, conn, cfg, pid, bot_rows):

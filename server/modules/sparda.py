@@ -52,8 +52,8 @@ SPARDA_DEFENDER_ENERGY[army], the angel's ANGEL_ENERGY_SHOWN of 1.
 
 Robbing session (O-W12-8), pure on the row; B4 writes it: start_session
 copies the loot and the member's slot/rank, decide() gives a tie to the
-attacker, apply_result() spends one fight and on a win advances the army
-(+SPARDA_PILLAGE_DURATION_ADD s, +SPARDA_FIGHT_TIMES_ADD fights), on a loss
+attacker, apply_result() (the fight was spent by 150_2021) on a win
+advances the army (+SPARDA_PILLAGE_DURATION_ADD s, +SPARDA_FIGHT_TIMES_ADD fights), on a loss
 marks the fielded units dead. defender_team() parses the snapshot's fight
 bytes and never calls bots.bot.
 
@@ -138,6 +138,7 @@ STATUS_SETTLING = 333852        # 公会战赛季结算中
 STATUS_NO_FREE_POINT = 338010   # 没有多余的资源点可供开采
 STATUS_GUILD_LEVEL = 338065     # 公会等级不足
 STATUS_OWN_MINE = 334081        # 矿已被自己占领
+STATUS_IN_FIGHT = 334083        # 矿点战斗中 (a 150_2021 while a decided fight awaits 150_2023)
 STATUS_NO_GUILD_INFO = 334088   # 没有找到公会信息
 STATUS_BUY_LIMIT = 334101       # 当天购买抢夺次数已达到上限
 STATUS_TIME_UP = 334110         # 掠夺时间已耗尽，挑战失败
@@ -892,10 +893,11 @@ def decide(attacker_power: int, defender_power: int) -> bool:
 
 def apply_result(session: dict, win: bool, fielded, cfg: Config) -> dict:
     """A copy of `session` after one fight of the 7-int line-up `fielded`
-    ([angel, hero x 6]); `pending` is cleared."""
+    ([angel, hero x 6]); `pending` is cleared. The fight itself was already
+    spent by 150_2021 (O-W12-8), so `fights` only gains the win bonus."""
     out = {**session, "dead_heroes": list(session.get("dead_heroes", [])),
            "dead_angels": list(session.get("dead_angels", [])), "pending": {},
-           "fights": int(session["fights"]) - 1}
+           "fights": int(session["fights"])}
     if win:
         out["army"] = int(session["army"]) + 1
         out["cd"] = int(session["cd"]) + _int(cfg, PILLAGE_ADD_KEY)

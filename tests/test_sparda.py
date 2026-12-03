@@ -716,14 +716,15 @@ def _ses(**kw):
 
 def test_apply_win_advances_army_and_adds_time_and_fights(cfg):
     out = sparda.apply_result(_ses(), True, [ANGELS[0], 11, 12, 0, 0, 0, 0], cfg)
-    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (1, 1300, 5, {})
+    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (1, 1300, 6, {}), \
+        "150_2021 already spent the fight; the result only adds the bonus"
     assert (out["dead_heroes"], out["dead_angels"]) == ([], [])
 
 
 def test_apply_loss_marks_fielded_dead(cfg):
     ses = _ses(dead_heroes=[9])
     out = sparda.apply_result(ses, False, [ANGELS[0], 11, 0, 12, 0, 0, 0], cfg)
-    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (0, 1000, 2, {})
+    assert (out["army"], out["cd"], out["fights"], out["pending"]) == (0, 1000, 3, {})
     assert (out["dead_heroes"], out["dead_angels"]) == ([9, 11, 12], [ANGELS[0]])
     assert ses["dead_heroes"] == [9], "the input is not mutated"
 
