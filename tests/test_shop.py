@@ -1072,3 +1072,160 @@ def test_failed_cross_coin_buy_keeps_the_coins(reg, cfg, world, monkeypatch) -> 
     with pytest.raises(RuntimeError):
         _buy(reg, handlers, session, store=16, index=0)
     _refused_untouched(conn, pid, 16, column, int(merch["price"]) + 9, session)
+
+
+# --- Wave 11 B4: store 22 sells for peak coins, with the top-4 discount -------
+# Store 22 巅峰跨服赛商店 (AllShopUI.STORE_TPYE_CROSS_PVP, AllShopUI.lua:43,
+# 183-187): all 57 merchandise_info rows cost price type 79, players.magic_money;
+# short answers 327942 没有足够道具 (plan settled 7). The top 4 of an edition get
+# magic.discount_left buys at discount_pct (20, MAGIC_STORE_DISCOUNT) until
+# discount_until (O-W11-9). The client shows floor(price * discount / 100)
+# (NormalShopRender.lua:126-128, AllShopUI.lua:831-833), run 26a row (f).
+M3000, M576, M500 = 2300050, 2300400, 2300140   # store 22 rows priced 3000, 576, 500
+
+
+@pytest.fixture
+def peak(settings, cfg, reg):
+    """`world` with an injected clock at T0 (O-W11-9 reads discount_until)."""
+    conn = connect(settings.db_path)
+    pid = create_player(conn, "stefan", "stefan", guide_id=0, gold=1280000, diamond=18888)
+    now = [T0]
+    handlers = shop.handlers(reg, settings, conn, cfg, rng=random.Random(7),
+                             clock=lambda: now[0])
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.player_id = pid
+    return conn, pid, handlers, session, now
+
+
+def _peak_store(reg, peak, entries, coins, left=None, until=T0 + 3600):
+    """Store 22 seeded with `entries`, `coins` peak coins and, when `left` is
+    not None, a magic row with that many 20 % buys until `until`."""
+    conn, pid, handlers, session, now = peak
+    _query(reg, handlers, session, store=22)
+    _seed_slots(conn, pid, 22, entries)
+    conn.execute("UPDATE players SET magic_money = ? WHERE id = ?", (coins, pid))
+    if left is not None:
+        conn.execute(
+            "INSERT INTO magic (player_id, discount_left, discount_pct, discount_until)"
+            " VALUES (?, ?, 20, ?)", (pid, left, until))
+    conn.commit()
+    session.outbox.clear()
+
+
+def _magic_money(conn, pid) -> int:
+    return _coins(conn, pid, "magic_money")
+
+
+def _discount_left(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT discount_left FROM magic WHERE player_id = ?", (pid,)).fetchone()[0])
+
+
+def _discounts(reg, peak, store=22) -> set[int]:
+    _c, _p, handlers, session, _n = peak
+    res = _query(reg, handlers, session, store=store)
+    assert res.status == 0
+    return {s.discount for s in res.store.merchandise}
+
+
+def test_store22_sells_for_magic_money(reg, cfg, peak) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M500], 5000)
+    before = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=22, index=0).status == 0
+    assert _magic_money(conn, pid) == 4500
+    assert _wallet(conn, pid) == before
+    assert _slot_bought(conn, pid, 22) == 1
+    merch = next(r for r in cfg.merchandise(22) if int(r["entry"]) == M500)
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {
+        int(merch["item"]): int(merch["amount"])}
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["magic_money"])]
+    assert [list(m.data) for m in pushed] == [[4500.0]]
+
+
+def test_store22_short_refused_327942(reg, peak) -> None:
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M500], 499)
+    assert _buy(reg, handlers, session, store=22, index=0).status == 327942
+    _refused_untouched(conn, pid, 22, "magic_money", 499, session)
+    # With a discount the same 499 covers the 100 the client shows.
+    conn.execute("INSERT INTO magic (player_id, discount_left, discount_pct, discount_until)"
+                 " VALUES (?, 1, 20, ?)", (pid, T0 + 3600))
+    conn.commit()
+    assert _buy(reg, handlers, session, store=22, index=0).status == 0
+    assert _magic_money(conn, pid) == 399
+
+
+def test_store22_lists_discount_20_for_a_champion(reg, peak) -> None:
+    _peak_store(reg, peak, [M3000, M576, M500], 5000, left=3)
+    assert _discounts(reg, peak) == {20}
+
+
+def test_store22_discounted_buy_charges_floor(reg, peak) -> None:
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M3000, M576, M500], 5000, left=3)
+    assert _buy(reg, handlers, session, store=22, index=0).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4400, 2)   # 3000 * 20 // 100 = 600
+    assert _buy(reg, handlers, session, store=22, index=1).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4285, 1)   # 576 * 20 // 100 = 115
+    assert _buy(reg, handlers, session, store=22, index=2).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4185, 0)   # 500 * 20 // 100 = 100
+
+
+def test_store22_after_the_last_discounted_buy_lists_100(reg, peak) -> None:
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M500, M500], 5000, left=1)
+    assert _buy(reg, handlers, session, store=22, index=0).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4900, 0)
+    assert _discounts(reg, peak) == {100}
+    # The next buy pays the full 500 and leaves discount_left at 0.
+    assert _buy(reg, handlers, session, store=22, index=1).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4400, 0)
+
+
+def test_store22_discount_expires_at_until(reg, peak) -> None:
+    conn, pid, handlers, session, now = peak
+    _peak_store(reg, peak, [M500], 5000, left=3, until=T0 + 100)
+    now[0] = T0 + 99
+    assert _discounts(reg, peak) == {20}
+    now[0] = T0 + 100
+    assert _discounts(reg, peak) == {100}
+    assert _buy(reg, handlers, session, store=22, index=0).status == 0
+    assert (_magic_money(conn, pid), _discount_left(conn, pid)) == (4500, 3)
+
+
+def test_store22_without_a_magic_row_lists_100(reg, peak) -> None:
+    conn, pid, _h, _s, _now = peak
+    _peak_store(reg, peak, [M500], 5000)
+    assert conn.execute("SELECT 1 FROM magic WHERE player_id = ?", (pid,)).fetchone() is None
+    assert _discounts(reg, peak) == {100}
+
+
+def test_other_stores_keep_discount_100(reg, peak) -> None:
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M500], 5000, left=3)
+    assert _discounts(reg, peak, store=1) == {100}
+    _seed_slots(conn, pid, 1, [100020])
+    gold, _ = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, store=1, index=0).status == 0
+    assert _wallet(conn, pid)[0] == gold - 20000
+    assert _discount_left(conn, pid) == 3
+
+
+def test_failed_discounted_buy_keeps_coins_and_discount(reg, peak, monkeypatch) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session, _now = peak
+    _peak_store(reg, peak, [M500], 5000, left=3)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=22, index=0)
+    _refused_untouched(conn, pid, 22, "magic_money", 5000, session)
+    assert _discount_left(conn, pid) == 3

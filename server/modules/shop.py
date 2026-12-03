@@ -13,8 +13,8 @@ level, VIP and cleared chapters, `merchandise_amount` of them picked by weight
 without replacement. BuyMerchandiseReq.index is the 0-based slot
 (ShopBuyPanel.lua:486, buyIndex - 1).
 
-`discount` is always 100. The client multiplies the price by discount/100
-whenever the field is present (AllShopUI.lua:831-833) and shows no badge at 100
+`discount` is 100 except store 22's top-4 discount (O-W11-9). The client
+multiplies the price by discount/100 whenever the field is present (AllShopUI.lua:831-833) and shows no badge at 100
 ("不打折和10折不显示", NormalShopRender.lua:245-246), so 100 is the one value
 that keeps the displayed price right however the decoder treats an unset field.
 """
@@ -85,6 +85,11 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # only when 0 < tournament.master_rank <= m, the client's own lock rule
 # (StoreDataHelp.lua:82-97, rank from 151_2038 at AllShopUI.lua:670-673), else
 # 338032. The rank is read by SQL, not through the tournament module.
+# Wave 11 B4 adds store 22 巅峰跨服赛商店 (AllShopUI.STORE_TPYE_CROSS_PVP,
+# AllShopUI.lua:43, 183-187): all 57 rows cost type 79, the peak coins in
+# players.magic_money, short 327942 (no language.db code names the coin); the
+# top 4 of an edition buy magic.discount_left rows at magic.discount_pct until
+# magic.discount_until (O-W11-9), read by SQL, never through a magic module.
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -100,6 +105,7 @@ CURRENCY_FIELDS = {
     item.CATEGORY_ANGEL_TRY_COIN: "angel_money",
     item.CATEGORY_CROSS_MONEY: "cross_money",
     item.CATEGORY_CROSS_RISE_MONEY: "cross_rise_money",
+    item.CATEGORY_MAGIC_MONEY: "magic_money",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
@@ -114,8 +120,10 @@ SHORT_STATUS = {
     item.CATEGORY_ANGEL_TRY_COIN: STATUS_NOT_ENOUGH_ANGEL_COIN,
     item.CATEGORY_CROSS_MONEY: STATUS_NOT_ENOUGH_CROSS_MONEY,
     item.CATEGORY_CROSS_RISE_MONEY: STATUS_NOT_ENOUGH_CROSS_RISE_MONEY,
+    item.CATEGORY_MAGIC_MONEY: STATUS_NOT_ENOUGH_ITEMS,
 }
 MASTER_RANK_STORES = (16, 18)  # AllShopUI.STORE_TPYE_CROSSLADDER(2), AllShopUI.lua:38, 40
+MAGIC_STORE = 22  # AllShopUI.STORE_TPYE_CROSS_PVP, AllShopUI.lua:43
 
 _default_rng = random.SystemRandom()
 
@@ -180,8 +188,9 @@ def generate_slots(
 
 def client_store(registry: Registry, store_row, row: sqlite3.Row,
                  lastappear: int | None = None, stay_time: int | None = None,
-                 item: int | None = None):
-    """ClientStore from a stores row; stores 2 and 7 also carry lastappear and
+                 item: int | None = None, discount: int = NO_DISCOUNT):
+    """ClientStore from a stores row; every slot carries `discount` (store
+    22's top-4 discount, O-W11-9; 100 elsewhere). Stores 2 and 7 also carry lastappear and
     stay_time (fields 4, 5; RPGGame.lua:870-872, :901-903). Store 7 also
     carries `item`, the soul stone it takes (field 6; the price is
     ceil(price / item_diamond_info[item].diamond), MysteryItemData.lua:50-55,
@@ -205,7 +214,7 @@ def client_store(registry: Registry, store_row, row: sqlite3.Row,
             index=index,
             merchandise=int(slot["merchandise"]),
             buy=int(slot["buy"]),
-            discount=NO_DISCOUNT,
+            discount=int(discount),
         )
     fill_required(msg)
     return msg
@@ -283,6 +292,18 @@ def handlers(
         ).fetchone()[0]
         notify.player_changed(registry, session, {field: int(value)})
 
+    def _magic_discount(pid: int, now: int) -> int:
+        """Store 22's percent for this player (O-W11-9): magic.discount_pct
+        while discount_left > 0 and now < discount_until, else 100. SQL only:
+        shop never imports a magic module (plan standing rule 14)."""
+        row = conn.execute(
+            "SELECT discount_left, discount_pct, discount_until FROM magic"
+            " WHERE player_id = ?", (pid,),
+        ).fetchone()
+        if row is not None and int(row[0]) > 0 and now < int(row[2]):
+            return int(row[1])
+        return NO_DISCOUNT
+
     def _balance(player: sqlite3.Row, currency: int) -> int:
         return int(player[CURRENCY_FIELDS[currency]])
 
@@ -356,8 +377,10 @@ def handlers(
             row = _load(player, store_row)
             log.info("store %d refreshed for player %d (refresh %d today)",
                      store, pid, int(row["refresh_used"]))
+        discount = _magic_discount(pid, int(clock())) if store == MAGIC_STORE else NO_DISCOUNT
         res = registry.message_class(name)(status=STATUS_OK)
-        res.store.CopyFrom(client_store(registry, store_row, row, *appear, stone))
+        res.store.CopyFrom(client_store(registry, store_row, row, *appear, stone,
+                                        discount=discount))
         fill_required(res)
         return res
 
@@ -393,6 +416,12 @@ def handlers(
                 return _refused(name, STATUS_RANK_LOCKED,
                                 f"store {store} row needs master rank <= {min_rank},"
                                 f" has {master_rank}")
+        # Wave 11 B4 (O-W11-9): the client shows and checks floor(price *
+        # discount / 100) (NormalShopRender.lua:126-128, AllShopUI.lua:831-833);
+        # the server charges the same and spends one discounted buy.
+        pct = _magic_discount(pid, int(clock())) if store == MAGIC_STORE else NO_DISCOUNT
+        if pct != NO_DISCOUNT:
+            price = price * pct // 100
         # Wave 8 B2: the charge, the grant, the slot and the mystery counter
         # are one transaction; a failure anywhere rolls all of them back and
         # drops the pushes queued since `mark`.
@@ -438,6 +467,11 @@ def handlers(
                 "UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
                 (json.dumps(slots), pid, store),
             )
+            if pct != NO_DISCOUNT:
+                conn.execute(
+                    "UPDATE magic SET discount_left = discount_left - 1 WHERE player_id = ?",
+                    (pid,),
+                )
             if store == mystery.STORE and currency == CURRENCY_DIAMOND:
                 # Wave 8 A2, O-W8-2: carnival kind 11 counts diamond buys in the
                 # mystery merchant (store_info 2 特殊商店) only.
