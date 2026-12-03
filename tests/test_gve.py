@@ -57,8 +57,8 @@ def world(settings, cfg, reg):
     conn = connect(settings.db_path)
     pid = create_player(conn, "stefan", "Stefan", guide_id=0, diamond=10000)
     conn.execute("UPDATE players SET level = 40 WHERE id = ?", (pid,))
-    cur = conn.execute(
-        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0)))
+    cur = conn.execute(                    # joined the day before, x10029 point 3
+        "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0) - 86400))
     conn.execute("UPDATE players SET guild_id = ? WHERE id = ?", (cur.lastrowid, pid))
     conn.commit()
     grant_hero(conn, pid, WEAK, quality=10, star=1, level=1)
@@ -702,3 +702,46 @@ def test_failed_dummy_fight_rolls_back(reg, cfg, world, monkeypatch) -> None:
     assert (row["used"], row["best_score"], row["total_score"]) == (0, 0, 0)
     assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 0
     assert session.outbox == before
+
+
+# --- the join day (Wave 10 B3, O-W10-7; run 25a d3: header refusal) -----------------
+
+def _set_created(conn, pid, ts):
+    conn.execute("UPDATE guilds SET created = ? WHERE owner = ?", (int(ts), pid))
+    conn.commit()
+
+
+def test_fight_on_the_join_day_refused_338008(reg, world, caplog) -> None:
+    conn, pid, _, session, _ = world
+    _query(reg, world)
+    _set_created(conn, pid, T0 - 3600)                # 09:00 the same day
+    before = list(session.outbox)
+    with caplog.at_level(logging.WARNING, logger="loa.gve"):
+        res = _fight(reg, world)
+    assert "338008" in caplog.text
+    assert session.reply_status == 338008             # GuildlevelFightRes has no status
+    assert (res.damage, res.score, len(res.prizes), len(res.fights)) == (0, 0, 0, 0)
+    assert _gve_row(conn, pid)["used"] == 0
+    assert conn.execute("SELECT count(*) FROM fight_reports").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM gve_levels").fetchone()[0] == 0
+    assert session.outbox == before
+    res.SerializeToString()
+
+
+def test_fight_the_day_after_joining_is_allowed(reg, world) -> None:
+    conn, pid, _, session, _ = world
+    _query(reg, world)
+    _set_created(conn, pid, datetime(2026, 11, 29, 23, 0).timestamp())
+    res = _fight(reg, world)
+    assert session.reply_status == 0
+    assert res.damage > 0 and len(res.fights) == 1 and _gve_row(conn, pid)["used"] == 1
+
+
+def test_join_day_rolls_at_05(reg, world) -> None:
+    conn, pid, _, session, clock = world
+    _set_created(conn, pid, datetime(2026, 11, 30, 4, 30).timestamp())
+    clock.now = datetime(2026, 11, 30, 6, 0).timestamp()
+    _query(reg, world)
+    res = _fight(reg, world)
+    assert session.reply_status == 0
+    assert res.damage > 0 and _gve_row(conn, pid)["used"] == 1

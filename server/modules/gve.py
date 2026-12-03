@@ -106,7 +106,7 @@ today's target is gve.chapter and is always the highest open chapter. When
 it is passed, the next chapter opens (last_chapter = next_chapter = the next
 one) and becomes the target at the 05:00 roll. Picking that chapter changes
 nothing; an earlier chapter is passed (338007); anything else 327681. The
-join-day rule 338008 is not built. The rank is the
+rank is the
 player alone at 1; best_score and total_score are the day's, mailed at the
 roll (100350 / 100360 at rank 1, body "1") and reset with the fight counts,
 the levels and the boxes.
@@ -130,11 +130,18 @@ the dummy at full HP, fight_result 0, no gve_levels row, so 5_2661 answers
 outside the chapter (inert, 327681). Run 25a (d2): the 8th item draws with
 no progress bar, the detail and the replay work, LUA ERROR 0.
 
+The join day (Wave 10 B3, O-W10-7; x10029 point 3 "玩家加入公会当日无法参与
+当日的公会秘藏玩法"): the guild of one has one join, its creation
+(guilds.created). On db.day_key(05:00, created) 5_2657 is refused 338008 in
+the header (session.reply_status, an empty GuildlevelFightRes): no attempt,
+no report. Run 25a (d3): the client floats the code, no Lua error, the
+line-up screen stays usable. Entry, lists, details and boxes stay open.
+
 Status codes (language.db, table language):
   327681 系统内部错误, 327938 钻石不足, 327941 英雄不存在,
   327957 未满足此玩法的等级, 328457 女神不存在, 330245 未满足领取该奖励的条件,
   333569 你还没有加入一个公会, 337017 任务奖励已领取过了, 338003 没有奖励可领取,
-  338007 章节已经通关了, 338021 购买次数已经达到上限, 338024 挑战次数不足,
+  338007 章节已经通关了, 338008 加入公会当天暂不可参加公会秘藏，请明天再来, 338021 购买次数已经达到上限, 338024 挑战次数不足,
   338030 阵容不合法.
 """
 
@@ -188,6 +195,7 @@ STATUS_NO_GUILD = 333569             # 你还没有加入一个公会
 STATUS_CLAIMED = 337017              # 任务奖励已领取过了
 STATUS_NOTHING = 338003              # 没有奖励可领取
 STATUS_PASSED = 338007               # 章节已经通关了
+STATUS_JOIN_DAY = 338008             # 加入公会当天暂不可参加公会秘藏，请明天再来 (O-W10-7)
 STATUS_BUY_CAP = 338021              # 购买次数已经达到上限
 STATUS_NO_FIGHTS = 338024            # 挑战次数不足
 STATUS_BAD_LINEUP = 338030           # 阵容不合法
@@ -722,10 +730,16 @@ def handlers(
 
     def fight(session: Session, req):
         name = "GuildlevelFightRes"
-        row, gve_row, _guild_row, now = _enter(session, name, "5_2657")
+        row, gve_row, guild_row, now = _enter(session, name, "5_2657")
         if gve_row is None:
             return _inert(session, req)               # _enter logged the refusal
         pid, level = int(row["id"]), int(req.level)
+        if db.day_key(DAY_HOUR, int(guild_row["created"])) == db.day_key(DAY_HOUR, now):
+            # O-W10-7 in the header (run 25a d3: floats, the line-up stays open);
+            # no attempt, no report
+            session.reply_status = STATUS_JOIN_DAY
+            return _refuse(name, "5_2657", pid, STATUS_JOIN_DAY,
+                           f"guild {guild_row['id']} joined today ({guild_row['created']})")
         units = [int(e) for e in req.units]
         if _counts(row, gve_row)["remain_fight_cnt"] <= 0:
             return _inert(session, req, STATUS_NO_FIGHTS,
