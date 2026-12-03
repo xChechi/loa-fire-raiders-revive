@@ -228,6 +228,48 @@ def test_add_energy_stops_at_the_level_cap(tmp_path: Path) -> None:
     cfg.close()
 
 
+def _at_350_of_152(tmp_path: Path, cfg):
+    conn = connect(tmp_path / "player.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    cap_level = next(
+        lvl for lvl in range(1, 106) if int(cfg.xp_for_level(lvl)["max_energy"]) == 152
+    )
+    conn.execute(
+        "UPDATE players SET level = ?, energy = 350, max_energy = 152, energy_at = 0"
+        " WHERE id = ?", (cap_level, pid),
+    )
+    conn.commit()
+    return conn, pid
+
+
+def test_energy_reward_above_the_cap_is_not_lost(tmp_path: Path) -> None:
+    """Run 25 row 10: carnival 40100 (+100) claimed at 350/152 left 152. A
+    capped grant adds nothing above the cap but never cuts what is there."""
+    from server.config import Config
+    from server.db import add_energy, refresh_energy
+
+    cfg = Config.load(STOCK)
+    conn, pid = _at_350_of_152(tmp_path, cfg)
+    add_energy(conn, cfg, pid, 100)
+    assert int(find_player(conn, "stefan")["energy"]) == 350
+    # Regeneration still adds nothing above the cap.
+    row = refresh_energy(conn, cfg, find_player(conn, "stefan"), now=100_000)
+    assert int(row["energy"]) == 350
+    cfg.close()
+
+
+def test_over_cap_prize_above_the_cap_adds_in_full(tmp_path: Path) -> None:
+    """The kind-4 lunch / dinner prize (over_cap) is paid in full (run 11)."""
+    from server.config import Config
+    from server.db import add_energy
+
+    cfg = Config.load(STOCK)
+    conn, pid = _at_350_of_152(tmp_path, cfg)
+    add_energy(conn, cfg, pid, 100, over_cap=True)
+    assert int(find_player(conn, "stefan")["energy"]) == 450
+    cfg.close()
+
+
 def test_grant_item_adds_to_the_same_entry(tmp_path) -> None:
     from server.db import connect, create_player, grant_item, items_of
 

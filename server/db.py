@@ -1126,8 +1126,9 @@ def add_energy(
     conn: sqlite3.Connection, cfg, player_id: int, amount: int, over_cap: bool = False,
     commit: bool = True,
 ) -> None:
-    """Add up to the level's max_energy; with over_cap, add the whole amount
-    (the lunch / dinner daily prize, events.KIND_TIME_WINDOW)."""
+    """Add up to the level's max_energy, never cutting energy already above
+    it (350/152 + 100 was cut to 152, run 25 row 10); with over_cap, add the
+    whole amount (the lunch / dinner daily prize, events.KIND_TIME_WINDOW)."""
     if over_cap:
         conn.execute(
             "UPDATE players SET energy = energy + ? WHERE id = ?",
@@ -1142,7 +1143,7 @@ def add_energy(
     level_row = cfg.xp_for_level(int(row["level"]))
     cap = int(level_row["max_energy"]) if level_row else int(row["max_energy"])
     conn.execute(
-        "UPDATE players SET energy = MIN(?, energy + ?) WHERE id = ?",
+        "UPDATE players SET energy = MAX(energy, MIN(?, energy + ?)) WHERE id = ?",
         (cap, int(amount), int(player_id)),
     )
     if commit:
