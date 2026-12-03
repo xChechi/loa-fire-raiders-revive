@@ -495,3 +495,52 @@ def test_end_never_mails_kinds_1_and_2(reg, cfg, world) -> None:
     mailed = {by_name[m["body"]] for m in _mails(conn, pid)}
     assert mailed and all(kinds[e] not in (1, 2) for e in mailed)
     assert int(_player(conn, pid)["diamond"]) == 20000
+
+
+# --- slot 14, the city red point (plan B2 Wave 10 B5, O-W10-9) ----------------------
+def _slot(reg, cfg, conn, pid, now=NOW):
+    return carnival.slot(reg, cfg, conn, pid, now)
+
+
+def test_slot_on_while_a_done_task_of_an_open_day_is_unclaimed(reg, cfg, world) -> None:
+    conn, pid, *_ = world
+    carnival.ensure_started(conn, pid, NOW)
+    # day 1: the daily login 10000 and the unbought half-price 10300 are done
+    assert _slot(reg, cfg, conn, pid) == 1
+    conn.execute(
+        "INSERT INTO carnival_claims (player_id, event_id, count, claimed_at) VALUES (?, ?, 1, 0)",
+        (pid, 10000))
+    assert _slot(reg, cfg, conn, pid) == 1                          # 10300 still unbought
+
+
+def test_slot_ignores_days_not_yet_open(reg, cfg, world) -> None:
+    conn, pid, *_ = world
+    carnival.ensure_started(conn, pid, NOW)
+    for event_id in (10000, 10300):                                 # day 1 all claimed
+        conn.execute(
+            "INSERT INTO carnival_claims (player_id, event_id, count, claimed_at)"
+            " VALUES (?, ?, 1, 0)", (pid, event_id))
+    conn.execute("UPDATE players SET energy_buys_total = 5 WHERE id = ?", (pid,))
+    assert _progress(reg, cfg, conn, pid, 40100, open_day=4) == (5, True)   # a day-4 task
+    assert _slot(reg, cfg, conn, pid) == 0                          # day 2 login, 40100 closed
+    assert _slot(reg, cfg, conn, pid, NOW + DAY) == 1               # day 2: login 20000
+
+
+def test_slot_off_after_the_claim(reg, cfg, world) -> None:
+    conn, pid, h, session, clock = world
+    carnival.ensure_started(conn, pid, NOW)
+    assert _slot(reg, cfg, conn, pid) == 1
+    _claim(reg, h, session, 10000)
+    assert session.reply_status == 0
+    _claim(reg, h, session, 10300)
+    assert session.reply_status == 0
+    assert _slot(reg, cfg, conn, pid) == 0
+
+
+def test_slot_none_without_a_row_or_after_the_end(reg, cfg, world) -> None:
+    conn, pid, *_ = world
+    assert _slot(reg, cfg, conn, pid) is None
+    carnival.ensure_started(conn, pid, NOW)
+    end = carnival.end_time(cfg, carnival.row_of(conn, pid))
+    assert _slot(reg, cfg, conn, pid, end - 1) == 1
+    assert _slot(reg, cfg, conn, pid, end) is None

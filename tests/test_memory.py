@@ -457,3 +457,33 @@ def test_red_point_sent_below_64_with_the_slot_off(reg, settings, cfg):
     msg = _red_points(reg, handlers, session)
     assert msg.flags == 1 << 18
     assert list(msg.data) == [0.0]
+
+
+# --- slot 14, the city carnival red point (plan B2 Wave 10 B5, O-W10-9) -------------
+def test_memory_imports_in_a_fresh_interpreter() -> None:
+    """Standing rule 14: memory imports carnival at module level, carnival keeps
+    bots/team lazy."""
+    import subprocess
+    import sys
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import server.modules.memory, server.modules.carnival, server.__main__"],
+        cwd=Path.cwd(), capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_red_points_carry_slot_14_and_19(reg, world) -> None:
+    from server.modules import carnival
+    conn, pid, handlers, session, _clock = world
+    carnival.ensure_started(conn, pid, T0)       # day 1: login 10000 done, unclaimed
+    msg = _red_points(reg, handlers, session)
+    assert msg.ident == 10
+    assert msg.flags == 1 << 13 | 1 << 18        # notifyAry[14] 七日活动, [19] 回忆录
+    assert list(msg.data) == [1.0, 0.0]          # slot order: 14, then 19
+
+
+def test_red_points_without_a_carnival_send_slot_19_alone(reg, world) -> None:
+    _conn, _pid, handlers, session, _clock = world
+    msg = _red_points(reg, handlers, session)
+    assert msg.flags == 1 << 18
+    assert list(msg.data) == [0.0]

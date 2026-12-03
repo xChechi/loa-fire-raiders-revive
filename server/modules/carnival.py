@@ -58,9 +58,20 @@ Refusals go in the header (session.reply_status; neither Res has a status):
 332802 活动任务未完成, 332803 活动任务奖励已经发放, 327938 钻石不足,
 327681 系统内部错误 (an event id the table does not hold).
 
+Red point (plan B2 Wave 10 B5, O-W10-9): `slot` is notifyAry slot 14 七日活动
+(view/ui/mainUI/GameToolsBtnPanel.lua:53), which drives
+updateBtnState(Seven_Activity, v > 0) (:822-823); memory's 5_2039 answer
+carries it. The window clears the city dot itself when it holds no claimable
+row (SevenActivityMain.lua:344-348).
+
+No ident-18 progress push: the client sends no 5_2039 while the carnival window
+is open, so a push on it never reaches the window (docs/dev-loop.md run 25a,
+row (e)).
+
 Imports: player imports this module inside build_query_myself_res, and this
 module imports bots and team only inside the kind-13 branch, because bots ->
 signet -> player and team -> level -> player would be cycles at module level.
+memory imports this module at module level.
 """
 
 from __future__ import annotations
@@ -250,6 +261,25 @@ def _claimed(conn: sqlite3.Connection, pid: int, event_row) -> bool:
     if int(event_row["kind"]) == KIND_BUY:
         return count >= max(int(event_row["num"]), 1)   # num 0 = one purchase
     return count > 0
+
+
+def slot(
+    registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, now: float,
+) -> int | None:
+    """Red-point slot 14 (O-W10-9): None without a carnival row or once it is
+    over; else 1 iff some event of a day <= open_day is done and unclaimed (the
+    window's own rule, SevenActivityMain.lua:313-349, so an unbought half-price
+    row counts), else 0."""
+    row = row_of(conn, pid)
+    if row is None or now >= end_time(cfg, row):
+        return None
+    day = open_day(row, now)
+    return int(any(
+        _event_day(cfg, event_row) <= day
+        and progress(registry, cfg, conn, pid, event_row, day)[1]
+        and not _claimed(conn, pid, event_row)
+        for event_row in cfg.open_activity_events()
+    ))
 
 
 def settle_end(
