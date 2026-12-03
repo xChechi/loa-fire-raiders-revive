@@ -134,7 +134,12 @@ drawn on the city carnival button at :822-823) from carnival.slot (plan B2
 Wave 10 B5, O-W10-9): 1 while a done task of an open day is unclaimed, else
 0, and omitted without a carnival row or after its end. The client fills the
 other slots with 0 (and forces 50-52 to 1 itself, :721-724). After a win or a
-box the client sets slot 19 on its own (the two lines above).
+box the client sets slot 19 on its own (the two lines above). After the
+ident-10 push the poll queues 153_2026 MagicSeasonRes through
+magic.state_push, only when the session holds a magic_state reference (set
+by the 153_2001 answer) and the peak PvP state changed since it (run 26a row
+(e): the login's first 5_2039 leaves before the 153_2001 answer, which would
+overwrite an earlier push).
 
 Peak PvP settlement (plan B2 Wave 11 B5, risk 9): for a player whose `magic`
 row is joined, the poll first runs magic.load (commit=True, its own
@@ -904,6 +909,7 @@ def handlers(
             if seven is not None:
                 points[SLOT_CARNIVAL] = seven
         notify.red_points(registry, session, refer, points)
+        magic.state_push(registry, cfg, session, now_of())
         return None
 
     return {

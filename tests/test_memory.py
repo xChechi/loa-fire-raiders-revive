@@ -566,3 +566,28 @@ def test_poll_load_failure_raises_and_queues_nothing(reg, cfg, world, monkeypatc
     assert dict(conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()) \
         == before
     assert _mail_rows(conn, pid) == []
+
+
+SAT_1400 = datetime(2026, 12, 5, 14, 0).timestamp()         # state 1, group prep
+
+
+def test_poll_pushes_153_2026_once_after_a_state_change(reg, world) -> None:
+    _conn, _pid, handlers, session, clock = world
+    session.data["magic_state"] = 0             # the 153_2001 answer seen at sign-up
+    clock["now"] = SAT_1400
+    out = _poll(reg, handlers, session)
+    assert [(s, c) for s, c, _m in out] == [(5, 2008), (153, 2026)]
+    assert out[1][2].magic_state == 1
+    out[1][2].SerializeToString()
+    assert session.data["magic_state"] == 1
+    clock["now"] = SAT_1400 + 60
+    assert [(s, c) for s, c, _m in _poll(reg, handlers, session)] == [(5, 2008)]
+
+
+def test_poll_without_reference_pushes_no_2026(reg, world) -> None:
+    """Run 26a row (e): the login's first 5_2039 leaves before the 153_2001
+    answer; no reference yet, so no push the 153_2002 would overwrite."""
+    _conn, _pid, handlers, session, clock = world
+    clock["now"] = SAT_1400
+    assert [(s, c) for s, c, _m in _poll(reg, handlers, session)] == [(5, 2008)]
+    assert "magic_state" not in session.data
