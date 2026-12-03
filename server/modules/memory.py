@@ -135,6 +135,14 @@ Wave 10 B5, O-W10-9): 1 while a done task of an open day is unclaimed, else
 0, and omitted without a carnival row or after its end. The client fills the
 other slots with 0 (and forces 50-52 to 1 itself, :721-724). After a win or a
 box the client sets slot 19 on its own (the two lines above).
+
+Peak PvP settlement (plan B2 Wave 11 B5, risk 9): for a player whose `magic`
+row is joined, the poll first runs magic.load (commit=True, its own
+transaction) and queues mail_arrived when it sent mails, so the 18:00 group
+mail and the 21:30 playoff mail and discount arrive without a re-login. A
+raise in load rolls it back and propagates before anything is queued: that
+poll sends no red points and the dispatcher logs the traceback (risk 7, fail
+loud).
 """
 
 from __future__ import annotations
@@ -148,7 +156,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import carnival, drops, hero, item, mystery, notify
+from server.modules import carnival, drops, hero, item, magic, mystery, notify
 from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -872,6 +880,14 @@ def handlers(
     # 5_2039 SyncRedPointReq {angel_count} -> no Res; queues 5_2008 ident 10.
     def red_points(session: Session, req):
         row = _player(session)
+        if row is not None:
+            joined = conn.execute("SELECT joined FROM magic WHERE player_id = ?",
+                                  (int(row["id"]),)).fetchone()
+            if joined is not None and int(joined["joined"]):
+                # Its own transaction; a raise propagates before anything is queued.
+                info = magic.load(registry, conn, cfg, int(row["id"]), now_of(), commit=True)[2]
+                if info["mails"]:
+                    notify.mail_arrived(registry, session)
         claimable = 0
         if row is not None and _level_short(row) is None:
             pid = int(row["id"])

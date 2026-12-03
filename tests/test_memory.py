@@ -461,13 +461,14 @@ def test_red_point_sent_below_64_with_the_slot_off(reg, settings, cfg):
 
 # --- slot 14, the city carnival red point (plan B2 Wave 10 B5, O-W10-9) -------------
 def test_memory_imports_in_a_fresh_interpreter() -> None:
-    """Standing rule 14: memory imports carnival at module level, carnival keeps
-    bots/team lazy."""
+    """Standing rule 14: memory imports carnival and magic at module level,
+    carnival keeps bots/team lazy."""
     import subprocess
     import sys
     proc = subprocess.run(
         [sys.executable, "-c",
-         "import server.modules.memory, server.modules.carnival, server.__main__"],
+         "import server.modules.memory, server.modules.carnival, server.modules.magic,"
+         " server.__main__"],
         cwd=Path.cwd(), capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
 
@@ -487,3 +488,81 @@ def test_red_points_without_a_carnival_send_slot_19_alone(reg, world) -> None:
     msg = _red_points(reg, handlers, session)
     assert msg.flags == 1 << 18
     assert list(msg.data) == [0.0]
+
+
+# --- the peak PvP settlement on the city poll (plan B2 Wave 11 B5) ------------------
+MAGIC_E = "2026-12-05"                                      # the edition's Saturday
+FRI_1200 = datetime(2026, 12, 4, 12, 0).timestamp()         # state 0, sign-up
+SAT_1805 = datetime(2026, 12, 5, 18, 5).timestamp()         # state 3, past the 18:00 mail
+
+
+def _magic_formed(reg, cfg, conn, pid, group_rank=3):
+    """A joined row of edition 05-12-2026 whose snapshot was formed at 14:00
+    (an empty stand-in: the 18:00 mail reads group_rank only)."""
+    from server.modules import magic
+    magic.load(reg, conn, cfg, pid, FRI_1200)
+    conn.execute("UPDATE magic SET joined = 1, lineup = ? WHERE player_id = ?",
+                 (json.dumps([0] * 21), pid))
+    conn.execute("INSERT INTO magic_editions (player_id, edition, entrants, groups,"
+                 " group_rank) VALUES (?, ?, '[]', '[]', ?)", (pid, MAGIC_E, group_rank))
+    conn.commit()
+
+
+def _poll(reg, handlers, session):
+    session.outbox.clear()
+    req = reg.message_class("SyncRedPointReq")(angel_count=0)
+    assert handlers[(5, 2039)](session, req) is None
+    return session.outbox
+
+
+def _mail_rows(conn, pid):
+    return conn.execute("SELECT * FROM mails WHERE player_id = ? ORDER BY id", (pid,)).fetchall()
+
+
+def test_poll_settles_the_group_mail_at_1805_for_an_online_player(reg, cfg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    _magic_formed(reg, cfg, conn, pid)
+    clock["now"] = SAT_1805
+    out = _poll(reg, handlers, session)
+    # group rank 3 -> MAGIC_GROUP_RANK_PRIZE "...,900300|4,..." -> drop 900300 = 360 coins 79
+    got = _mail_rows(conn, pid)
+    assert [(m["entry"], m["body"]) for m in got] == [(101500, "3")]
+    assert json.loads(got[0]["attachments"]) == [[79, 0, 360]]
+    assert [(s, c, m.ident) for s, c, m in out] == [(5, 2008, 7), (5, 2008, 10)]
+    row = conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()
+    assert int(row["group_mailed"]) == 1
+    clock["now"] = SAT_1805 + 60
+    out = _poll(reg, handlers, session)
+    assert len(_mail_rows(conn, pid)) == 1
+    assert [(s, c, m.ident) for s, c, m in out] == [(5, 2008, 10)]
+
+
+def test_poll_of_a_non_joined_player_loads_nothing(reg, world) -> None:
+    conn, pid, handlers, session, clock = world
+    clock["now"] = SAT_1805
+    assert [(s, c, m.ident) for s, c, m in _poll(reg, handlers, session)] == [(5, 2008, 10)]
+    assert conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone() is None
+    assert conn.execute("SELECT * FROM magic_editions").fetchall() == []
+
+
+def test_poll_load_failure_raises_and_queues_nothing(reg, cfg, world, monkeypatch) -> None:
+    """Risk 7, fail loud: a failure after load's first write rolls it back and
+    propagates (the dispatcher logs it); that poll sends no red points."""
+    from server.modules import mail
+    conn, pid, handlers, session, clock = world
+    _magic_formed(reg, cfg, conn, pid)
+    before = dict(conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone())
+
+    def boom(*a, **k):
+        raise RuntimeError("mail down")
+
+    monkeypatch.setattr(mail, "deliver", boom)
+    clock["now"] = SAT_1805
+    session.outbox.clear()
+    req = reg.message_class("SyncRedPointReq")(angel_count=0)
+    with pytest.raises(RuntimeError, match="mail down"):
+        handlers[(5, 2039)](session, req)
+    assert session.outbox == []
+    assert dict(conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()) \
+        == before
+    assert _mail_rows(conn, pid) == []
