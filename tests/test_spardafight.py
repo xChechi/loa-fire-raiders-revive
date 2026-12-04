@@ -11,7 +11,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, day_key, grant_angel, grant_hero
-from server.modules import bots, item, sparda, spardafight
+from server.modules import bots, item, notify, sparda, spardafight
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -512,14 +512,22 @@ def test_three_wins_rob_success_pays_loot_and_marks_robbed(reg, hs, session, con
         res = _result(reg, hs, session)
         assert session.reply_status == 0
     assert res.rob_success is True
-    assert [(p.category, p.refer, p.amount) for p in res.prizes] == [tuple(prizes[0])]
+    assert exploit > 0
+    assert [(p.category, p.refer, p.amount) for p in res.prizes] == [tuple(prizes[0]),
+                                                                     (60, 0, exploit)]
     assert _gold(conn, pid) == gold + prizes[0][2]
     row = _row(conn, pid)
-    assert row["exploit"] == exploit
+    assert (row["exploit"], row["merit_today"]) == (0, exploit)
+    nob = conn.execute("SELECT nobility_level, nobility_exp FROM players WHERE id = ?",
+                       (pid,)).fetchone()
+    assert (nob["nobility_level"], nob["nobility_exp"]) == (0, exploit)
     assert json.loads(row["robbed"]) == [mine["id"]]
     assert json.loads(row["session"]) == {}
     pushes = [(s, c) for s, c, _m in session.outbox]
     assert (5, 2008) in pushes
+    nobility_flags = notify.flags_for(["nobility_level", "nobility_exp"])
+    assert any(m.flags == nobility_flags and list(m.data) == [0.0, float(exploit)]
+               for s, c, m in session.outbox if (s, c) == (5, 2008))
     _call(reg, hs, session, (150, 2017), mine=mine["id"])
     assert session.reply_status == 334114
 

@@ -35,7 +35,18 @@ each next cycle's quality. Id BOT_MINE_BASE + slot x 100000 + member x 10000
 Output (O-W12-5). expect = floor(basic x fix_factor(power)), fix_factor the
 first sparda_efficiency_fix row whose ability >= power. An own mine pays its
 whole output by mail 100280 ("<island name>") at the first load at or after
-its end; its merit is banked in sparda.exploit.
+its end, and its merit as category 60 in the same mail (O-W13-1).
+
+Merit (Wave 13 A4a, O-W13-1/4). Every island-war merit 功勋 is category 60,
+the nobility exp: a mine's rides in its mail 100280, a rob's in the rob's
+prizes (spardafight, counted by credit). The Wave 12 bank sparda.exploit is
+paid once by settle as one category-60 grant and set to 0. merit_today counts
+mining plus robbing on merit_day (db.day_key(5)): a mine on its end day (S4),
+a rob on its day. settle rolls the day lazily; a closed day is kept in
+boss["merits"] (M1) and, when it had merit, ranked by day_table against the
+42 snapshot bot members (bot_day_merit) and the 8 guilds, and mailed in 100300
+"<merit>|<rank>" and 100310 "<guild name>|<merit>|<guild rank>" with the
+sparda_rank band (PRIZE_FIX 1).
 
 Counters (O-W12-7, owner ruling 03-12-2026): rob_amount = max(vip_info 20100,
 ROB_FLOOR_FREE), total_buy = max(vip_info 20110, ROB_FLOOR_BUY); they roll at
@@ -65,8 +76,8 @@ last BOSS_MERIT_DAYS closed days kept by record_day_merit), and settle_boss
 mails the reached, unclaimed tiers once in 100250 BOSS_PENDING_GRACE after
 the end. The handlers live in spardaboss (B2).
 
-Imports (standing rule 14): only db, mail, bots, guild, tournament and shop
-of the server modules. No login, arena, toparena, memory, magic* or tour* handler
+Imports (standing rule 14): only db, mail, bots, guild, tournament, shop and
+item (Wave 13 A4a: the bank payout) of the server modules. No login, arena, toparena, memory, magic* or tour* handler
 module.
 """
 
@@ -85,7 +96,7 @@ from fractions import Fraction
 
 from server import db
 from server.config import Config
-from server.modules import bots, guild, mail, shop, tournament
+from server.modules import bots, guild, item, mail, shop, tournament
 from server.net.registry import Registry
 from server.net.server import fill_required
 
@@ -164,6 +175,14 @@ STATUS_NO_FIGHTS = 334119       # 战斗次数已用完，请放弃此次掠夺
 # 334118. A manual fight lasts 30-90 s. (pre-flight 03-12-2026, O-W12-8)
 PENDING_GRACE = 300
 
+# Daily merit and its ranks (Wave 13 A4a; settled 5, O-W13-4)
+MAIL_RANK_PLAYER = 100300       # 个人每日排行奖励 "<merit>|<rank>"
+MAIL_RANK_GUILD = 100310        # 公会每日功勋排行奖励 "<guild name>|<merit>|<guild rank>"
+RANK_PLAYER, RANK_GUILD = 0, 1  # sparda_rank.rank_type
+PRIZE_FIX = 1                   # O-W13-4: prize_fix goes out as 1.0, the server pays x1
+CATEGORY_GUILD_MONEY = item.CATEGORY_GUILD_MONEY    # 59, sparda_rank.guild_money
+CATEGORY_MERIT = item.CATEGORY_GUILD_EXPLOIT        # 60, the nobility exp (O-W13-1)
+
 # The boss 魔王入侵 (Wave 13 A4b; settled 6-8), variables read fail-loud
 BOSS_WEEKDAYS_KEY = "SPARDA_BOSS_COMING_WEEKDAYS"     # "3,6": ISO weekdays (x06019)
 BOSS_TIME_KEY = "SPARDA_BOSS_COMING_TIME"             # "1260,1320,2760": show, attack, end
@@ -174,11 +193,6 @@ BOSS_PENDING_GRACE = 600
 MAIL_BOSS = 100250              # settled 8: 魔王入侵奖励 "<guild name>|<damage>"
 BOSS_RANK_LAST = BOT_GUILDS + 1  # O-W13-6: the guild rank of a window not joined
 BOSS_MERIT_DAYS = 4             # M1 (pre-flight 04-12-2026): closed days kept in "merits"
-# A tier pays what GuildBattleBossAwardItem.lua:122-145 draws (O-W13-8): the
-# boss row's award_item0 x bonus_times as an item, and bonus_times x award_item1
-# energy (item.CATEGORY_ITEM / CATEGORY_ENERGY; sparda does not import item yet).
-BOSS_CATEGORY_ITEM = 20
-BOSS_CATEGORY_ENERGY = 2
 
 _WEEK_MIN = 7 * 1440
 _MEMO: dict = {}
@@ -559,25 +573,41 @@ def open_mine(conn: sqlite3.Connection, cfg: Config, pid: int, island: int, entr
 
 def settle(conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
            commit: bool = True) -> int:
-    """Mail 100280 for every open mine with end_time <= now, bank its merit
-    and mark it settled; last, settle_boss (mail 100250 of a closed boss
-    window). Returns the mails sent."""
+    """In one transaction (Wave 13 A4a, O-W13-1/4): pay the Wave 12 bank
+    sparda.exploit once as category 60 and set it to 0; then, in end_time
+    order, roll the merit day to each due mine's end day (S4), mail its
+    100280 with the output and the merit (category 60), mark it settled and
+    count its merit on that day; roll the day to today; last, settle_boss
+    (mail 100250 of a closed boss window). Returns the mails sent.
+
+    A bank payout that lands in a mid-session load pushes only mail_arrived
+    (the caller's, for the mails), not 5_2008: the new nobility shows at the
+    next login (S8)."""
     pid, now = int(pid), int(now)
     sent = 0
     try:
         conn.execute("INSERT OR IGNORE INTO sparda (player_id) VALUES (?)", (pid,))
+        bank = int(_row(conn, pid)["exploit"])
+        if bank > 0:
+            out = item.grant_prizes(conn, cfg, pid, [(CATEGORY_MERIT, 0, bank)], commit=False)
+            conn.execute("UPDATE sparda SET exploit = 0 WHERE player_id = ?", (pid,))
+            log.info("sparda bank of player %d paid: %d merit, nobility %s", pid, bank,
+                     out["nobility"])
         due = conn.execute("SELECT * FROM sparda_mines WHERE player_id = ? AND settled = 0"
-                           " AND end_time <= ? ORDER BY id", (pid, now)).fetchall()
+                           " AND end_time <= ? ORDER BY end_time, id", (pid, now)).fetchall()
         for m in due:
+            sent += _roll_day(conn, cfg, pid, db.day_key(DAY_HOUR, int(m["end_time"])), now)
             eff = efficiency(cfg, int(m["entry"]))
             name = str(islands(cfg)[int(m["island"])]["name"])
             mail.deliver(conn, cfg, pid, MAIL_MINE,
                          [(int(eff["resource_type"]), int(eff["resource_refer"]),
-                           int(m["total_output"]))], now, body=name, commit=False)
+                           int(m["total_output"])),
+                          (CATEGORY_MERIT, 0, int(m["total_exploit"]))],
+                         now, body=name, commit=False)
             conn.execute("UPDATE sparda_mines SET settled = 1 WHERE id = ?", (int(m["id"]),))
-            conn.execute("UPDATE sparda SET exploit = exploit + ? WHERE player_id = ?",
-                         (int(m["total_exploit"]), pid))
+            credit(conn, pid, int(m["total_exploit"]))
             sent += 1
+        sent += _roll_day(conn, cfg, pid, db.day_key(DAY_HOUR, now), now)
         sent += settle_boss(conn, cfg, pid, _row(conn, pid), now)
         if commit:
             conn.commit()
@@ -586,6 +616,146 @@ def settle(conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
             conn.rollback()
         raise
     return sent
+
+
+# -- daily merit and its ranks (Wave 13 A4a; settled 5, O-W13-4) ---------------------
+
+
+def credit(conn: sqlite3.Connection, pid: int, amount: int) -> None:
+    """merit_today += amount on the current merit day (the caller ran load,
+    so the day is rolled; O-W13-4). Never commits."""
+    conn.execute("UPDATE sparda SET merit_today = merit_today + ? WHERE player_id = ?",
+                 (int(amount), int(pid)))
+
+
+def _day_end(day: str) -> int:
+    """Unix time of the 05:00 that ends merit day `day`."""
+    nxt = datetime.fromisoformat(str(day)).date() + timedelta(days=1)
+    return int(datetime.combine(nxt, time(DAY_HOUR)).timestamp())
+
+
+def _roll_day(conn: sqlite3.Connection, cfg: Config, pid: int, target: str, now: int) -> int:
+    """Roll merit_day forward to `target` (O-W13-4, S4, M1); returns the
+    mails sent. An empty merit_day takes `target`; an earlier one is closed:
+    ranked and mailed (100300, 100310) when it had merit, recorded in
+    boss["merits"], rank_day/rank_merit set only when it had merit. A day at
+    or past `target` stays. Without a season or a snapshot the mails are
+    skipped with a WARNING and the day still rolls (S2; runs at login)."""
+    row = _row(conn, pid)
+    day, merit = str(row["merit_day"]), int(row["merit_today"])
+    if day == "":
+        conn.execute("UPDATE sparda SET merit_day = ? WHERE player_id = ?", (target, pid))
+        return 0
+    if day >= target:
+        return 0
+    sent = 0
+    if merit > 0:
+        if not str(row["season"]) or not guilds_of(row):
+            log.warning("sparda merit day %s of player %d (%d merit) not ranked: no season"
+                        " snapshot", _dmy(day), pid, merit)
+        else:
+            t = day_table(conn, cfg, pid, row, day, merit, _day_end(day))
+            g = _own_guild(conn, pid)
+            name = str(g["name"]) if g is not None else ""
+            mail.deliver(conn, cfg, pid, MAIL_RANK_PLAYER,
+                         rank_reward(cfg, RANK_PLAYER, t["self_rank"]), now,
+                         body=f"{merit}|{t['self_rank']}", commit=False)
+            mail.deliver(conn, cfg, pid, MAIL_RANK_GUILD,
+                         rank_reward(cfg, RANK_GUILD, t["guild_rank"]), now,
+                         body=f"{name}|{merit}|{t['guild_rank']}", commit=False)
+            sent = 2
+        conn.execute("UPDATE sparda SET rank_day = ?, rank_merit = ? WHERE player_id = ?",
+                     (day, merit, pid))
+    save_boss(conn, pid, record_day_merit(boss_of(row), day, merit))
+    conn.execute("UPDATE sparda SET merit_day = ?, merit_today = 0 WHERE player_id = ?",
+                 (target, pid))
+    log.info("sparda merit day %s of player %d closed: %d merit, %d rank mails", _dmy(day),
+             pid, merit, sent)
+    return sent
+
+
+def season_of(cfg: Config, name: str) -> Season:
+    """The Season whose state-2 start (Monday 09:00) is on ISO date `name`;
+    raises when `name` starts no season."""
+    monday = datetime.combine(datetime.fromisoformat(str(name)).date(), time())
+    start = next(start for st, start, _length in _week_offsets(cfg) if st == STATE_OPEN)
+    s = season(cfg, _at(monday, start).timestamp())
+    if s.name != str(name):
+        raise ValueError(f"no sparda season starts on {_dmy(name)}")
+    return s
+
+
+def bot_day_merit(cfg: Config, row: sqlite3.Row, s: Season, slot: int, member: int,
+                  day: str, upto: float) -> int:
+    """A snapshot bot member's merit on merit day `day` (O-W13-4): the
+    total_exploit of its mines (season `s`'s cycles, O-W12-4) whose end falls
+    in that day (db.day_key(5)) and at or before `upto`. Public so tests can
+    patch it."""
+    slot, member, upto, day = int(slot), int(member), int(upto), str(day)
+    f = fix_factor(cfg, sum(int(p) for p in member_of(row, slot, member)["power"]))
+    total = 0
+    for level in sorted(mine_islands(cfg, OWN_BASE + BASE_STEP * slot)):
+        for _c, eff, _start, end in _cycles(cfg, row, s, slot, member, level):
+            key = db.day_key(DAY_HOUR, end)
+            if end > upto or key > day:
+                break
+            if key == day:
+                total += _scaled(eff["basic_exploit"], f)
+    return total
+
+
+def day_table(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, day: str,
+              own_merit: int, upto: float) -> dict:
+    """The ranks of merit day `day` up to `upto` (O-W13-4), from the snapshot
+    only (never bots.bot): {"players": [dict(rank, id, name, level, avatar,
+    avatar_type, guild_id, guild_name, exploit)], "guilds": [dict(rank, id,
+    name, exploit)], "self_rank", "guild_rank"}. Players: the player and the
+    bot members with merit > 0, by merit (ties: the player, then bot rank);
+    self_rank 0 without merit. Guilds: always all 8, the player's guild
+    holding the player's own merit (ties: own guild, then slot; N5)."""
+    s = season_of(cfg, str(row["season"]))
+    own_merit = int(own_merit)
+    g = _own_guild(conn, pid)
+    gid, gname = (int(g["id"]), str(g["name"])) if g is not None else (0, "")
+    players = []
+    if own_merit > 0:
+        players.append(((-own_merit, 0, 0), {**player_owner(conn, pid), "guild_id": gid,
+                                             "guild_name": gname, "exploit": own_merit}))
+    guilds = [((-own_merit, 0, 0), {"id": gid, "name": gname, "exploit": own_merit})]
+    for bg in guilds_of(row):
+        slot, total = int(bg["slot"]), 0
+        for k, member in enumerate(bg["members"], 1):
+            merit = int(bot_day_merit(cfg, row, s, slot, k, day, upto))
+            total += merit
+            if merit > 0:
+                players.append(((-merit, 1, int(member["rank"])), {
+                    **bot_owner(member), "guild_id": BOT_GUILD_BASE + slot,
+                    "guild_name": str(bg["name"]), "exploit": merit}))
+        guilds.append(((-total, 1, slot), {"id": BOT_GUILD_BASE + slot,
+                                           "name": str(bg["name"]), "exploit": total}))
+    players.sort(key=lambda x: x[0])
+    guilds.sort(key=lambda x: x[0])
+    return {
+        "players": [{"rank": n, **d} for n, (_k, d) in enumerate(players, 1)],
+        "guilds": [{"rank": n, **d} for n, (_k, d) in enumerate(guilds, 1)],
+        "self_rank": next((n for n, (k, _d) in enumerate(players, 1) if k[1] == 0), 0),
+        "guild_rank": next(n for n, (k, _d) in enumerate(guilds, 1) if k[1] == 0),
+    }
+
+
+def rank_reward(cfg: Config, rank_type: int, rank: int) -> list[tuple[int, int, int]]:
+    """[(59, 0, guild_money), (60, 0, exploit)] x PRIZE_FIX of the sparda_rank
+    band (TEXT, cast) of `rank_type` holding `rank` (settled 5); raises when
+    no band holds it."""
+    rows = _memo(cfg, "rank_rows", lambda: [
+        Config._cast_text_row(r) for r in cfg.conn("sparda_rank").execute(
+            "SELECT * FROM sparda_rank")])
+    for r in rows:
+        if int(r["rank_type"]) == int(rank_type) and \
+                int(r["high_rank"]) <= int(rank) <= int(r["low_rank"]):
+            return [(CATEGORY_GUILD_MONEY, 0, int(r["guild_money"]) * PRIZE_FIX),
+                    (CATEGORY_MERIT, 0, int(r["exploit"]) * PRIZE_FIX)]
+    raise ValueError(f"sparda_rank has no rank_type {rank_type} band for rank {rank}")
 
 
 # -- the boss 魔王入侵 (Wave 13 A4b; settled 6-8, O-W13-5..8) -------------------------
@@ -660,15 +830,17 @@ def tier_rows(cfg: Config) -> list[dict]:
 
 def tier_prizes(cfg: Config, guild_rank: int, indices) -> list[tuple[int, int, int]]:
     """The prizes of tiers `indices` at `guild_rank` (O-W13-8), summed per
-    (category, refer) in first-seen order."""
+    (category, refer) in first-seen order. A tier pays what
+    GuildBattleBossAwardItem.lua:122-145 draws: the boss row's award_item0 x
+    bonus_times as an item, and bonus_times x award_item1 energy."""
     row, tiers = boss_row(cfg, guild_rank), tier_rows(cfg)
     total: dict[tuple[int, int], int] = {}
     for k in indices:
         if not 0 <= int(k) < len(tiers):
             raise ValueError(f"boss tier {k} is outside 0-{len(tiers) - 1}")
         times = int(tiers[int(k)]["bonus_times"])
-        for key, amount in (((BOSS_CATEGORY_ITEM, int(row["award_item0"])), times),
-                            ((BOSS_CATEGORY_ENERGY, 0), times * int(row["award_item1"]))):
+        for key, amount in (((item.CATEGORY_ITEM, int(row["award_item0"])), times),
+                            ((item.CATEGORY_ENERGY, 0), times * int(row["award_item1"]))):
             total[key] = total.get(key, 0) + amount
     return [(c, r, a) for (c, r), a in total.items()]
 
@@ -710,7 +882,6 @@ def open_boss(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row,
     guild_rank = BOSS_RANK_LAST
     if joined:
         upto = int(datetime.combine(boss_day, time(DAY_HOUR)).timestamp())
-        # day_table is A4a's (plan A4a "NEW day_table"); resolved at call time
         guild_rank = int(day_table(conn, cfg, pid, row, day, merit, upto)["guild_rank"])
     new = {"window": w.name, "joined": joined, "guild_rank": guild_rank, "fights": 0,
            "damage": 0, "prize": 0, "heroes": [], "angels": [], "pending": {}, "mailed": 0,
@@ -828,9 +999,10 @@ def check_defence(conn: sqlite3.Connection, cfg: Config, pid: int, ints) -> tupl
 
 def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
          commit: bool = True) -> tuple[sqlite3.Row, Season, dict]:
-    """The player's row for `now`: made, the season and the day rolled, an
-    expired session without a pending fight cleared (with one, PENDING_GRACE
-    after cd), due mines settled.
+    """The player's row for `now`: made, settled (before the season roll, so
+    a day closed in the old season is ranked against the old snapshot, Risk
+    5), the season and the day rolled, an expired session without a pending
+    fight cleared (with one, PENDING_GRACE after cd).
     Returns (row, season, {"mails": n}). commit=True commits once and rolls
     back on any failure; commit=False leaves both to the caller."""
     pid, now = int(pid), int(now)
@@ -843,6 +1015,8 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             if commit:
                 conn.commit()
             return row, s, {"mails": 0}
+        mails = settle(conn, cfg, pid, now, commit=False)
+        row = _row(conn, pid)
         if str(row["season"]) < s.name:
             roll(registry, conn, cfg, pid, row, s, {})
             row = _row(conn, pid)
@@ -856,7 +1030,6 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
                         or now >= cd and not session.get("pending")):
             # past the grace an abandoned pending is dropped unapplied (its fight was spent)
             conn.execute("UPDATE sparda SET session = '{}' WHERE player_id = ?", (pid,))
-        mails = settle(conn, cfg, pid, now, commit=False)
         if commit:
             conn.commit()
     except Exception:

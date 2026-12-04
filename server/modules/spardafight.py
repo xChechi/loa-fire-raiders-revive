@@ -43,7 +43,9 @@ one write, so killing the app before 150_2023 refunds nothing; a second
 150_2021 while `pending` is stored is 334083. The defenders go out routed
 (ROUT_WIN / ROUT_LOSS) so the client's own simulation ends the same way.
 150_2023 applies `pending` through sparda.apply_result even after `cd`, ignores the client's fight_result (logged when it
-differs) and pays the loot once the last team falls. Hires are off: renter ≠ 0
+differs) and pays the loot once the last team falls, its merit as category 60
+(Wave 13 A4a, O-W13-1), counted for the day by sparda.credit (O-W13-4) and no
+longer banked in sparda.exploit. Hires are off: renter ≠ 0
 is 334113.
 
 Run 27a (docs/dev-loop.md §7): row (c) passes with the fallback, at
@@ -314,20 +316,21 @@ def handlers(
             new = sparda.apply_result(ses, win, fielded, cfg)
             done = win and sparda.rob_done(new, member["teams"])
             if done:
-                prizes = [tuple(int(x) for x in p) for p in ses["prizes"]]
+                exploit = int(ses["exploit"])
+                prizes = [tuple(int(x) for x in p) for p in ses["prizes"]] + [
+                    (sparda.CATEGORY_MERIT, 0, exploit)]
                 changed = item.grant_prizes(conn, cfg, pid, prizes, commit=False)
+                sparda.credit(conn, pid, exploit)
                 robbed = [int(x) for x in json.loads(row["robbed"])] + [int(ses["mine"])]
-                conn.execute("UPDATE sparda SET session = '{}', robbed = ?,"
-                             " exploit = exploit + ? WHERE player_id = ?",
-                             (json.dumps(robbed), int(ses["exploit"]), pid))
-                if changed["mails"]:
-                    notify.mail_arrived(registry, session)
+                conn.execute("UPDATE sparda SET session = '{}', robbed = ? WHERE player_id = ?",
+                             (json.dumps(robbed), pid))
+                item.announce(registry, session, changed)
                 notify.items_changed(registry, session, changed["items"])
                 notify.player_changed(registry, session, {"gold": changed["gold"]})
                 for category, refer, amount in prizes:
                     res.prizes.add(category=category, refer=refer, amount=amount)
-                log.info("150_2023 player %d robbed mine %d: %s, merit %d banked", pid,
-                         int(ses["mine"]), prizes, int(ses["exploit"]))
+                log.info("150_2023 player %d robbed mine %d: %s, merit %d paid", pid,
+                         int(ses["mine"]), prizes, exploit)
             else:
                 _write_session(pid, new)
             score = SCORE_WIN if win else 0

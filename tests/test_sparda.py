@@ -15,7 +15,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, day_key, grant_angel, grant_hero
-from server.modules import bots, mail, sparda
+from server.modules import bots, item, mail, sparda
 from server.net.registry import Registry
 
 STOCK = Path(".stock")
@@ -389,20 +389,273 @@ def test_settle_mails_100280_once(reg, conn, cfg, pid):
     assert out == {"mails": 1}
     (m,) = _mails(conn, pid, 100280)
     assert m["body"] == "金币岛"
-    assert mail.attachments_of(m) == [(1, 0, 60840)]
-    assert _row(conn, pid)["exploit"] == 70
+    assert mail.attachments_of(m) == [(1, 0, 60840), (60, 0, 70)]
+    assert (_row(conn, pid)["exploit"], _row(conn, pid)["merit_today"]) == (0, 70)
     assert sparda.own_mines(conn, pid) == []
     _row_, _s, out = sparda.load(reg, conn, cfg, pid, at(8, 14))
     assert out == {"mails": 0} and len(_mails(conn, pid)) == 1
-    assert _row(conn, pid)["exploit"] == 70
+    assert (_row(conn, pid)["exploit"], _row(conn, pid)["merit_today"]) == (0, 70)
 
 
 def test_settle_item_mine_attachment(conn, cfg, pid):
     conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
-    sparda.open_mine(conn, cfg, pid, 10030, 2, 10000, at(8, 10))
+    mid = sparda.open_mine(conn, cfg, pid, 10030, 2, 10000, at(8, 10))
+    exploit = int(conn.execute("SELECT total_exploit FROM sparda_mines WHERE id = ?",
+                               (mid,)).fetchone()[0])
+    assert exploit > 0
     assert sparda.settle(conn, cfg, pid, at(8, 13)) == 1
     (m,) = _mails(conn, pid, 100280)
-    assert (m["body"], mail.attachments_of(m)) == ("药水岛", [(20, 1120, 30)])
+    assert (m["body"], mail.attachments_of(m)) == ("药水岛", [(20, 1120, 30), (60, 0, exploit)])
+
+
+# -- merit paid as category 60, the day roll and the ranks (Wave 13 A4a, O-W13-1/4) ----
+
+
+def _nobility(conn, pid):
+    r = conn.execute("SELECT nobility_level, nobility_exp FROM players WHERE id = ?",
+                     (pid,)).fetchone()
+    return int(r["nobility_level"]), int(r["nobility_exp"])
+
+
+def _bots_at(merit):
+    """A stand-in for sparda.bot_day_merit: every bot member earned `merit`."""
+    def fake(cfg, row, s, slot, member, day, upto):
+        return merit(slot, member) if callable(merit) else merit
+    return fake
+
+
+def test_bank_paid_once_into_nobility(conn, cfg, pid):
+    _seed_row(conn, pid, exploit=500)
+    assert sparda.settle(conn, cfg, pid, at(8, 10)) == 0
+    assert _row(conn, pid)["exploit"] == 0
+    assert _nobility(conn, pid) == (1, 200)              # 300 to level 1, 200 into it
+    assert sparda.settle(conn, cfg, pid, at(8, 11)) == 0
+    assert _nobility(conn, pid) == (1, 200)
+
+
+def test_failed_bank_grant_rolls_back(conn, cfg, pid, monkeypatch):
+    _seed_row(conn, pid, exploit=500)
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(item, "grant_prizes", broken)
+    with pytest.raises(RuntimeError):
+        sparda.settle(conn, cfg, pid, at(8, 10))
+    assert _row(conn, pid)["exploit"] == 500
+    assert _nobility(conn, pid) == (0, 0)
+
+
+def test_day_roll_mails_ranks_once(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    _seed_row(conn, pid, merit_day="2026-12-08", merit_today=70)
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(2880))
+    assert sparda.settle(conn, cfg, pid, at(9, 6)) == 2
+    (p,) = _mails(conn, pid, 100300)
+    assert (p["body"], mail.attachments_of(p)) == ("70|43", [(59, 0, 185), (60, 0, 608)])
+    (g,) = _mails(conn, pid, 100310)
+    assert (g["body"], mail.attachments_of(g)) == (f"g{pid}|70|8", [(59, 0, 60), (60, 0, 195)])
+    row = _row(conn, pid)
+    assert (row["rank_day"], row["rank_merit"]) == ("2026-12-08", 70)
+    assert (row["merit_day"], row["merit_today"]) == ("2026-12-09", 0)
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 70}
+    assert sparda.settle(conn, cfg, pid, at(9, 7)) == 0
+    assert len(_mails(conn, pid)) == 2
+
+
+def test_failed_rank_mail_rolls_back(conn, cfg, pid, monkeypatch):
+    """Rule 9: the bank grant and 100300 are written, 100310 fails: nothing stays."""
+    guild22(conn, pid)
+    _seed_row(conn, pid, exploit=500, merit_day="2026-12-08", merit_today=70)
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(0))
+    before = {t: _dump(conn, t) for t in ("sparda", "mails", "players")}
+    real = mail.deliver
+
+    def flaky(conn_, cfg_, pid_, entry, *a, **k):
+        if entry == sparda.MAIL_RANK_GUILD:
+            raise RuntimeError("disk full")
+        return real(conn_, cfg_, pid_, entry, *a, **k)
+
+    monkeypatch.setattr(mail, "deliver", flaky)
+    with pytest.raises(RuntimeError):
+        sparda.settle(conn, cfg, pid, at(9, 6))
+    assert {t: _dump(conn, t) for t in before} == before
+
+
+def test_day_roll_with_no_merit_mails_nothing(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    _seed_row(conn, pid, merit_day="2026-12-08", merit_today=0, rank_day="2026-12-07",
+              rank_merit=9)
+    monkeypatch.setattr(sparda, "bot_day_merit", lambda *a, **k: pytest.fail("ranked"))
+    assert sparda.settle(conn, cfg, pid, at(9, 6)) == 0
+    assert _mails(conn, pid) == []
+    row = _row(conn, pid)
+    assert (row["rank_day"], row["rank_merit"]) == ("2026-12-07", 9)     # M1: kept
+    assert (row["merit_day"], row["merit_today"]) == ("2026-12-09", 0)
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 0}
+
+
+def test_first_day_roll_only_sets_the_day(conn, cfg, pid):
+    _seed_row(conn, pid)
+    assert sparda.settle(conn, cfg, pid, at(8, 10)) == 0
+    row = _row(conn, pid)
+    assert (row["merit_day"], row["merit_today"], row["boss"]) == ("2026-12-08", 0, "{}")
+
+
+@pytest.mark.parametrize("cols", [{"season": ""}, {"guilds": "[]"}])
+def test_day_roll_without_snapshot_warns_and_still_rolls(conn, cfg, pid, caplog, cols):
+    """S2: this path runs at login; it never raises."""
+    guild22(conn, pid)
+    _seed_row(conn, pid, merit_day="2026-12-08", merit_today=70, **cols)
+    with caplog.at_level(logging.WARNING, logger="loa.sparda"):
+        assert sparda.settle(conn, cfg, pid, at(9, 6)) == 0
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+    assert _mails(conn, pid) == []
+    row = _row(conn, pid)
+    assert (row["merit_day"], row["merit_today"]) == ("2026-12-09", 0)
+    assert (row["rank_day"], row["rank_merit"]) == ("2026-12-08", 70)
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 70}
+
+
+def test_late_settle_credits_the_mine_end_day(conn, cfg, pid, monkeypatch):
+    """S4: a mine that ends Tuesday 13:00 and is settled Wednesday 21:00 counts
+    on Tuesday, which is then closed and ranked."""
+    guild22(conn, pid)
+    _seed_row(conn, pid)
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(0))
+    assert sparda.settle(conn, cfg, pid, at(9, 21)) == 3
+    assert [m["entry"] for m in _mails(conn, pid)] == [100280, 100300, 100310]
+    assert _mails(conn, pid, 100300)[0]["body"] == "70|1"
+    row = _row(conn, pid)
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 70}
+    assert (row["rank_day"], row["rank_merit"]) == ("2026-12-08", 70)
+    assert (row["merit_day"], row["merit_today"]) == ("2026-12-09", 0)
+
+
+def test_mines_roll_in_end_order(conn, cfg, pid, monkeypatch):
+    """A Wednesday mine opened first must not close Tuesday before a Tuesday mine."""
+    guild22(conn, pid)
+    _seed_row(conn, pid)
+    sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(9, 6))     # ends Wed 09:00
+    sparda.open_mine(conn, cfg, pid, 10060, 1, 39000, at(8, 10))    # ends Tue 13:00
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(0))
+    sparda.settle(conn, cfg, pid, at(9, 21))
+    row = _row(conn, pid)
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 70}
+    assert (row["merit_day"], row["merit_today"]) == ("2026-12-09", 70)
+
+
+def test_credit_adds_to_the_day(conn, cfg, pid):
+    _seed_row(conn, pid, merit_day="2026-12-08", merit_today=5)
+    sparda.credit(conn, pid, 32)
+    assert _row(conn, pid)["merit_today"] == 37
+
+
+def test_season_of_names_the_monday(cfg):
+    assert sparda.season_of(cfg, S) == sparda.season(cfg, at(8, 10))
+    with pytest.raises(ValueError):
+        sparda.season_of(cfg, "2026-12-08")
+
+
+def _bot_cycles(cfg, row, s, slot, member):
+    """Every cycle of a bot member, rebuilt through the public bot_mine_by_id."""
+    out = []
+    for level in range(1, 5):
+        for c in range(1000):
+            m = sparda.bot_mine_by_id(cfg, row, s, sparda.BOT_MINE_BASE + slot * 100000
+                                      + member * 10000 + (level - 1) * 1000 + c, 0)
+            if m is None:
+                break
+            out.append(m)
+    return out
+
+
+def test_bot_day_merit_counts_cycles_ending_in_the_day(conn, cfg, pid):
+    row = _seed_row(conn, pid)
+    s = sparda.season(cfg, at(8, 10))
+    day, end_of_day = "2026-12-08", at(9, 5)
+    cycles = _bot_cycles(cfg, row, s, 2, 3)
+    whole = sum(m["total_exploit"] for m in cycles if day_key(5, m["end"]) == day)
+    assert whole > 0
+    assert sparda.bot_day_merit(cfg, row, s, 2, 3, day, end_of_day) == whole
+    noon = at(8, 12)
+    assert sparda.bot_day_merit(cfg, row, s, 2, 3, day, noon) == sum(
+        m["total_exploit"] for m in cycles if day_key(5, m["end"]) == day and m["end"] <= noon)
+    assert sparda.bot_day_merit(cfg, row, s, 2, 3, day, at(8, 5)) == 0
+
+
+def test_day_table_lists_only_merit_above_0_and_8_guilds(conn, cfg, pid, monkeypatch):
+    gid = guild22(conn, pid)
+    row = _seed_row(conn, pid)
+    # member 1 of slot k earns 100 k, member 2 earns 10; the others nothing
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(
+        lambda slot, member: 100 * slot if member == 1 else 10 if member == 2 else 0))
+    t = sparda.day_table(conn, cfg, pid, row, "2026-12-08", 250, at(9, 5))
+    names = [(p["rank"], p["name"], p["exploit"]) for p in t["players"]]
+    assert names[:6] == [(1, "bot7.1", 700), (2, "bot6.1", 600), (3, "bot5.1", 500),
+                         (4, "bot4.1", 400), (5, "bot3.1", 300), (6, "stefan", 250)]
+    assert len(t["players"]) == 15 and t["self_rank"] == 6
+    me = t["players"][5]
+    assert (me["id"], me["guild_id"], me["guild_name"], me["level"]) == (pid, gid, f"g{pid}", 75)
+    bot = t["players"][0]
+    assert (bot["id"], bot["guild_id"], bot["guild_name"], bot["avatar"], bot["avatar_type"]) == (
+        bots.BOT_OBJ_BASE + 701, sparda.BOT_GUILD_BASE + 7, "bot7.1", 1, 2)
+    guilds = [(g["rank"], g["id"], g["exploit"]) for g in t["guilds"]]
+    assert len(guilds) == 8
+    assert guilds[:3] == [(1, sparda.BOT_GUILD_BASE + 7, 710), (2, sparda.BOT_GUILD_BASE + 6, 610),
+                          (3, sparda.BOT_GUILD_BASE + 5, 510)]
+    assert (t["guild_rank"], t["guilds"][5]["name"]) == (6, f"g{pid}")
+
+
+def test_day_table_tie_puts_the_player_first(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    row = _seed_row(conn, pid)
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(
+        lambda slot, member: 70 if member == 1 else 0))
+    t = sparda.day_table(conn, cfg, pid, row, "2026-12-08", 70, at(9, 5))
+    assert [p["name"] for p in t["players"]][:3] == ["stefan", "bot1.1", "bot2.1"]
+    assert (t["self_rank"], t["guild_rank"]) == (1, 1)
+    assert [g["rank"] for g in t["guilds"]] == list(range(1, 9))
+    assert [g["id"] for g in t["guilds"]][1:3] == [sparda.BOT_GUILD_BASE + 1,
+                                                    sparda.BOT_GUILD_BASE + 2]
+    none = sparda.day_table(conn, cfg, pid, row, "2026-12-08", 0, at(9, 5))
+    assert none["self_rank"] == 0 and "stefan" not in [p["name"] for p in none["players"]]
+    assert len(none["guilds"]) == 8 and none["guild_rank"] == 8
+
+
+def test_rank_reward_bands(cfg):
+    assert sparda.PRIZE_FIX == 1
+    assert sparda.rank_reward(cfg, sparda.RANK_PLAYER, 1) == [(59, 0, 320), (60, 0, 1095)]
+    assert sparda.rank_reward(cfg, sparda.RANK_PLAYER, 43) == [(59, 0, 185), (60, 0, 608)]
+    assert sparda.rank_reward(cfg, sparda.RANK_PLAYER, 9999) == [(59, 0, 110), (60, 0, 345)]
+    assert sparda.rank_reward(cfg, sparda.RANK_GUILD, 8) == [(59, 0, 60), (60, 0, 195)]
+    for rank_type, rank in ((sparda.RANK_PLAYER, 0), (sparda.RANK_GUILD, 9)):
+        with pytest.raises(ValueError):
+            sparda.rank_reward(cfg, rank_type, rank)
+
+
+def test_load_settles_before_rolling_the_season(reg, conn, cfg, pid, monkeypatch):
+    """Risk 5: Sunday is ranked against the old season's snapshot, then the season rolls."""
+    guild22(conn, pid)
+    _seed_row(conn, pid, season="2026-11-30", merit_day="2026-12-06", merit_today=70)
+    events = []
+
+    def ranked(cfg_, row, s, slot, member, day, upto):
+        events.append(("rank", s.name, str(row["season"])))
+        return 0
+
+    def rolled(registry, conn_, cfg_, pid_, row, s, cache):
+        events.append(("roll", s.name))
+        conn_.execute("UPDATE sparda SET season = ? WHERE player_id = ?", (s.name, pid_))
+
+    monkeypatch.setattr(sparda, "bot_day_merit", ranked)
+    monkeypatch.setattr(sparda, "roll", rolled)
+    _row_, s, out = sparda.load(reg, conn, cfg, pid, at(7, 10))
+    assert s.name == S and out == {"mails": 2}
+    assert events[0] == ("rank", "2026-11-30", "2026-11-30")
+    assert events[-1] == ("roll", S) and events.count(("roll", S)) == 1
+    assert _mails(conn, pid, 100300)[0]["body"] == "70|1"
 
 
 # -- counters (O-W12-7, settled 5-6) ----------------------------------------------
@@ -899,18 +1152,22 @@ def test_open_boss_freezes_guild_rank(conn, cfg, pid, monkeypatch):
     assert len(calls) == 1
 
 
-def test_open_boss_after_two_day_rolls_is_still_joined(conn, cfg, pid, monkeypatch):
-    """M1: Tuesday is closed at Wednesday 10:00 and Wednesday at Thursday 08:00
-    (A4a's day roll calls record_day_merit); the first boss touch on Thursday
-    still reads Tuesday's merit."""
+def test_open_boss_after_two_day_rolls_is_still_joined(reg, conn, cfg, pid, monkeypatch):
+    """M1: Tuesday is closed by the load at Wednesday 10:00 and Wednesday by the
+    load at Thursday 08:00; the first boss touch on Thursday still reads
+    Tuesday's merit."""
     guild22(conn, pid)
-    st = {}
-    sparda.record_day_merit(st, "2026-12-08", 70)     # the roll at Wed 10:00
-    sparda.record_day_merit(st, "2026-12-09", 0)      # the roll at Thu 08:00
-    row = _seed_row(conn, pid, boss=json.dumps(st))
-    monkeypatch.setattr(sparda, "day_table", _fake_day_table([], 8), raising=False)
+    _seed_row(conn, pid)
+    monkeypatch.setattr(sparda, "bot_day_merit", _bots_at(0))
+    sparda.load(reg, conn, cfg, pid, at(8, 10))
+    sparda.credit(conn, pid, 70)                        # Tuesday's merit
+    conn.commit()
+    sparda.load(reg, conn, cfg, pid, at(9, 10))
+    row, _s, _out = sparda.load(reg, conn, cfg, pid, at(10, 8))
+    assert sparda.boss_of(row)["merits"] == {"2026-12-08": 70, "2026-12-09": 0}
     w = sparda.boss_window(cfg, at(10, 8))
-    assert sparda.open_boss(conn, cfg, pid, row, w, at(10, 8))["joined"] is True
+    st = sparda.open_boss(conn, cfg, pid, row, w, at(10, 8))
+    assert (st["joined"], st["guild_rank"]) == (True, 1)
 
 
 def test_open_boss_new_window_settles_the_old_one(conn, cfg, pid, monkeypatch):

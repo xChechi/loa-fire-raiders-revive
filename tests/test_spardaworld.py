@@ -452,11 +452,12 @@ def test_settle_at_login_mails_a_due_mine_once(reg, conn, cfg, pid, monkeypatch)
     _seed_row(conn, pid, season="2026-11-30")
     sparda.open_mine(conn, cfg, pid, 10020, 1, 39000, at(8, 10))
     monkeypatch.setattr(sparda, "roll", lambda *a, **k: pytest.fail("rolled at login"))
-    assert spardaworld.settle_at_login(reg, conn, cfg, pid, at(9, 12)) == 1
+    # 100280, then Tuesday closed: 100300 and 100310 (Wave 13 A4a, O-W13-4)
+    assert spardaworld.settle_at_login(reg, conn, cfg, pid, at(9, 12)) == 3
     assert spardaworld.settle_at_login(reg, conn, cfg, pid, at(9, 13)) == 0
     (m,) = _mails(conn, pid, sparda.MAIL_MINE)
     assert _row(conn, pid)["season"] == "2026-11-30"
-    assert _row(conn, pid)["exploit"] == 70
+    assert _row(conn, pid)["exploit"] == 0 and [60, 0, 70] in json.loads(m["attachments"])
     conn.rollback()                 # committed: a rollback keeps the mail
     assert len(_mails(conn, pid, sparda.MAIL_MINE)) == 1
 
