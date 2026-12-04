@@ -618,6 +618,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Cosmetic (run 26): in state 5 the finals tab shows the player's own catalog-1 packets
             (10/10) in the finals cell (`magic._packets_total` ignores the catalog for the player);
             the clash panel draws no morale; an opened, unclaimed mail stays under Unread.
+      **Status 04-12-2026 (run 27a = Wave 12 A1 in `docs/dev-loop.md` §7; export of `4b95432`, run-23 APK,
+      `data/player.db` SHA-1 unchanged):** (a) pass → **B1 built**; (b) pass → **B2 built**; (c) passes
+      only with the **fallback: at `ROUT_WIN` 0.3 the client's own manual fight is lost** (`150_2023
+      {fight_result 0, score 1}`, Victory shown only because the server's answer overrides it); at 0.1
+      it wins (`{1, 3}`) twice → B4 with `ROUT_WIN` 0.1 local to `spardafight` (`ROUT_LOSS` not probed);
+      the auto result panel needs `150_2022.units` = `[angel, hero 1..6]` and `150_2024.fight.stats`
+      [attacker, defender] (`BattleAutoResult.lua:110` raises without); (d) pass → `150_2027` as
+      planned; (e) pass → **B3 built**; (f) 333840 floats → O-W12-10 as planned; (g) both halls draw →
+      no 334088 fallback; (h)/(j) recorded (state 1 shows nothing; the boss floats x06019 without
+      `150_2045`; the `150_2055` zero stub raises `GuildBattleRankUI.lua:224`, Wave 13).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

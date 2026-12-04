@@ -3003,6 +3003,112 @@ target time and writes the pid to a file; `start-stock.sh` runs `throwaway_serve
 `mkprep.py`, `hcount.py`, `dry.py`, `dryq.py`, `fc12.py`, `unans.py` and `srv/acc_26.py`. Frames:
 `C:/tmp/loa-run26/frames/` (85 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 27a (03-12-2026 and 04-12-2026): the island war map, islands, mines, robbing fights and defence (Plan B2 Wave 12 A1)
+
+Server: `master` **`4b95432`** (the plan's base), exported with `git archive 4b95432` into
+`C:/tmp/loa-run27a/srv/` (`settings.toml` copied from run 26a's export, no junctions). The launcher is
+`srv/probe_27a.py`, run 8's `throwaway_server.py` plus the plan's canned `150_*` answers **in the export
+only** (`QA-DELETE-ME-probe_27a.txt`). Flags `state<N>` (the `150_2004` season_state), `cont`, `win3`,
+`rob0` as the plan, read from argv and, per request, from `C:/tmp/loa-run27a/flags-live.txt` so they
+could be switched without a restart (deviation 2). Bot guilds as O-W12-2/3 (ranks around the player's
+arena rank 1805: guild k = ranks 1784 + 6(k − 1) + 1..6, the leader's nickname as the name), bot mines
+with O-W12-4 ids. The handlers were dry-run offline first (`dry.py`, scratch copy since deleted). No repo
+code changed, no APK rebuild: installed `bg.stefan.loa` 1.0.0.5, `firstInstallTime = lastUpdateTime =
+2026-12-03 11:00:13` (`apk-dates.txt`). AVD `LOA_API30` was running and is left running, the app
+force-stopped. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `03-12-2026
+17:37:53` and the same at `04-12-2026 08:40:42` (deviation 1 records a write by another process in
+between); `find .stock data -name "*.db" -size 0` prints nothing; `.stock` 12296 files. Rows (a), (b),
+(e), (f), (g), (j) ran 17:42-18:02 on 03-12; (c), (d), (h) 08:15-08:39 on 04-12.
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the
+export's `db.connect`): `prep-i.db` (level 72, VIP 0, guild 1 `QADELETE` level 22, SHA-1 `f4996205...`)
+and `prep-i5.db` (`players.vip = 5` on that copy only, `7a280a8f...`), one `QA-DELETE-ME-*.txt` each.
+
+| Log | Copy | Flags (argv / live) | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-a` (`prep-i`) | `state2` | 37276 / 31192 | a, b, e, f, g, j |
+| `server-c` | `throwaway-c` (`prep-i5`) | `state2` / `cont` | 34896 (refused, see dev. 1) then 24060 / 22056 | c (first try) |
+| `server-c2` | `throwaway-c2` (`prep-i5`) | `state2` / `autofix,rw0.1` + `cont`, `win3`, `rob0` | 38344 / 15632 | c (repeat), d |
+| `server-h3`, `-h1`, `-h4` | `throwaway-h` (`prep-i`) | `state3`, `state1`, `state4` | 37460 / 2020, 34748 / 38348, 39208 / 34156 | h |
+
+Every listener was killed with `stop.sh`; no launcher was left at the end.
+
+**Outcome: (a) PASS → B1 built. (b) PASS → B2 built. (c) PASS only with the fallback: at `ROUT_WIN` 0.3
+the client's own manual fight is lost; at 0.1 it is won (twice) → B4 built with `ROUT_WIN` 0.1 local to
+`spardafight`. (d) PASS → `150_2027` as planned. (e) PASS → B3 built. (f) 333840 floats → O-W12-10 as
+planned. (g) both halls draw → no 334088 fallback. (h), (j) recorded. Server `Traceback|ERROR` 0 in all
+12 logs; logcat `FATAL` 0 and `LUA ERROR` 2 in 57 captures (c first auto try, j `150_2055`).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | `prep-i`, state 2: scene, map, my-island panel, 70 s | **PASS** | Docks → `150_2001 {guild 1}`, `150_2002(0)`, `150_2004(8)`, `150_2005`, `150_2006(380)`, `150_2029`, `150_2030(131)`, `150_2037`. A six-page lead panel opens first (page 6: "Enter Island Conquest"); then a guide **"Captain, please set up your defense lineup first."** points at 布阵 (the 21 zero `units`), followed as row (e). The map draws all **8 base flags** (QADELETE purple = own base 1 at 13000; Summoner 1785, Heir of Light 1791, Mage 1797, Skeleton Archer 1803, Skeleton King 1809, Summoner 1815, Last of the Vampires 1821), each base's Gold/Potion/Gear/Rune isles, the boss island (waterfall) and decorations. My-island panel → `150_2029`: Gold Isle "Mining Duration 02:4x, Est. Earnings 585.., Plundered 0/1", Rune/Gear/Potion "You haven't mined any resources yet. Tap here to locate an island.", **no VIP row**. 70 s: five `150_2037` → `150_2038(0)`, harmless. `LUA ERROR` 0. | `a-04-scene` to `a-13-myisland-down`, `a-11-sweep-montage`, `logcat-a-*.txt` |
+| (b) | Own islands, gather, quick mine, cancel | **PASS** | Gold Isle (10020) → `150_2035 {member {1, 1}, level 1, page 1}`: own box "Lv72 stefan", close button, ability 40421, timer **02:47:55** at 12 min after start (counts down from 03:00:00). Close → "Abandoning mining will yield no rewards. Abandon anyway?" (x06034) → OK → `150_2067 {mineId 1}`, `150_2068(0)`, then **`150_2029` and `150_2035`** re-sent. Potion Isle (10030) → `150_2035 {level 2}` → one empty box "点击开采" → `150_2057 {level 2}`, `150_2058(78)`: Island Mining with **Small/Medium/Large Alchemy Lab, 3/6/12 Hours, x30/x54/x90, merit x68/x126/x210**. Mine (small) → **`150_2009 {island 10030, entry 2}`** (5 bytes), `150_2010(2)`, float **"Start Mining"** (w03002), then `150_2029` and `150_2035 {member, level 2}` (page absent = 0). Mine All → Rune Isle ticked → 3 Hours → **`150_2075 {islands [10010], lasttime 3}`**, `150_2076(127)`, float "Mining new ore..." (h01005). `LUA ERROR` 0. | `b-01-own-gold` to `b-11-quick-1s`, `logcat-b-*.txt` |
+| (c) | `prep-i5`: bot island, challenge, session, line, manual fight, re-entry, auto, `win3` | **PASS with fallback** | Skeleton King's Gold Isle → `150_2035 {member {1, 1000000005}, level 1}`: **6 boxes**, red names, shields on the alternate mines, timers 01:57:55. A robbable mine → `150_2015 {mine 1000510001}`, `150_2016(385)`: challenge UI, three teams (angel + 5 heroes, Power 90290/56935/56825), "Plundered Resources x1000 / x68", "Challenges Left: 4/4". Plunder → `150_2017`, `150_2018(660)`: "Challenge Time 00:09:57, Battles: 3", HP bars, angels alive. Team 1 → **`150_2019 {mine}` only, 6 bytes, `IsInitialized False`** (army absent), `150_2020(0)` → the line editor. Auto Formation + Start Battle → **`150_2021 {mine 1000510001, units [502000, 206000, 315000, 0, 210000, 309000, 209000], renter_units [0 ×7]}`** (46 bytes, `auto` and `renter` absent). **First try at ROUT_WIN 0.3:** the routed defender (power 27086 of 90290) wins the client's own fight; the client sends **`150_2023 {fight_result 0, score 1}`** (logcat dump), and the end screen says **Victory** only because `forceResult` takes the server's `fight_result 1`. Repeat on `throwaway-c2` at **0.1** (routed 9028): the client wins, **`150_2023 {fight_result 1, score 3}`**, twice. Continue → `150_2001`, `150_2004`, `150_2005` (state 1, mine), `150_2006(406)`, then the scene sends **`150_2015` and `150_2017` by itself** (no dialog: the fight return carries `result`, rob_success false). Auto Battle → "enemy's Power is higher" alert → OK → **`150_2021 {…, auto true}`** (48 bytes) and **`150_2023 {ops}` at once** (4 bytes, no fight_result). First auto try: `LUA ERROR BattleAutoResult.lua:110` (`result.fight.stats[2]` nil) with the plan's canned `150_2024`; with flag `autofix` (`150_2022.units` = `[angel, hero 1..6]`, `150_2024.fight.stats` = [attacker, defender]) the result panel draws (胜, both line-ups, Rewards float Gold 1000, Battle Report / Keep Plundering); Keep Plundering → `150_2017`. `win3` + manual win → re-entry → **Rewards (Gold 1000) over the reopened Gold Isle** (`150_2035`). Plain re-entry with `cont` (no fight) → **x05021 "You have an unfinished resource raid…"** → OK → `150_2015`, `150_2017`. Give Up → w03017 → **`150_2025 {}`**, `150_2026(0)`, the panel returns to Plunder with "Challenges Left: 3/4". | `c-04-bot-island` to `c-14-auto-result`, `c2-02-line` to `c2-17-gaveup`, `logcat-c-*.txt`, `logcat-c2-*.txt` |
+| (d) | `rob0`: buy | **PASS** | `150_2015` rob_times 0 → "Challenges Left: 0/4"; Plunder → "Not enough Plunder attempts. Spend **200** Diamonds to buy 1 Plunder attempt(s)? Purchases Today: 0/3" → OK → **`150_2027 {}`**, `150_2028(3)`, float **"Plunder attempts purchased"** (w03018), **`150_2017` re-sent**, `150_2018(660)`. | `d-01-challenge` to `d-03-bought-4s`, `logcat-d-*.txt` |
+| (e) | Defence editor | **PASS** | 布阵 → the mine-defence panel (Total Power 0, three "Tap to Set Defense Lineup") → Adjust → editor ("Heroes or Angels Lv.20 and above can join the defense") → Auto Formation (team 1 only) → Confirm → **`150_2013`, 54 bytes, 21 ints `[502000, 206000, 315000, 0, 210000, 309000, 209000, 0 ×14]`** = angel first, then heroes 1-6; `150_2014(0)`, float **"Defense lineup saved!"** (x05027), Total Power 5000. | `e-01-defence` to `e-05-saved-1s`, `logcat-e-*.txt` |
+| (f) | Defense Log | **PASS** | `150_2031` → `150_2032(0)` with 333840 in the header: float **"You have no defense records."**, no panel, no error. | `f-01-records-1s`, `f-02-records-4s`, `logcat-f-records.txt` |
+| (g) | Bases | **PASS** | Own base → `150_2011 {guild_id {1, 1}}`, `150_2012(290)`: Lobby "QADELETE Level 22, Rank 1, Players 1/35", stefan Leader, **Rename/Review/Recruit Notice/Leave Guild** shown. Bot base → `150_2011 {1, 1000000001}`, `150_2012(397)`: "Summoner 1785, Level 22, Rank 2, Players 6/35", Leader + Members, **no own-guild buttons**. `LUA ERROR` 0. | `g-02-own-hall`, `g-05-bot-hall`, `logcat-g-*.txt` |
+| (h) | States 3, 1, 4 | **recorded** | **3:** `150_2004` → the client sends `150_2053` (zero stub, `150_2054(6)`), "Today's Ranking" opens empty, float **"Island Conquest is on truce today"** (x05047). **1:** nothing opens, no float seen, no error (the missing `x05049` shows nothing). **4:** the same rank window, float **"This Island Conquest season has ended"** (x05046). `LUA ERROR` 0. | `h3-enter-*`, `h1-enter-*`, `h4-enter-*`, `logcat-h*-enter.txt` |
+| (j) | Boss island, 战况 | **recorded** | The boss tap floats **x06019 "Demon Lord Invasion opens every Wednesday and Sa[turday]"** and sends **nothing** (`GuildBattleBoss:onOpen`: `bossStartTime2`/`bossEndTime2` are 0). 战况 → `150_2053` zero stub → "Today's Ranking" empty, "My Rank: None, Total Merit: 0"; its 公会排行 tab → `150_2055` zero stub → **`LUA ERROR GuildBattleRankUI.lua:224` (`#tableData`, nil)**, the tab stays empty, back works. | `j-24-boss-tap`, `j-25-situation`, `j-26-guildrank`, `logcat-j-*.txt` |
+| greps | Server and logcat | server 0 / logcat 2 | `grep -cE "Traceback\|ERROR"` = **0** in all 12 `server-*.{err,out}.log`; "undecodable" 0; "no handler" only `150_2037` (3), `150_2053` (3), `150_2055` (1). Logcat `FATAL` 0 in 57 captures; `LUA ERROR` in `logcat-c-14-auto.txt` and `logcat-j-26.txt` (above). | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) passes → B1 built.** At 21 zero `units` the scene shows the lead panel and a guide to 布阵.
+2. **(b) passes → B2 built.** After `150_2009` IslandsUI re-asks with `page` absent (0); after
+   `150_2068` the scene re-asks `150_2029` and IslandsUI `150_2035`.
+3. **(c) passes with the fallback → B4 built with `ROUT_WIN` 0.1** (local constant in `spardafight`,
+   `bots` unchanged). At 0.3 the client's own fight is lost and reports `{fight_result 0, score 1}`;
+   at 0.1 it is won with `{1, 3}`. `ROUT_LOSS` 3.0 was not probed. The auto path needs
+   `150_2022.units` as `[angel, hero at 1..6]` (`MMLineUpCell.lua:291-321`) and `150_2024.fight.stats`
+   with two teams (`BattleAutoResult.lua:110`); the plan's canned list of 5 hero entries raises.
+   **`150_2021.units` is 7 ints: the angel, then heroes at positions 1-6** (0 for an empty slot), the
+   same order as `150_2013`; `150_2019` carries `mine` only.
+4. **(d) passes → `150_2027` as planned.**
+5. **(e) passes → B3 built.**
+6. **(f) 333840 floats → O-W12-10 as planned.**
+7. **(g) both halls draw → no 334088 fallback**; the own hall shows the own-guild buttons.
+8. **(h), (j)** recorded for Wave 13: the `150_2055` zero stub raises in `GuildBattleRankUI`; state 1
+   shows nothing; the boss never sends `150_2045` while the boss times are 0.
+
+Findings (no repo code was changed):
+
+1. When run 27a was written up, `master` already carried Wave 12 A2-C1 (`dc245d4..d51b566`). Its
+   `spardafight.py` already sends `[angel, hero 1..6]` and two-team `fight.stats`, but keeps
+   `ROUT_WIN = bots.ROUT_WIN` (0.3) with the note "Run 27a … not recorded on master when B4 was built";
+   row (c) says that value loses the client's own manual fight.
+2. The auto path shows the `150_2024` prizes as a Rewards float even when `rob_success` is false
+   (the probe sent `[(1, 0, 1000)]` on every answer).
+3. Cosmetic: the challenge UI's defender name overprints "Plundered Resources"; the guild-hall member
+   names wrap.
+
+Deviations: (1) **`data/player.db` was written at 03-12-2026 17:41:28 by a process other than this
+run's launchers** (94208 → 356352 bytes, Wave 11 schema, the level-8 player): the coordinator restored
+it from `data/player.db.pre-w11-acc` and kept the touched copy at `C:/tmp/player.db.touched-1741`.
+Every Python process of this run ran with cwd `C:/tmp/loa-run27a/srv`, whose relative `data/player.db`
+was never created (no `srv/data/` exists), and the first launcher started at 17:42:33; the only Python
+runs before it opened `prep-i*.db` and the `data/en` config tables read-only. `probe_27a.py` then gained
+a guard that exits unless argv[1] is inside `C:/tmp/loa-run27a/` (its first form escaped wrongly and
+refused the first `server-c` start, launcher 34896, before anything was opened). (2) Live flags file
+`flags-live.txt` instead of restarts for `cont`/`win3`/`rob0`. (3) Row (c) was repeated on a fresh
+`throwaway-c2` with two probe flags added after the first try: `rw<x>` (the rout factor of `150_2022`)
+and `autofix` (`150_2022.units` as `[angel, hero 1..6]`, `150_2024.fight.stats` [attacker, defender]).
+(4) The x05021 dialog appears on a plain re-entry, not after a fight (the fight return continues by
+itself), so it was taken from a Docks re-entry with `cont`. (5) Row (e) ran inside row (a), where the
+client's guide led to 布阵 before anything else; a stray swipe opened a VIP-0 bot island once and
+another opened own Gear Isle (harmless `150_2035`s). (6) The session spanned the night: rows c, d, h ran
+on 04-12-2026; the season (`match` 20261130) was unchanged. (7) Row (h) states 3, 1, 4 ran on one copy
+`throwaway-h` with a restart per state.
+
+Copies (all in `C:/tmp/loa-run27a/`, never served from `data/`): `prep-i.db`, `prep-i5.db`
+(`prep-sha1.txt`), `throwaway-{a,c,c2,h}.db`, `db-after-{a,c,c2,h}-end.db`; `QA-DELETE-ME-probe_27a.txt`,
+`QA-DELETE-ME-prep-i.txt`, `QA-DELETE-ME-prep-i5.txt`, `QA-DELETE-ME-throwaway-{a,c,c2,h}.txt`. Logs:
+`server-{a,c,c2,h3,h1,h4}` (`.err.log`/`.out.log`), `logcat-*.txt` (57), `sha1-before.txt`,
+`sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`. Helpers as run 26a with paths changed (`h.sh`,
+`c.sh`, `save.sh`, `start.sh`, `stop.sh`, `snap.py`, `dbdiff.py`), plus `mkprep.py`, `dry.py`,
+`pair.py`, `enter.sh` and `srv/probe_27a.py`. Frames: `C:/tmp/loa-run27a/frames/` (75 frames, JPEG
+q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
