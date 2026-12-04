@@ -57,6 +57,14 @@ advances the army (+SPARDA_PILLAGE_DURATION_ADD s, +SPARDA_FIGHT_TIMES_ADD fight
 marks the fielded units dead. defender_team() parses the snapshot's fight
 bytes and never calls bots.bot.
 
+Boss 魔王入侵 (Wave 13 A4b, settled 6-8, O-W13-5..8). A window runs from a boss
+day's 00:00 + the attack minute to 00:00 + the end minute (Wed/Sat 22:00 to the
+next day 22:00). sparda.boss holds one window's state; open_boss starts it at
+the first touch (joined iff the day before had merit in boss["merits"], the
+last BOSS_MERIT_DAYS closed days kept by record_day_merit), and settle_boss
+mails the reached, unclaimed tiers once in 100250 BOSS_PENDING_GRACE after
+the end. The handlers live in spardaboss (B2).
+
 Imports (standing rule 14): only db, mail, bots, guild, tournament and shop
 of the server modules. No login, arena, toparena, memory, magic* or tour* handler
 module.
@@ -155,6 +163,22 @@ STATUS_NO_FIGHTS = 334119       # 战斗次数已用完，请放弃此次掠夺
 # load() drops the session, so an abandoned fight cannot block other mines with
 # 334118. A manual fight lasts 30-90 s. (pre-flight 03-12-2026, O-W12-8)
 PENDING_GRACE = 300
+
+# The boss 魔王入侵 (Wave 13 A4b; settled 6-8), variables read fail-loud
+BOSS_WEEKDAYS_KEY = "SPARDA_BOSS_COMING_WEEKDAYS"     # "3,6": ISO weekdays (x06019)
+BOSS_TIME_KEY = "SPARDA_BOSS_COMING_TIME"             # "1260,1320,2760": show, attack, end
+BOSS_TIMES_KEY = "SPARDA_BOSS_COMING_MAX_TIMES"       # 3 fights a window (O-W13-7)
+# O-W13-7: a decided boss fight still applies this long past the window end
+# (a 180-s fight plus the result screen); past it settle_boss drops it.
+BOSS_PENDING_GRACE = 600
+MAIL_BOSS = 100250              # settled 8: 魔王入侵奖励 "<guild name>|<damage>"
+BOSS_RANK_LAST = BOT_GUILDS + 1  # O-W13-6: the guild rank of a window not joined
+BOSS_MERIT_DAYS = 4             # M1 (pre-flight 04-12-2026): closed days kept in "merits"
+# A tier pays what GuildBattleBossAwardItem.lua:122-145 draws (O-W13-8): the
+# boss row's award_item0 x bonus_times as an item, and bonus_times x award_item1
+# energy (item.CATEGORY_ITEM / CATEGORY_ENERGY; sparda does not import item yet).
+BOSS_CATEGORY_ITEM = 20
+BOSS_CATEGORY_ENERGY = 2
 
 _WEEK_MIN = 7 * 1440
 _MEMO: dict = {}
@@ -536,7 +560,8 @@ def open_mine(conn: sqlite3.Connection, cfg: Config, pid: int, island: int, entr
 def settle(conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
            commit: bool = True) -> int:
     """Mail 100280 for every open mine with end_time <= now, bank its merit
-    and mark it settled. Returns the mails sent."""
+    and mark it settled; last, settle_boss (mail 100250 of a closed boss
+    window). Returns the mails sent."""
     pid, now = int(pid), int(now)
     sent = 0
     try:
@@ -553,12 +578,179 @@ def settle(conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
             conn.execute("UPDATE sparda SET exploit = exploit + ? WHERE player_id = ?",
                          (int(m["total_exploit"]), pid))
             sent += 1
+        sent += settle_boss(conn, cfg, pid, _row(conn, pid), now)
         if commit:
             conn.commit()
     except Exception:
         if commit:
             conn.rollback()
         raise
+    return sent
+
+
+# -- the boss 魔王入侵 (Wave 13 A4b; settled 6-8, O-W13-5..8) -------------------------
+
+
+@dataclass(frozen=True)
+class BossWindow:
+    name: str               # ISO date of the boss day (Wednesday or Saturday)
+    start: int              # unix, that day 00:00 + the attack minute
+    end: int                # unix, that day 00:00 + the end minute
+
+
+def _boss_calendar(cfg: Config) -> tuple[set[int], int, int]:
+    """(ISO weekdays, attack minute, end minute); raises on a malformed value."""
+    days = {int(x) for x in _var(cfg, BOSS_WEEKDAYS_KEY).split(",")}
+    times = [int(x) for x in _var(cfg, BOSS_TIME_KEY).split(",")]
+    if len(times) != 3 or not days <= set(range(1, 8)) or not times[1] < times[2]:
+        raise ValueError(f"variables.{BOSS_WEEKDAYS_KEY}/{BOSS_TIME_KEY} are malformed")
+    return days, times[1], times[2]
+
+
+def _boss_window_of(cfg: Config, day) -> BossWindow | None:
+    days, attack, end = _boss_calendar(cfg)
+    if day.isoweekday() not in days:
+        return None
+    midnight = datetime.combine(day, time())
+    return BossWindow(name=day.isoformat(), start=int(_at(midnight, attack).timestamp()),
+                      end=int(_at(midnight, end).timestamp()))
+
+
+def boss_window(cfg: Config, now: float) -> BossWindow | None:
+    """The boss window open at `now` (start <= now < end), or None (O-W13-5).
+    Built on datetime/timedelta like _at, not epoch plus minutes (N2)."""
+    now = int(now)
+    _days, _attack, end = _boss_calendar(cfg)
+    today = datetime.fromtimestamp(now).date()
+    for back in range(end // 1440 + 1):
+        w = _boss_window_of(cfg, today - timedelta(days=back))
+        if w is not None and w.start <= now < w.end:
+            return w
+    return None
+
+
+def boss_window_named(cfg: Config, name: str) -> BossWindow:
+    """The window of boss day `name`; raises when that day is no boss day."""
+    w = _boss_window_of(cfg, datetime.fromisoformat(str(name)).date())
+    if w is None:
+        raise ValueError(f"{_dmy(name)} is not a boss day ({BOSS_WEEKDAYS_KEY})")
+    return w
+
+
+def boss_row(cfg: Config, guild_rank: int) -> dict:
+    """The sparda_boss_coming_info row (TEXT, cast) whose rank range holds
+    `guild_rank` (settled 7); raises outside every range."""
+    rows = _memo(cfg, "boss_rows", lambda: [
+        Config._cast_text_row(r) for r in cfg.conn("sparda_boss_coming_info").execute(
+            "SELECT * FROM sparda_boss_coming_info")])
+    for r in rows:
+        if int(r["high_mine_ranking"]) <= int(guild_rank) <= int(r["low_mine_ranking"]):
+            return r
+    raise ValueError(f"sparda_boss_coming_info has no row for guild rank {guild_rank}")
+
+
+def tier_rows(cfg: Config) -> list[dict]:
+    """The damage tiers of sparda_boss_coming_prize_info (TEXT, cast), by
+    damage; bit k of the window's `prize` is row k (settled 8)."""
+    return _memo(cfg, "boss_tiers", lambda: sorted(
+        (Config._cast_text_row(r) for r in cfg.conn("sparda_boss_coming_prize_info").execute(
+            "SELECT * FROM sparda_boss_coming_prize_info")),
+        key=lambda r: int(r["damage"])))
+
+
+def tier_prizes(cfg: Config, guild_rank: int, indices) -> list[tuple[int, int, int]]:
+    """The prizes of tiers `indices` at `guild_rank` (O-W13-8), summed per
+    (category, refer) in first-seen order."""
+    row, tiers = boss_row(cfg, guild_rank), tier_rows(cfg)
+    total: dict[tuple[int, int], int] = {}
+    for k in indices:
+        if not 0 <= int(k) < len(tiers):
+            raise ValueError(f"boss tier {k} is outside 0-{len(tiers) - 1}")
+        times = int(tiers[int(k)]["bonus_times"])
+        for key, amount in (((BOSS_CATEGORY_ITEM, int(row["award_item0"])), times),
+                            ((BOSS_CATEGORY_ENERGY, 0), times * int(row["award_item1"]))):
+            total[key] = total.get(key, 0) + amount
+    return [(c, r, a) for (c, r), a in total.items()]
+
+
+def boss_of(row: sqlite3.Row) -> dict:
+    """The stored boss state of `row` (sparda.boss JSON)."""
+    return json.loads(row["boss"] or "{}")
+
+
+def save_boss(conn: sqlite3.Connection, pid: int, st: dict) -> None:
+    """Write the boss state without committing (N7)."""
+    conn.execute("UPDATE sparda SET boss = ? WHERE player_id = ?", (json.dumps(st), int(pid)))
+
+
+def record_day_merit(boss_state: dict, day: str, merit: int) -> dict:
+    """Store `merit` as closed day `day` in boss_state["merits"], keeping the
+    last BOSS_MERIT_DAYS days (M1). A4a's day roll calls it. Returns the state."""
+    merits = dict(boss_state.get("merits", {}))
+    merits[str(day)] = int(merit)
+    boss_state["merits"] = {d: merits[d] for d in sorted(merits)[-BOSS_MERIT_DAYS:]}
+    return boss_state
+
+
+def open_boss(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row,
+              w: BossWindow, now: float) -> dict:
+    """The state of window `w`. At the window's first touch the previous
+    window is settled (settle_boss) and a new state is written (no commit):
+    joined iff the day before the window had merit (O-W13-6, M1), guild_rank
+    that day's guild rank by day_table (frozen for the window), else 8."""
+    st = boss_of(row)
+    if st.get("window") == w.name:
+        return st
+    settle_boss(conn, cfg, pid, row, now)
+    merits = boss_of(_row(conn, pid)).get("merits", {})
+    boss_day = datetime.fromisoformat(w.name).date()
+    day = (boss_day - timedelta(days=1)).isoformat()
+    merit = int(merits.get(day, 0))
+    joined = merit > 0
+    guild_rank = BOSS_RANK_LAST
+    if joined:
+        upto = int(datetime.combine(boss_day, time(DAY_HOUR)).timestamp())
+        # day_table is A4a's (plan A4a "NEW day_table"); resolved at call time
+        guild_rank = int(day_table(conn, cfg, pid, row, day, merit, upto)["guild_rank"])
+    new = {"window": w.name, "joined": joined, "guild_rank": guild_rank, "fights": 0,
+           "damage": 0, "prize": 0, "heroes": [], "angels": [], "pending": {}, "mailed": 0,
+           "merits": merits}
+    save_boss(conn, pid, new)
+    log.info("sparda boss window %s for player %d opened: %s, guild rank %d",
+             _dmy(w.name), int(pid), "joined" if joined else f"no merit on {_dmy(day)}",
+             guild_rank)
+    return new
+
+
+def settle_boss(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row,
+                now: float) -> int:
+    """Once the stored window ended BOSS_PENDING_GRACE ago and is not mailed:
+    drop `pending`, mail 100250 "<guild name>|<damage>" with the tiers reached
+    and not claimed (no mail when none), set mailed = 1 (O-W13-8). Never
+    commits. Returns the mails sent."""
+    st = boss_of(row)
+    if not st.get("window") or int(st.get("mailed", 0)):
+        return 0
+    if int(now) < boss_window_named(cfg, st["window"]).end + BOSS_PENDING_GRACE:
+        return 0
+    damage, claimed = int(st.get("damage", 0)), int(st.get("prize", 0))
+    due = [k for k, t in enumerate(tier_rows(cfg))
+           if damage >= int(t["damage"]) and not claimed >> k & 1]
+    sent = 0
+    if due:
+        g = _own_guild(conn, pid)
+        name = str(g["name"]) if g is not None else ""
+        mail.deliver(conn, cfg, pid, MAIL_BOSS,
+                     tier_prizes(cfg, int(st["guild_rank"]), due), int(now),
+                     body=f"{name}|{damage}", commit=False)
+        sent = 1
+    if st.get("pending"):
+        log.info("sparda boss window %s for player %d: pending fight dropped unapplied",
+                 _dmy(st["window"]), int(pid))
+    st["pending"], st["mailed"] = {}, 1
+    save_boss(conn, pid, st)
+    log.info("sparda boss window %s for player %d settled: damage %d, tiers mailed %s",
+             _dmy(st["window"]), int(pid), damage, due)
     return sent
 
 

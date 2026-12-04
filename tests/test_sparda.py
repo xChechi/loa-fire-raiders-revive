@@ -770,3 +770,211 @@ def test_defender_team_parses_the_snapshot(reg, conn, cfg, pid, bot_rows, monkey
     assert [u.SerializeToString() for u in units] == [
         base64.b64decode(u["fight"]) for u in bot_rows]
     assert sparda.defender_team(reg, row, 1, 1, 2) == []
+
+
+# == Wave 13 A4b: the boss calendar, the window state, tiers and mail 100250 ========
+
+W = "2026-12-09"            # the reference boss window: Wed 09-12 22:00 to Thu 10-12 22:00
+
+
+def _boss(**over):
+    """A window state of W (O-W13-6..8), as open_boss writes it."""
+    st = {"window": W, "joined": True, "guild_rank": 8, "fights": 0, "damage": 0, "prize": 0,
+          "heroes": [], "angels": [], "pending": {}, "mailed": 0,
+          "merits": {"2026-12-08": 70}}
+    st.update(over)
+    return st
+
+
+def _fake_day_table(calls, guild_rank):
+    """A stand-in for A4a's public sparda.day_table that records its calls."""
+    def fake(conn, cfg, pid, row, day, own_merit, upto):
+        calls.append((day, own_merit, upto))
+        return {"players": [], "guilds": [], "self_rank": 0, "guild_rank": guild_rank}
+    return fake
+
+
+def test_boss_window_wed_and_sat(cfg):
+    assert sparda.boss_window(cfg, at(9, 21, 59)) is None
+    w = sparda.boss_window(cfg, at(9, 22, 0))
+    assert (w.name, w.start, w.end) == (W, at(9, 22), at(10, 22))
+    assert sparda.boss_window(cfg, at(10, 21, 59)).name == W
+    assert sparda.boss_window(cfg, at(10, 22, 0)) is None
+    sat = sparda.boss_window(cfg, at(12, 22, 0))
+    assert (sat.name, sat.start, sat.end) == ("2026-12-12", at(12, 22), at(13, 22))
+    assert sparda.boss_window(cfg, at(14, 10)) is None
+    assert sparda.boss_window_named(cfg, W) == w
+    with pytest.raises(ValueError):
+        sparda.boss_window_named(cfg, "2026-12-08")         # a Tuesday is no boss day
+
+
+def test_boss_calendar_missing_variable_raises(cfg, monkeypatch):
+    real = cfg.variable
+    monkeypatch.setattr(cfg, "variable",
+                        lambda k: None if k == sparda.BOSS_TIME_KEY else real(k))
+    with pytest.raises(KeyError, match=sparda.BOSS_TIME_KEY):
+        sparda.boss_window(cfg, at(9, 22, 30))
+
+
+def test_boss_row_by_rank(cfg):
+    assert [int(sparda.boss_row(cfg, r)["level_stage"]) for r in (1, 2, 3, 8)] == [
+        3200000, 3200001, 3200001, 3200002]
+    for bad in (0, 9):
+        with pytest.raises(ValueError):
+            sparda.boss_row(cfg, bad)
+
+
+def test_tier_rows_by_damage(cfg):
+    rows = sparda.tier_rows(cfg)
+    assert len(rows) == 15
+    assert [(r["damage"], r["bonus_times"]) for r in rows[:2]] == [(500000, 2), (1000000, 2)]
+    assert rows[-1]["damage"] == 2000000000
+
+
+def test_tier_prizes_rank_8(cfg):
+    assert sparda.tier_prizes(cfg, 8, [0]) == [(20, 1340200, 2), (2, 0, 20)]
+    assert sparda.tier_prizes(cfg, 8, [0, 1]) == [(20, 1340200, 4), (2, 0, 40)]
+    assert sparda.tier_prizes(cfg, 1, [3]) == [(20, 1340000, 3), (2, 0, 45)]
+    with pytest.raises(ValueError):
+        sparda.tier_prizes(cfg, 8, [15])
+
+
+def test_record_day_merit_keeps_the_last_4_days():
+    st = {}
+    for d, m in (("2026-12-05", 1), ("2026-12-06", 2), ("2026-12-07", 0), ("2026-12-08", 70),
+                 ("2026-12-09", 5)):
+        sparda.record_day_merit(st, d, m)
+    assert st["merits"] == {"2026-12-06": 2, "2026-12-07": 0, "2026-12-08": 70,
+                            "2026-12-09": 5}
+
+
+def test_save_boss_writes_without_committing(conn, cfg, pid):
+    _seed_row(conn, pid)
+    sparda.save_boss(conn, pid, _boss(damage=5))
+    assert sparda.boss_of(_row(conn, pid))["damage"] == 5
+    conn.rollback()
+    assert sparda.boss_of(_row(conn, pid)) == {}
+
+
+def test_open_boss_joined_by_tuesday_merit(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    row = _seed_row(conn, pid, boss=json.dumps({"merits": {"2026-12-08": 70}}))
+    calls = []
+    monkeypatch.setattr(sparda, "day_table", _fake_day_table(calls, 5), raising=False)
+    w = sparda.boss_window(cfg, at(9, 22, 30))
+    st = sparda.open_boss(conn, cfg, pid, row, w, at(9, 22, 30))
+    assert calls == [("2026-12-08", 70, at(9, 5))]
+    assert st == _boss(guild_rank=5)
+    assert sparda.boss_of(_row(conn, pid)) == st
+    conn.rollback()                         # written without a commit
+    assert sparda.boss_of(_row(conn, pid)) == {"merits": {"2026-12-08": 70}}
+
+
+def test_open_boss_not_joined_without_it(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    merits = {"2026-12-07": 50, "2026-12-08": 0, "2026-12-09": 10}
+    row = _seed_row(conn, pid, boss=json.dumps({"merits": merits}))
+    monkeypatch.setattr(sparda, "day_table", lambda *a, **k: pytest.fail("ranked"),
+                        raising=False)
+    st = sparda.open_boss(conn, cfg, pid, row, sparda.boss_window(cfg, at(10, 8)), at(10, 8))
+    assert (st["joined"], st["guild_rank"], st["merits"]) == (False, 8, merits)
+    no_map = _seed_row(conn, pid, boss="{}")
+    st = sparda.open_boss(conn, cfg, pid, no_map, sparda.boss_window(cfg, at(10, 8)), at(10, 8))
+    assert (st["joined"], st["guild_rank"]) == (False, 8)
+
+
+def test_open_boss_freezes_guild_rank(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    _seed_row(conn, pid, boss=json.dumps({"merits": {"2026-12-08": 70}}))
+    calls = []
+    monkeypatch.setattr(sparda, "day_table", _fake_day_table(calls, 3), raising=False)
+    w = sparda.boss_window(cfg, at(9, 22, 30))
+    sparda.open_boss(conn, cfg, pid, _row(conn, pid), w, at(9, 22, 30))
+    st = sparda.boss_of(_row(conn, pid))
+    st["fights"], st["damage"] = 2, 900
+    sparda.save_boss(conn, pid, st)
+    monkeypatch.setattr(sparda, "day_table", _fake_day_table(calls, 1), raising=False)
+    again = sparda.open_boss(conn, cfg, pid, _row(conn, pid), w, at(10, 21))
+    assert (again["guild_rank"], again["fights"], again["damage"]) == (3, 2, 900)
+    assert len(calls) == 1
+
+
+def test_open_boss_after_two_day_rolls_is_still_joined(conn, cfg, pid, monkeypatch):
+    """M1: Tuesday is closed at Wednesday 10:00 and Wednesday at Thursday 08:00
+    (A4a's day roll calls record_day_merit); the first boss touch on Thursday
+    still reads Tuesday's merit."""
+    guild22(conn, pid)
+    st = {}
+    sparda.record_day_merit(st, "2026-12-08", 70)     # the roll at Wed 10:00
+    sparda.record_day_merit(st, "2026-12-09", 0)      # the roll at Thu 08:00
+    row = _seed_row(conn, pid, boss=json.dumps(st))
+    monkeypatch.setattr(sparda, "day_table", _fake_day_table([], 8), raising=False)
+    w = sparda.boss_window(cfg, at(10, 8))
+    assert sparda.open_boss(conn, cfg, pid, row, w, at(10, 8))["joined"] is True
+
+
+def test_open_boss_new_window_settles_the_old_one(conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    _seed_row(conn, pid, boss=json.dumps(_boss(damage=600000,
+                                               merits={"2026-12-11": 9})))
+    monkeypatch.setattr(sparda, "day_table", _fake_day_table([], 8), raising=False)
+    w = sparda.boss_window(cfg, at(12, 22, 30))
+    st = sparda.open_boss(conn, cfg, pid, _row(conn, pid), w, at(12, 22, 30))
+    assert (st["window"], st["joined"], st["damage"], st["merits"]) == (
+        "2026-12-12", True, 0, {"2026-12-11": 9})
+    assert len(_mails(conn, pid, sparda.MAIL_BOSS)) == 1
+
+
+def test_settle_boss_mails_unclaimed_tiers_once_after_grace(reg, conn, cfg, pid):
+    assert sparda.BOSS_PENDING_GRACE == 600
+    guild22(conn, pid)
+    _seed_row(conn, pid, boss=json.dumps(_boss(damage=600000,
+                                               pending={"heroes": [1], "angel": 2, "at": 0})))
+    sparda.load(reg, conn, cfg, pid, at(10, 22, 9))
+    assert _mails(conn, pid, sparda.MAIL_BOSS) == []
+    assert sparda.boss_of(_row(conn, pid))["pending"] != {}
+    _r, _s, out = sparda.load(reg, conn, cfg, pid, at(10, 22, 10))
+    assert out == {"mails": 1}
+    (m,) = _mails(conn, pid, sparda.MAIL_BOSS)
+    assert m["body"] == f"g{pid}|600000"
+    assert mail.attachments_of(m) == [(20, 1340200, 2), (2, 0, 20)]
+    st = sparda.boss_of(_row(conn, pid))
+    assert (st["pending"], st["mailed"], st["window"]) == ({}, 1, W)
+    _r, _s, out = sparda.load(reg, conn, cfg, pid, at(10, 23))
+    assert out == {"mails": 0} and len(_mails(conn, pid, sparda.MAIL_BOSS)) == 1
+
+
+def test_settle_boss_mails_only_unclaimed_tiers(conn, cfg, pid):
+    guild22(conn, pid)
+    row = _seed_row(conn, pid, boss=json.dumps(_boss(damage=2_600_000, prize=0b010)))
+    assert sparda.settle_boss(conn, cfg, pid, row, at(10, 22, 10)) == 1
+    (m,) = _mails(conn, pid, sparda.MAIL_BOSS)
+    assert mail.attachments_of(m) == [(20, 1340200, 4), (2, 0, 40)]     # tiers 0 and 2
+
+
+def test_settle_boss_without_reached_tier_mails_nothing(conn, cfg, pid):
+    guild22(conn, pid)
+    row = _seed_row(conn, pid, boss=json.dumps(_boss(damage=499_999)))
+    assert sparda.settle_boss(conn, cfg, pid, row, at(11, 9)) == 0
+    assert _mails(conn, pid) == []
+    assert sparda.boss_of(_row(conn, pid))["mailed"] == 1
+    claimed = _seed_row(conn, pid, boss=json.dumps(_boss(damage=600_000, prize=1)))
+    assert sparda.settle_boss(conn, cfg, pid, claimed, at(11, 9)) == 0
+    assert _mails(conn, pid) == []
+    empty = _seed_row(conn, pid, boss="{}")
+    assert sparda.settle_boss(conn, cfg, pid, empty, at(11, 9)) == 0
+    assert sparda.boss_of(_row(conn, pid)) == {}
+
+
+def test_failed_boss_mail_rolls_back(reg, conn, cfg, pid, monkeypatch):
+    guild22(conn, pid)
+    _seed_row(conn, pid, boss=json.dumps(_boss(damage=600000)))
+    before = {t: _dump(conn, t) for t in ("sparda", "mails")}
+
+    def broken(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(mail, "deliver", broken)
+    with pytest.raises(RuntimeError):
+        sparda.load(reg, conn, cfg, pid, at(10, 22, 10))
+    assert {t: _dump(conn, t) for t in before} == before
