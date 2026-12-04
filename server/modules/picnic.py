@@ -101,9 +101,11 @@ What the client reads (Step 1, read-only; paths under
 
 Treasure: drops 1100000 / 1101000 hold a category-60 group (公会功勋,
 ClientPlayer.GUILD_XZ_TYPE, model/roleData/ClientPlayer.lua:200), the island
-war's merit. This server keeps no such balance (the war is closed, O-W6-6) and
-item.grant_prizes knows no category 60, so that line is left out of the grant
-and logged.
+war's merit: 100 in 1100000 (group 1100030), 500 in 1101000 (group 1101030).
+Since Wave 13 A3 category 60 is the nobility exp (item.CATEGORY_GUILD_EXPLOIT,
+nobility.add), so the whole roll goes to item.grant_prizes, and item.announce
+pushes 5_2008 ident 1 {nobility_level, nobility_exp} and, on a level-up,
+5_2468 NobilityLevelUpNotify.
 
 Status codes (language.db, table language, verified 01-12-2026):
   327937 金币不足, 327938 钻石不足, 333569 你还没有加入一个公会,
@@ -137,7 +139,6 @@ MODE_COMMON = 1
 MODE_DELUXE = 2
 END_MAILS = {MODE_COMMON: 100060, MODE_DELUXE: 100070}  # 宴会烤鸡 / 宴会烤猪 (mail_info)
 PARTICIPANT_REWARDS = 3              # p00109 您本日已领取了3次参与者奖励 (SociatyPartyRenderBox.lua:158-162)
-CATEGORY_GUILD_EXPLOIT = 60          # 公会功勋 (ClientPlayer.lua:200); no balance here
 # Banquet-hall research, guild_technology_info (plan Wave 10 settled 4, O-W10-5):
 TECH_BUILDING = 21000                # 宴会厅
 EFFECT_DISCOUNT = 7                  # 开宴打折: arg0 the price factor
@@ -399,12 +400,7 @@ def handlers(
             return res
         if list(req.player_ids):
             _warn(name, STATUS_NOT_MEMBER, f"invitees {list(req.player_ids)} ignored")
-        rolled = drops.roll(cfg, model["treasure"], rng)
-        skipped = [d for d in rolled if d.category == CATEGORY_GUILD_EXPLOIT]
-        if skipped:
-            log.info("player %d: treasure %d's guild exploit %s is not kept",
-                     pid, model["treasure"], [d.amount for d in skipped])
-        triples = drops.as_triples([d for d in rolled if d.category != CATEGORY_GUILD_EXPLOIT])
+        triples = drops.as_triples(drops.roll(cfg, model["treasure"], rng))
         queued = len(session.outbox)
         # One transaction: the charge, the row and the count first, the grant
         # last (grant_prizes vets the whole list before its first write).

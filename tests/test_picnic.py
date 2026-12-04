@@ -4,6 +4,7 @@ task B4; O-W6-9)."""
 
 import logging
 import random
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -166,7 +167,8 @@ def test_price_steps_and_caps_per_day(reg, settings, cfg, world) -> None:
 
 def test_create_common_charges_1000_and_grants_treasure(reg, settings, cfg, world) -> None:
     """Treasure 1100000: item 204000 x1-3, 120000 gold, item 1120 x40 and 100
-    guild exploit (category 60, which this server keeps nowhere)."""
+    guild merit (category 60, the nobility exp since Wave 13 A3), pushed as
+    5_2008 ident 1 {nobility_level, nobility_exp} with no level-up."""
     conn, pid, session = world
     before = _player(conn, pid)
     res = _create(reg, _h(reg, settings, conn, cfg), session)
@@ -186,7 +188,35 @@ def test_create_common_charges_1000_and_grants_treasure(reg, settings, cfg, worl
     pushed_items = _notes(reg, session, IDENT_ITEM)[-1].data
     assert dict(zip(pushed_items[::2], pushed_items[1::2])) == {
         1120.0: 40.0, 204000.0: float(items[204000])}
+    assert (int(after["nobility_level"]), int(after["nobility_exp"])) == (
+        int(before["nobility_level"]), int(before["nobility_exp"]) + 100)
+    assert {"nobility_level": 0.0, "nobility_exp": 100.0} in notes
+    assert [m for (s, c, m) in session.outbox if (s, c) == (5, 2468)] == []
     assert _prices(reg, _h(reg, settings, conn, cfg), session)[1] == (2000, 1, 0)
+
+
+def test_create_deluxe_treasure_500_merit_levels_nobility_to_1(reg, settings, cfg, world) -> None:
+    """Treasure 1101000 holds 500 merit (group 1101030). Level 0 平民 needs
+    300 (nobility_level_info), so 0 -> level 1 with 200 left, pushed as
+    5_2008 ident 1 and 5_2468 {oldLevel 0, newLevel 1}."""
+    conn, pid, session = world
+    conn.execute("UPDATE players SET vip = 4 WHERE id = ?", (pid,))
+    conn.commit()
+    _create(reg, _h(reg, settings, conn, cfg), session, mode=2)
+    after = _player(conn, pid)
+    assert (int(after["nobility_level"]), int(after["nobility_exp"])) == (1, 200)
+    assert {"nobility_level": 1.0, "nobility_exp": 200.0} in _player_notes(reg, session)
+    ups = [m for (s, c, m) in session.outbox if (s, c) == (5, 2468)]
+    assert [(m.oldLevel, m.newLevel) for m in ups] == [(0, 1)]
+
+
+def test_create_logs_no_skipped_exploit(reg, settings, cfg, world, caplog) -> None:
+    """The Wave 6 skip ("is not kept") is gone: the whole roll is granted."""
+    conn, pid, session = world
+    with caplog.at_level(logging.INFO, logger="loa.picnic"):
+        _create(reg, _h(reg, settings, conn, cfg), session)
+    assert "is not kept" not in caplog.text
+    assert re.search(r"\(60, \d+, 100\)", caplog.text)
 
 
 def test_create_deluxe_below_vip4_refused(reg, settings, cfg, world, caplog) -> None:
