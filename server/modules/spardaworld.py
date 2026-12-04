@@ -35,9 +35,7 @@ Fields the Lua reads:
   as `serverInfo.guild` (`SociatyMain.lua:170-180`); own-guild buttons only
   for `guild_id == player.guild_id` (`:519-530`).
 
-Run 27a (docs/dev-loop.md §7), rows (a), (b), (g): not recorded on master
-when B1 was built (03-12-2026); built per the plan, the bot hall answered
-(row g's fallback, 334088 for a bot guild, not taken).
+Run 27a outcomes in docs/dev-loop.md: (a) and (b) pass, (e) pass, (f) 333840 floats, (g) both halls draw.
 
 Rules: every handler checks sparda.gate first (333569 no guild, 338065 guild
 level) in the header, with no load. Then one transaction (standing rule 9):

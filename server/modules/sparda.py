@@ -8,7 +8,7 @@ session, the banked merit), the own mines in `sparda_mines`, the
 deterministic bot mines, the output rule and the settlement mail.
 
 Run 27a (docs/dev-loop.md §7), rows (a)-(c):
-# run 27a outcomes: pending, filled by A3b
+outcomes in docs/dev-loop.md Run 27a: (a) and (b) pass, (e) pass, (f) 333840 floats, (g) both halls draw.
 
 Calendar (O-W12-1, settled 1). The four sparda_schedule rows (TEXT, weekday
 1 = Monday) cover the week: state 2 from Monday 09:00 to the next Monday

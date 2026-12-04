@@ -334,6 +334,7 @@ def test_battle_stronger_wins_with_routed_defenders(reg, hs, session, conn, cfg,
     res = _fight(reg, hs, session, cfg, mine)
     assert session.reply_status == 0
     team = sparda.defender_team(reg, _row(conn, pid), 1, 1, 0)
+    assert spardafight.ROUT_WIN == 0.1, "run 27a row (c): at 0.3 the client's own fight is lost"
     assert _max_hps(res.defender.units) == [int(h * spardafight.ROUT_WIN)
                                            for h in _max_hps(team)]
     angel = next(u for u in bot_rows if u["type"] == bots.UNIT_TYPE_ANGEL)

@@ -46,8 +46,10 @@ one write, so killing the app before 150_2023 refunds nothing; a second
 differs) and pays the loot once the last team falls. Hires are off: renter ≠ 0
 is 334113.
 
-Run 27a (row c, the rout factor; row d): not recorded on master when B4 was
-built, so ROUT_WIN/ROUT_LOSS are bots' values as planned.
+Run 27a (docs/dev-loop.md §7): row (c) passes with the fallback, at
+ROUT_WIN 0.3 the client's own manual fight is lost (150_2023 {fight_result 0,
+score 1}), at 0.1 it is won ({1, 3}, twice), so ROUT_WIN is 0.1 here and
+ROUT_LOSS stays bots' value (not probed); row (d) passes, 150_2027 as planned.
 
 Codes (language.db, verified read-only 03-12-2026; no Sparda*Res has a status
 field, so every refusal goes in the header via session.reply_status):
@@ -85,7 +87,10 @@ log = logging.getLogger("loa.spardafight")
 
 # The rout factors of the decided fight (O-W12-8). Local so that run 27a /
 # ACC row 7 can widen them here without touching bots (A1 outcome rule c).
-ROUT_WIN = bots.ROUT_WIN
+# Run 27a row (c): at bots' 0.3 the client's own manual fight is lost and it
+# sends 150_2023 {fight_result 0, score 1}; at 0.1 it wins, {fight_result 1,
+# score 3}, twice. ROUT_LOSS was not probed and stays bots' value.
+ROUT_WIN = 0.1
 ROUT_LOSS = bots.ROUT_LOSS
 LINEUP_INTS = 7             # [angel, h1..h6] (settled 10, LineFrame.lua:951-969)
 SCORE_WIN = 3

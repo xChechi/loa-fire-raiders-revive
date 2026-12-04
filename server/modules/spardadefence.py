@@ -36,8 +36,7 @@ max_energy from the owned unit) and the dead angels; no session on `mine` is
 334110. 150_2031 is always 333840 (O-W12-10: bots never attack, so there is
 never a record; 150_2062 is never pushed).
 
-Run 27a: not recorded on master when this was built (rows (c), (e), (f));
-built per the plan's defaults.
+Run 27a outcomes in docs/dev-loop.md: (a) and (b) pass, (e) pass, (f) 333840 floats, (g) both halls draw.
 
 Codes (language.db, verified read-only 03-12-2026; no Sparda*Res has a
 status field, so every refusal goes in the header): 327941 英雄不存在,

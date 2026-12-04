@@ -44,8 +44,7 @@ Fields the Lua reads (view/ui/guildBattle/ unless noted):
 - 150_2076: floats h01005 and redraws from `mines`, so `mines` is every
   owned mine (`GuildMiningAllPanel.lua:37-41, 168-215`).
 
-Run 27a (docs/dev-loop.md §7) rows (b) and (c) were not recorded on master
-when this module was built; it follows the plan as written.
+Run 27a outcomes in docs/dev-loop.md: (a) and (b) pass, (e) pass, (f) 333840 floats, (g) both halls draw.
 
 Rules (O-W12-5/6): the player mines only on its own base's four islands
 (13000; a bot guild's island is 338010, sparda.open_mine does not check the
