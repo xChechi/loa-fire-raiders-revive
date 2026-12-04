@@ -3205,6 +3205,108 @@ Copies (all in `C:/tmp/loa-run27/`, never served from `data/`): `prep-i.db`, `pr
 the launcher by pid), plus `mkprep.py`, `hcount.py`, `unans.py` and `srv/acc_27.py`. Frames:
 `C:/tmp/loa-run27/frames/` (125 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 28a (04-12-2026): the boss, random events, ranks and nobility windows (Plan B2 Wave 13 A1)
+
+Server: `master` **`628c381`** (the plan's pre-flight commit; Wave 12 code, 352 handlers), exported with
+`git archive 628c381` into `C:/tmp/loa-run28a/srv/` (`settings.toml` copied from run 27a's export; no
+reparse point under `C:/tmp/loa-run28a`). The launcher is `srv/probe_28a.py`, run 8's
+`throwaway_server.py` plus the plan's canned Wave 13 answers **in the export only**
+(`QA-DELETE-ME-probe_28a.txt`), with run 27a's guard (it exits unless argv[1] is an existing file inside
+`C:/tmp/loa-run28a/`). It wraps `player.build_client_player` (nobility from the flags) and the export's
+own `150_2001` handler (queue `150_2042 {endTime = now + 3600}` first when flag `boss` is on), and
+registers the nine Wave 13 ids (361 keys). Flags from argv and, per request, from
+`C:/tmp/loa-run28a/flags-live.txt`. Real clock, no offset (Friday, season 30-11-2026 state 2, outside the
+client's Monday 05:00-09:00 block). The handlers were dry-run offline first (`dry.py` on a scratch copy,
+deleted). No repo code changed, no APK rebuild: installed `bg.stefan.loa` 1.0.0.5, `firstInstallTime =
+lastUpdateTime = 2026-12-03 11:00:13` (`apk-dates.txt`). AVD `LOA_API30` was running and is left running,
+the app force-stopped. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `04-12-2026
+10:18:32` and the same at `04-12-2026 10:51:13`; `find .stock data -name "*.db" -size 0` prints nothing;
+`.stock` 12296 files. Every adb, start and stop call ran under `timeout`; every server was killed by pid.
+The emulator rows ran 10:22-10:51.
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the
+export's `db.connect`): `prep-m.db` (level 72, VIP 0, 50,389 diamonds, guild 1 `QADELETE` level 22,
+`07e3c21f...`) and `prep-m28.db` (the same bytes, served only with flag `n28`), one `QA-DELETE-ME-*.txt`
+each.
+
+| Log | Copy | Flags (argv / live) | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-a` (`prep-m`) | — / `boss`, `dmg600000`, `fightstats`, `gr1`, `gr2`, `ev`, `evx` | 40240 / 23504 | a, b, c |
+| `server-a2` | `throwaway-a` (restart) | — / `boss`, `pf1` | 20268 / 38124 | d (header, Hall of Merit), c (`pf1`) |
+| `server-m28` | `throwaway-m28` (`prep-m28`) | `n28` / — | 30008 / 37276 | d (`n28`) |
+
+Every listener was killed with `stop.sh`; each launcher exited with its listener (`tasklist` on every
+`startpid-*.txt` finds none), no process command line names `loa-run28a`, and nothing listens on 8112.
+
+**Outcome: (a) PASS → B2 built; `150_2051` carries `damage` (773113 and 680552), and the end panel
+draws without `fight`. (b) PASS → B1 built; `5_2468` opens the advance panel without error, so A3 keeps
+the push. (c) PASS → B3 built, with one change: an unset `prize_fix` reaches the Lua as 0, not nil, so
+B3 must send `prize_fix = 1.0` (finding 1). (d) PASS → A3/B4 as planned. No scene-level raise. Server
+`Traceback|ERROR` 0 in all 6 logs; logcat `LUA ERROR` 0 and `FATAL` 0 in all 38 captures.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| (a) | Boss: push, list, info, ranking, awards, two fights, gr 1/2 | **PASS** | Docks → `150_2001`, `150_2002(0)`, **`150_2042(6)`**, `150_2004(8)`, `150_2006(378)`, `150_2029`, `150_2037`. The boss island shows **"Settles In: 59:22"** (x05055). Tap → **`150_2045 {}`** → `150_2046(16)` → "Demon Lord Invasion", three bosses; at gr 8 only **Blood Warlord (4-8)** has a red Challenge. Challenge → the info window: Attempts Left 3/3, Settles In 58:44, the Blood Warlord line-up. Damage Ranking → **`150_2043`**, `150_2044(18)`: "Lv.72 stefan 0". With `dmg600000` the Reward box → "Total Guild Damage: 600000", tier 500000 Claim, the rest 未达成, each tier Archfiend Chest ×`bonus_times` and Stamina ×10·`bonus_times` (2/20 … 6/60; the last tier 2000000000). Claim → **`150_2047` with an empty body (0 bytes)** → "Rewards" Archfiend Chest 2, Stamina 20 → OK → tier 0 **已领取** and the Claim All button gone. Re-opened (canned `prize 0`) → Claim All → **`150_2047 {get_all: true}`** (2 bytes) → the same Rewards → tier 0 已领取. Challenge → "Lineup Settings" with **x05053** at the bottom → Auto Formation (Power 5000) → Start Battle → **`150_2049 {heroes [206000, 315000, 0, 210000, 309000, 209000], angel 502000}`** (26 bytes) → `150_2050(7)` → the boss fight (Blood Warlord with five catapults, 03:00 timer) → **`150_2051 {heroes [same 6], angel 502000, ops [1 entry, 166 ints], damage 773113}`** (838 bytes) → end panel **"Battle Over", Round Damage 773113, Rewards 122 (icon 59) and 676 (icon 60)** → arrow → `150_2001`, `2042`, `2004`, `2005`, `2029`, `2037`: the scene. Repeat with `fightstats`: `150_2051 {…, ops [1 entry, 144 ints], damage 680552}` (734 bytes), `150_2052(61)` with `fight`: the **same** end panel. gr 1: only Root of All Evil enabled, info with its line-up; gr 2: only Hell Demon. `LUA ERROR` 0. | `a-02-boss-island` to `a-26-info-gr2`, `logcat-a-*.txt` |
+| (b) | Random event chest and the nobility push | **PASS** | `ev` → next poll `150_2038(11)`: a chest with a diamond bubble on the sea. Tap → **`150_2039 {id 2026120810}`** (6 bytes) → `150_2040(23)`, `5_2008(29)`, `5_2468(4)`: **"Title Up!" Commoner 0-Star → Knight 1-Star, "Max HP increased for all Heroes HP +200"** over the drop panel; close → "Rewards" Diamonds 60, Mithril Ingot; the header **250/300 → 10/1500**. The next poll still lists the id, so the chest comes back at another random point. `evx` → tap → `150_2040(6)` with 327974: float **"…already ended"**, the chest stays (the trigger also fires on the refusal, so Title Up! opens again). `ev` off → the next poll `150_2038(0)` removes the chest. `LUA ERROR` 0. | `b-01-scene` to `b-09-ev-off`, `logcat-b-*.txt` |
+| (c) | 战况: both tabs, help, bot row | **PASS, `prize_fix` finding** | 战况 → **`150_2053 {page_index: 0}`** → `150_2054(2711)`: "Today's Ranking", Summoner 1785 2880, Demonsnare Soul 2812, Angelina 2744 …; **My Rank: 43, Total Merit: 70**; scrolled: 41 Kiss of Blood 168, 42 … 100, **43 stefan QADELETE 70**. Bot row 41 → **`5_2033` QuerySimplePlayerReq + `7_3007` ArenaQueryPlayerReq** (stock handlers) → the player card "Kiss of Blood 1825, Title Commoner, Guild: None, Rank 41, Power 49896", no error. `?` → "Settlement Rules", **Current Rank: 43, Claimable 0 / 0, every band 0 / 0**; logcat `当前的系数为>>> 0`. 公会排行 → **`150_2055 {}`** → `150_2056(271)`: 8 rows, own **8 QADELETE 70** last, **no `GuildBattleRankUI.lua:224` error**; its help: Current Rank 8, 0 / 0. After the restart with `pf1` (`prize_fix` 1.0): player help **185 / 608** (band 41-60), guild help **60 / 195** (rank 8), logcat `当前的系数为>>> 1`. | `c-01-rank` to `c-10-guild-help-pf1`, `logcat-c-*.txt` |
+| (d) | Nobility display | **PASS** | Island header **250/300** (row a's first frame). Guild → Hall of Merit → "Title": **Commoner 250/300 → Knight 1-Star** (`server-a2`, nob 0:250). `n28` on `prep-m28`: Hall of Merit **Warlord 2-Star 0/300000** (督军 row lit); Arena → "Attempts Left **6/5**" (the label overprints as "L6f/5"). | `a-01-enter-4s`, `d-03-hall-of-merit`, `d-06-hall-n28`, `d-08-arena-attempts`, `logcat-d-*.txt` |
+| greps | Server and logcat | 0 / 0 | `grep -cE "Traceback\|ERROR"` = **0** in all 6 `server-*.{err,out}.log`; "undecodable" 0; "no handler" 0. WARNINGs other than PROBE: only the post-fight `5_2041` guide refusals (8 per fight). Logcat `LUA ERROR` **0**, `FATAL` **0** in all 38 captures. | the logs above |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) passes → B2 built as planned.**
+   - **`damage` is present** in every `150_2051` and equals the end panel's Round Damage (773113,
+     680552): the client sends `param.damage = tonumber(self.totalOutDam or 0)`
+     (`BattleFactorySpardaBoss.lua:229`), summed from the attacker side's damage events (`:176-187`).
+   - **The end panel needs no `fight`**: it draws the same with `fight` unset and with `fightstats`
+     (`fight {1, 3, upload false, stats [2 empty]}`). B2 leaves `fight` unset.
+   - **`150_2049.heroes` is 6 ints by line position 1-6 (0 = empty slot), the angel separate**;
+     `150_2051` repeats both in the same order, plus one `ClientOp` and `damage`.
+   - The single claim arrives with an **empty body**: the client drops `prize_index 0` and `get_all
+     false`, so B2 reads the proto defaults. Claim All is hidden by the client when no tier is
+     claimable, so the 334104 get-all refusal is a server-side guard only.
+   - The list and the info draw at gr 1, 2 and 8; no stop case.
+2. **(b) passes → B1 built.** `5_2468` opens `BanneretAdvancePanel` without error → A3 keeps
+   `5_2468` and `5_2008`. A chest whose id a later poll still lists comes back, so B1 must stop listing
+   opened ids (O-W13-10 as planned).
+3. **(c) passes → B3 built, with `prize_fix = 1.0` in both `150_2054` and `150_2056`** (finding 1).
+   A bot-row tap does not raise; B3 sends bot rows as planned.
+4. **(d) passes → A3/B4 as planned.**
+
+Findings (no repo code was changed):
+
+1. **An unset `prize_fix` is 0 in the Lua, not nil.** `GuildBattleRankUI.lua:192-193` and
+   `GuildBattleRankingHelp.lua:97-98` fall back to 1 only on nil; the decoder hands an absent optional
+   double over as 0, so the help panel multiplies every band by 0 (logcat `当前的系数为>>> 0`). O-W13-4's
+   "`prize_fix` is left unset (the client reads 1)" does not hold; with 1.0 the panel reads the stock
+   bands.
+2. The client's protobuf encoder omits zero and false fields (`150_2047` single claim: 0 bytes).
+3. Cosmetic: the player-rank rows overprint the name onto the guild column; the bot player card reads
+   "Guild: None"; the end-panel title is "Battle Over" (the coin-trial image,
+   `BattleFactorySpardaBoss:getFightResultEndWinTitleUrl`), not "Victory"; the arena label overprints
+   "Attempts Left 6/5".
+
+Deviations: (1) Flag `nob=<level>:<exp>` instead of `nob=<level>,<exp>`, because flags are
+comma-separated; only the default 0:250 and `n28` were used. (2) Flag `pf<N>` (sets `prize_fix` in
+`150_2054`/`2056`) was added to the launcher after row (c) to test the fix, which needed the restart
+`server-a2`. (3) The `150_2001` change wraps the export's registered handler (queue `150_2042`, then the
+stock body) instead of patching `spardaworld`'s body. (4) Real clock: the boss and event times are canned
+(`now + 3600`), so the Wednesday/Saturday calendar was not exercised. (5) `fightstats` sends two empty
+`ClientFightTeamStats` (no unit rows). (6) Get-all ran after re-opening the info (canned `prize 0`
+makes tier 0 claimable again), because the client hides Claim All once tier 0 is claimed. (7) The
+trigger pushes also follow the `evx` refusal, as the plan's "after any `150_2039`" reads. (8) Logcat
+captures are cleared before some taps, so short navigation gaps are not in any capture; the server log
+covers every request. (9) During the run another session committed `124eb73`, `d574ea8` and `002fc1c`
+(Wave 13 plan rulings, docs only) on `master`; the export stayed `628c381`.
+
+Copies (all in `C:/tmp/loa-run28a/`, never served from `data/`): `prep-m.db`, `prep-m28.db`
+(`mkprep.log`), `throwaway-{a,m28}.db`, `db-after-{a,a2,m28}-end.db`; `QA-DELETE-ME-*.txt` (5). Logs:
+`server-{a,a2,m28}` (`.err.log`/`.out.log`), `logcat-*.txt` (38), `sha1-before.txt`, `sha1-after.txt`,
+`startpid-*.txt`, `apk-dates.txt`. Helpers as run 27 with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`enter.sh`, `snap.py`, `dbdiff.py`; `start.sh` runs `srv/probe_28a.py` under `timeout`; `stop.sh` kills
+the listener and the launcher by pid), plus `mkprep.py`, `dry.py` and `srv/probe_28a.py`. Frames:
+`C:/tmp/loa-run28a/frames/` (52 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

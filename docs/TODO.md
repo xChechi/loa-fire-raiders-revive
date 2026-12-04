@@ -668,6 +668,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             - the `login.py` docstring should list `settle_at_login`;
             - the unexplained 03-12-2026 17:41:28 `data/player.db` write (another process; restored
               from `data/player.db.pre-w11-acc`, run 27a deviation 1).
+      **Wave 13 A1 status 04-12-2026 (run 28a in `docs/dev-loop.md` §7; export of `628c381`, run-23 APK,
+      canned answers, `data/player.db` SHA-1 unchanged):** (a) pass → **B2 built**: `150_2051` carries the
+      client's `damage` (773113, 680552), the end panel draws without `fight`, `150_2049.heroes` = 6 ints by
+      position 1-6 (0 = empty) plus `angel`; (b) pass → **B1 built**, `5_2468` opens the advance panel
+      without error (A3 keeps it); (c) pass → **B3 built, but it must send `prize_fix = 1.0`** in
+      `150_2054`/`2056`: unset reaches the Lua as 0 and every help-panel reward reads 0 (O-W13-4 corrected
+      by the probe); both tabs draw, no `GuildBattleRankUI.lua:224` error; (d) pass → A3/B4 as planned
+      (header 250/300, Hall of Merit Commoner 250/300, `n28` arena 6/5). Server greps 0, `LUA ERROR` 0.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
