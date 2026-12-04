@@ -489,3 +489,27 @@ def test_failed_world_after_roll_rolls_back(reg, hs, session, conn, pid, cfg, mo
     assert _mails(conn, pid) == []
     assert [int(m["settled"]) for m in conn.execute("SELECT settled FROM sparda_mines")] == [0]
     assert session.outbox == []
+
+
+# -- Wave 13 B2: the 150_2042 boss push (O-W13-5) -----------------------------------------
+
+
+def test_queue_in_the_boss_window_pushes_2042_then_2004(reg, hs, session, conn, pid, clock):
+    guild22(conn, pid)
+    _seed_row(conn, pid)
+    clock.t = at(9, 22, 30)
+    res = _call(reg, hs, session, (150, 2001), guild=0)
+    assert session.reply_status == 0 and res.IsInitialized()
+    assert [(svc, cmd) for svc, cmd, _ in session.outbox] == [(150, 2042), (150, 2004)]
+    assert session.outbox[0][2].endTime == at(10, 22)
+    assert session.reply_last is False
+
+
+def test_queue_outside_the_window_pushes_only_2004(reg, hs, session, conn, pid, clock):
+    guild22(conn, pid)
+    _seed_row(conn, pid)
+    for t in (at(9, 21, 59), at(10, 22)):
+        session.outbox.clear()
+        clock.t = t
+        _call(reg, hs, session, (150, 2001), guild=0)
+        assert [(svc, cmd) for svc, cmd, _ in session.outbox] == [(150, 2004)]

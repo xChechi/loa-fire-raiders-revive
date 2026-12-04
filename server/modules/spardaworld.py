@@ -16,6 +16,9 @@ Live senders (standing rule 13; paths under .stock/assets/scripts/app/game/):
 Fields the Lua reads:
 - 150_2002: only a non-zero status (`FunctionType.lua:909-914`, no
   isRecError, so a header refusal floats).
+- 150_2042 (Wave 13 B2, O-W13-5; `FunctionType.lua:972-975`):
+  `saveGuildBossTime2(now - 1, endTime)`; queued before 150_2004 while a boss
+  window is open (run 28a row a: 150_2002, 150_2042, 150_2004).
 - 150_2004 (`FunctionType.lua:915-941`): `status`, `season_state` (2 sends
   150_2005; 3/4 open UI_GUILD_BATTLE_RANK and float x05047/x05046; 1 floats
   x05049). `season_state_end_time` is not read. The push is queued, so it
@@ -150,8 +153,16 @@ def handlers(
 
     def queue(session: Session, req):
         """Load, an empty Res, and the queued 150_2004 push (it leaves after
-        the reply). The request's guild is ignored: the player's own is used."""
+        the reply). The request's guild is ignored: the player's own is used.
+        While a boss window is open, 150_2042 {endTime = window end} is queued
+        first, whatever the participation (O-W13-5; listener FunctionType.lua:
+        972-975 stores the times, no request)."""
         def body(pid, now, player, row, s, res):
+            w = sparda.boss_window(cfg, now)
+            if w is not None:
+                boss = M("SpardaBossComingNotify")(endTime=w.end)
+                fill_required(boss)
+                session.queue(150, 2042, boss)
             push = M("SpardaConfirmedNotify")(season_state=s.state,
                                               season_state_end_time=s.state_end)
             fill_required(push)
