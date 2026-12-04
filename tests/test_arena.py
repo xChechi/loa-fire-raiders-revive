@@ -421,6 +421,37 @@ def test_six_fights_refused_331014(reg, world) -> None:
     res.SerializeToString()
 
 
+def _fights_allowed(reg, world, nobility_level, vip) -> int:
+    """Fight until refused; returns how many were accepted (and checks 331014)."""
+    conn, pid, _, _, clock = world
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (nobility_level, vip, pid))
+    conn.commit()
+    _join(reg, world)
+    for n in range(20):
+        res = _fight(reg, world, 1900, WEAK_LINE)
+        if res.status != 0:
+            assert res.status == 331014
+            assert _arena_row(conn, pid)["daily_count"] == n
+            return n
+        clock.now += 181
+    raise AssertionError("never refused")
+
+
+def test_nobility_28_vip0_allows_a_sixth_fight(reg, world) -> None:
+    # entry 1028 (level 28, effect_type 16): arg0 1 at vip >= vip0 0; run 28a (d) 6/5
+    assert _fights_allowed(reg, world, 28, 0) == 6
+
+
+def test_nobility_28_vip12_allows_eight(reg, world) -> None:
+    # vip >= vip2 12 -> arg2 3
+    assert _fights_allowed(reg, world, 28, 12) == 8
+
+
+def test_nobility_27_no_bonus(reg, world) -> None:
+    assert _fights_allowed(reg, world, 27, 12) == 5
+
+
 def test_fight_refusals(reg, world) -> None:
     conn, pid, _, _, _ = world
     conn.execute("UPDATE players SET level = 14 WHERE id = ?", (pid,))

@@ -77,8 +77,9 @@ What the client reads (Lua under .stock/assets/scripts/app/game/):
   defender team, so it stays what the player fought after a refresh.
 - Counts: attempts left = nobility bonus + ARENA_ATTACK_COUNT + paid_count x
   ARENA_BUY_ATTACK_COUNT - daily_count (arena/PlayerInfoPanel.lua:46-50). The
-  nobility bonus needs players.nobility_level, always 0 here (player.py), so
-  it is 0. A buy costs MMTools:getCostNum(ARENA_ATTACK_COST, paid_count)
+  nobility bonus is applied (O-W13-2): nobility.arena_bonus over
+  players.nobility_level and vip (level 28: +1 at vip 0, +2 at vip 9, +3 at
+  vip 12; PlayerInfoPanel.lua:153-180). A buy costs MMTools:getCostNum(ARENA_ATTACK_COST, paid_count)
   (PlayerInfoPanel.lua:128-134) and stops at ARENA_MAX_ATTACK_COUNT (:188-
   200); a refresh costs getCostNum(ARENA_REFRESH_ENEMY_COST, refresh_count)
   (CdPanel.lua:45, 141); a cd reset ARENA_ATTACK_CD_COST (CdPanel.lua:42).
@@ -172,7 +173,8 @@ from collections.abc import Callable
 from server import db
 from server.config import Config
 from server.modules import (
-    bots, drops, events, fightreport, guild, hero, item, mail, notify, player, shop, team,
+    bots, drops, events, fightreport, guild, hero, item, mail, nobility, notify, player, shop,
+    team,
 )
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -733,8 +735,8 @@ def handlers(
         if arena_row is None:
             return row
         pid = int(row["id"])
-        allowed = _int("ARENA_ATTACK_COUNT") + int(arena_row["paid_count"]) * _int(
-            "ARENA_BUY_ATTACK_COUNT")
+        allowed = nobility.arena_bonus(cfg, int(row["nobility_level"]), int(row["vip"])) + _int(
+            "ARENA_ATTACK_COUNT") + int(arena_row["paid_count"]) * _int("ARENA_BUY_ATTACK_COUNT")
         if int(arena_row["daily_count"]) >= allowed:
             return _refuse(name, "7_3011", pid, STATUS_NO_TRIES,
                            f"{arena_row['daily_count']} of {allowed} fights used")
