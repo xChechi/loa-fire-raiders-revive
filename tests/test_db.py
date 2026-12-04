@@ -1650,6 +1650,10 @@ SPARDA_COLUMNS = {
     "robs_used": ("INTEGER", "0"), "robs_bought": ("INTEGER", "0"),
     "robbed": ("TEXT", "'[]'"), "session": ("TEXT", "'{}'"),
     "exploit": ("INTEGER", "0"),
+    # Wave 13 A2 (plan B2 Wave 13, "Schema change"), through ADDED_COLUMNS
+    "merit_day": ("TEXT", "''"), "merit_today": ("INTEGER", "0"),
+    "rank_day": ("TEXT", "''"), "rank_merit": ("INTEGER", "0"),
+    "boss": ("TEXT", "'{}'"), "events": ("TEXT", "'{}'"),
 }
 
 SPARDA_MINE_COLUMNS = {
@@ -1776,4 +1780,85 @@ def test_wave11_world_migrates_without_loss(tmp_path) -> None:
         assert after == rows, table
     for table in ("sparda", "sparda_mines"):
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
+    conn.close()
+
+
+# --- Wave 13 A2, nobility and island war II (plan B2 Wave 13, "Schema change")
+WAVE13_COLUMNS = {
+    # (table, name): (type, default) -- every column NOT NULL
+    ("players", "nobility_level"): ("INTEGER", "0"),
+    ("players", "nobility_exp"): ("INTEGER", "0"),
+    ("sparda", "merit_day"): ("TEXT", "''"),
+    ("sparda", "merit_today"): ("INTEGER", "0"),
+    ("sparda", "rank_day"): ("TEXT", "''"),
+    ("sparda", "rank_merit"): ("INTEGER", "0"),
+    ("sparda", "boss"): ("TEXT", "'{}'"),
+    ("sparda", "events"): ("TEXT", "'{}'"),
+}
+
+
+def test_wave13_columns_through_added_columns(tmp_path) -> None:
+    """All eight Wave 13 columns come through ADDED_COLUMNS only (not the
+    CREATE TABLE string), each NOT NULL with its default in a fresh connect."""
+    added = {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    assert set(WAVE13_COLUMNS) <= added
+    for (table, name) in WAVE13_COLUMNS:
+        assert f" {name} " not in server_db.SCHEMA.split(
+            f"CREATE TABLE IF NOT EXISTS {table} (", 1)[1].split(");", 1)[0], name
+    conn = connect(tmp_path / "player.db")
+    for (table, name), (kind, default) in WAVE13_COLUMNS.items():
+        col = _columns(conn, table)[name]
+        assert (col["type"], col["notnull"], col["dflt_value"]) == (
+            kind, 1, default), (table, name)
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO sparda (player_id) VALUES (?)", (pid,))
+    p = conn.execute(
+        "SELECT nobility_level, nobility_exp FROM players WHERE id = ?", (pid,)).fetchone()
+    assert tuple(p) == (0, 0)
+    s = conn.execute("SELECT merit_day, merit_today, rank_day, rank_merit, boss, events"
+                     " FROM sparda WHERE player_id = ?", (pid,)).fetchone()
+    assert tuple(s) == ("", 0, "", 0, "{}", "{}")
+    conn.close()
+
+
+def test_wave12_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 27 opens in a COPY, keeps every row of every
+    table (players, mails and, where present, sparda and sparda_mines), and
+    gains the Wave 13 columns at their defaults. Skips where the file is not
+    found."""
+    import shutil
+
+    src = _main_tree_data() / "player.db.pre-w12-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w12-acc is not found")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(copy)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert "mails" in tables
+    assert "nobility_level" not in columns["players"]
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    assert all(tuple(r) == (0, 0) for r in conn.execute(
+        "SELECT nobility_level, nobility_exp FROM players"))
+    for table in ("sparda", "sparda_mines"):
+        if table not in tables:
+            assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
+    have = _columns(conn, "sparda")
+    assert {"merit_day", "merit_today", "rank_day", "rank_merit", "boss", "events"} <= set(have)
     conn.close()

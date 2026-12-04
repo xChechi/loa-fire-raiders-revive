@@ -560,7 +560,7 @@ CREATE TABLE IF NOT EXISTS sparda (
     robs_bought INTEGER NOT NULL DEFAULT 0,
     robbed      TEXT    NOT NULL DEFAULT '[]', -- JSON bot mine ids robbed this season
     session     TEXT    NOT NULL DEFAULT '{}', -- JSON {"mine", "cd", "fights", "army", "dead_heroes", "dead_angels", "pending"} or {} (O-W12-8)
-    exploit     INTEGER NOT NULL DEFAULT 0     -- merit banked for Wave 13 (O-W12-5)
+    exploit     INTEGER NOT NULL DEFAULT 0     -- merit banked by Wave 12; paid once by Wave 13 (O-W13-1), then 0
 );
 CREATE TABLE IF NOT EXISTS sparda_mines (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -840,6 +840,15 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # CREATE TABLE has it; this reaches a world made at dc245d4, whose sparda
     # table was created without it.
     ("sparda", "seed", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 13 A2, O-W13-1..10
+    ("players", "nobility_level", "INTEGER NOT NULL DEFAULT 0"),  # ClientPlayer field 35 (settled 1-2)
+    ("players", "nobility_exp", "INTEGER NOT NULL DEFAULT 0"),    # ClientPlayer field 34, progress inside the level
+    ("sparda", "merit_day", "TEXT NOT NULL DEFAULT ''"),          # db.day_key(5) of merit_today (O-W13-4)
+    ("sparda", "merit_today", "INTEGER NOT NULL DEFAULT 0"),      # mining + robbing merit paid on merit_day
+    ("sparda", "rank_day", "TEXT NOT NULL DEFAULT ''"),           # the last closed merit day (O-W13-6)
+    ("sparda", "rank_merit", "INTEGER NOT NULL DEFAULT 0"),       # its merit
+    ("sparda", "boss", "TEXT NOT NULL DEFAULT '{}'"),             # JSON {"window", "joined", "guild_rank", "fights", "damage", "prize", "heroes", "angels", "pending", "mailed", "merits"} (O-W13-6..8); "merits" = {day: merit} for the last 4 closed days (pre-flight 04-12-2026)
+    ("sparda", "events", "TEXT NOT NULL DEFAULT '{}'"),           # JSON {"day", "opened": [ids]} (O-W13-10)
 )
 
 
