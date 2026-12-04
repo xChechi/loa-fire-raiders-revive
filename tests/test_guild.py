@@ -281,6 +281,64 @@ def test_donation_pays_300_guild_money(reg, settings, cfg, world) -> None:
     res.SerializeToString()
 
 
+def _level_ups(reg, session):
+    cls = reg.message_class("NobilityLevelUpNotify")
+    return [(m.oldLevel, m.newLevel) if isinstance(m, cls) else
+            (cls.FromString(m).oldLevel, cls.FromString(m).newLevel)
+            for s, c, m in session.outbox if (s, c) == (5, 2468)]
+
+
+def _nobility(conn, pid):
+    row = _player(conn, pid)
+    return int(row["nobility_level"]), int(row["nobility_exp"])
+
+
+def test_gold_donation_pays_300_guild_money_and_300_nobility(reg, settings, cfg, world) -> None:
+    # O-W13-3 owner ruling (04-12-2026, Board card f-059ceb): both. The 300
+    # 功勋 is paid as guild money (59) and as nobility exp (60); level 0 needs 300.
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    session.outbox.clear()
+    res = _donate(reg, h, session, 1)
+    assert int(_player(conn, pid)["guild_money"]) == 300
+    assert _nobility(conn, pid) == (1, 0)
+    assert {"nobility_level": 1.0, "nobility_exp": 0.0} in _player_notes(reg, session)
+    assert _level_ups(reg, session) == [(0, 1)]
+    res.SerializeToString()
+
+
+def test_refused_donation_pays_no_nobility(reg, settings, cfg, world) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)                       # guild level 1 < 15: 333614
+    session.outbox.clear()
+    _donate(reg, h, session, 1)
+    assert _nobility(conn, pid) == (0, 0)
+    assert _level_ups(reg, session) == []
+    assert not [n for n in _player_notes(reg, session) if "nobility_level" in n]
+
+
+def test_failed_donation_rolls_back_nobility(reg, settings, cfg, world, monkeypatch) -> None:
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    session.outbox.clear()
+
+    def broken(*_a, **_k):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(guild.db, "spend", broken)
+    with pytest.raises(ValueError):
+        _donate(reg, h, session, 1)
+    conn.commit()
+    assert _nobility(conn, pid) == (0, 0)
+    assert int(_player(conn, pid)["guild_money"]) == 0
+    assert session.outbox == []
+
+
 def test_donate_locked_tech_refused_333614(reg, settings, cfg, world, caplog) -> None:
     conn, pid, session = world
     h = _h(reg, settings, conn, cfg)

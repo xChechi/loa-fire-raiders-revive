@@ -94,8 +94,14 @@ Research (5_2461 QueryGuildTechReq, 5_2463 DonateGuildTechReq):
   listener adds 1 to its own count and shows rs.tech (:358-368). At the top
   level it still donates after ad0_alert_topLv "该项科技已满级，但是捐献仍然
   可以获得功勋、完成任务和精彩活动" (:316-318, Language_cn.lua:3823): a donation to
-  a maxed tech pays 功勋 (category 59 guild_money) and counts task 14070, with
-  no tech exp. That is the client's rule, so 333617 is never answered.
+  a maxed tech pays 功勋 and counts task 14070, with no tech exp. That is the
+  client's rule, so 333617 is never answered.
+- The 功勋 is paid twice (O-W13-3 OWNER RULING 04-12-2026, Board card
+  f-059ceb): its 300 as guild money (category 59, guild_money, Wave 10) and
+  the same 300 as nobility exp (category 60, nobility.add; the popup draws it
+  with costIcon60, SociatyResearchDonatePopup.lua:138-139, 182-183). Both are
+  written in the donation's one transaction; nobility.announce queues 5_2008
+  ident 1 and, on a level-up, 5_2468 after the reply.
 - A level step needs the next row's unlock_level <= the guild level; until
   then exp stops at the row's exp (the server's choice; no client path).
 - 5_2461 lists every line of Config.guild_tech_lines whose level-1
@@ -206,7 +212,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, item, mail, notify, picnic
+from server.modules import drops, events, item, mail, nobility, notify, picnic
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -749,6 +755,8 @@ def handlers(
             )
             conn.execute("UPDATE players SET guild_money = guild_money + ? WHERE id = ?",
                          (money, pid))
+            # O-W13-3 owner ruling: the same 功勋 is also nobility exp (category 60)
+            change = nobility.add(conn, cfg, pid, money, commit=False)
             counters[count] += 1
             _save_daily(conn, pid, counters, now)
             if req.donate_type == DONATE_GOLD:        # commits the writes with the spend
@@ -762,10 +770,13 @@ def handlers(
         paid = "gold" if req.donate_type == DONATE_GOLD else "diamond"
         notify.player_changed(registry, session, {
             paid: int(player[paid]), "guild_money": int(player["guild_money"])})
+        nobility.announce(registry, session, change)
         events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_DONATE, now=now)
         res.tech.level, res.tech.exp = level, exp
-        log.info("player %d donated %d (%s) to tech (%d, %d): level %d exp %d, +%d guild_money",
-                 pid, cost, key, building, effect_type, level, exp, money)
+        log.info("player %d donated %d (%s) to tech (%d, %d): level %d exp %d, +%d guild_money,"
+                 " +%d nobility exp (nobility %d -> %d, exp %d)",
+                 pid, cost, key, building, effect_type, level, exp, money,
+                 money, change["old"], change["level"], change["exp"])
         fill_required(res)
         return res
 
