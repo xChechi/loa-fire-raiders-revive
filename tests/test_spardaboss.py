@@ -114,7 +114,10 @@ def ranked(monkeypatch):
 
     def fake(conn, cfg, pid, row, day, own_merit, upto):
         calls.append((day, own_merit, upto))
-        return {"players": [], "guilds": [], "self_rank": 0, "guild_rank": 8}
+        # The real table lists the player whenever own_merit > 0 (A4a), so
+        # the day roll's rank mails always find a band.
+        return {"players": [], "guilds": [], "self_rank": 1 if own_merit > 0 else 0,
+                "guild_rank": 8}
 
     monkeypatch.setattr(sparda, "day_table", fake, raising=False)
     return calls
