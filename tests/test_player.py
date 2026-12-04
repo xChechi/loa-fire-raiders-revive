@@ -107,6 +107,16 @@ def test_player_sets_every_field_lua_concatenates(reg, row) -> None:
     assert p.HasField("guild_id")
 
 
+def test_client_player_sends_stored_nobility(reg, row) -> None:
+    """W13 A3: ClientPlayer carries players.nobility_level / nobility_exp."""
+    conn, r = row
+    conn.execute("UPDATE players SET nobility_level = 3, nobility_exp = 1200"
+                 " WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    p = player.build_client_player(reg, find_player(conn, "stefan"))
+    assert (p.nobility_level, p.nobility_exp) == (3, 1200)
+
+
 def test_every_required_client_player_field_is_set(reg, row) -> None:
     _, r = row
     p = player.build_client_player(reg, r)

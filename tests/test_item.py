@@ -9,8 +9,12 @@ from server.config import Config
 from server.db import (
     angels_of, connect, create_player, grant_item, heroes_of, items_of,
 )
-from server.modules.item import build_client_stock, build_inventory, grant_prizes
+from server.modules import notify
+from server.modules.item import (
+    announce, build_client_stock, build_inventory, grant_prizes,
+)
 from server.net.registry import Registry
+from server.net.server import Session
 
 STOCK = Path(".stock")
 
@@ -78,13 +82,15 @@ def test_grant_prizes_returns_exactly_the_keys_callers_read(reg, cfg, conn) -> N
     """Tasks 11, 14 and 15 read these five keys by name off the return value;
     B3 adds the ids of the overflow mails, the player xp change and the
     angels granted; W1 the indices of the heroes that became soul stones; W3
-    A5 the row ids of the signets created (B5 pushes 5_2742 for each)."""
+    A5 the row ids of the signets created (B5 pushes 5_2742 for each); W13 A3
+    the nobility change of category 60 (None without one)."""
     pid = create_player(conn, "stefan", "stefan", guide_id=0)
     out = grant_prizes(conn, cfg, pid, [])
     assert set(out) == {
         "gold", "diamond", "energy", "items", "heroes", "mails", "xp", "angels",
-        "converted", "coins", "signets",
+        "converted", "coins", "signets", "nobility",
     }
+    assert out["nobility"] is None
     assert out["xp"] is None and out["angels"] == [] and out["converted"] == []
     assert out["signets"] == []
     assert out["coins"] == {}
@@ -100,6 +106,33 @@ def test_categories_51_and_52_add_arena_and_goddess_trial_coins(reg, cfg, conn) 
     assert out["coins"] == {"arena_point": 1000, "angel_money": 1000}
     again = grant_prizes(conn, cfg, pid, [(51, 0, 5)])
     assert again["coins"] == {"arena_point": 1005}
+
+
+def test_grant_category60_raises_nobility_and_announces(reg, cfg, conn) -> None:
+    """Category 60 guild merit 功勋 is the nobility exp (W13 settled 1-2): two
+    lines 300 + 1500 lift a fresh player 0 -> 2, the first `old` is kept, and
+    announce queues 5_2008 ident 1 with both fields, then 5_2468."""
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, [(60, 0, 300), (60, 0, 1510)])
+    assert out["nobility"] == {"old": 0, "level": 2, "exp": 10}
+    row = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+    assert (int(row["nobility_level"]), int(row["nobility_exp"])) == (2, 10)
+    session = Session(writer=None, peer="t", bound_port=0)
+    announce(reg, session, out)
+    assert [(s, c) for s, c, _ in session.outbox] == [(5, 2008), (5, 2468)]
+    note, up = session.outbox[0][2], session.outbox[1][2]
+    assert note.flags == notify.flags_for(["nobility_level", "nobility_exp"])
+    assert list(note.data) == [2.0, 10.0]
+    assert (up.oldLevel, up.newLevel) == (0, 2)
+
+
+def test_category60_commit_false_rolls_back(reg, cfg, conn) -> None:
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, [(60, 0, 300)], commit=False)
+    assert out["nobility"] == {"old": 0, "level": 1, "exp": 0}
+    conn.rollback()
+    row = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+    assert (int(row["nobility_level"]), int(row["nobility_exp"])) == (0, 0)
 
 
 def test_category_11_adds_player_xp(reg, cfg, conn) -> None:

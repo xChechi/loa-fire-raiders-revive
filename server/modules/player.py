@@ -80,8 +80,8 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     )
     # Optional in the proto, but ClientPlayer:updateData concatenates these
     # into a print, so an absent value kills the Lua VM right after login.
-    msg.nobility_level = 0
-    msg.nobility_exp = 0
+    msg.nobility_level = int(row["nobility_level"])
+    msg.nobility_exp = int(row["nobility_exp"])
     # Wave 5 A5: ClientPlayer.guild_id (31), guild_level_time (33, required),
     # guild_money (36, category 59), guild_name (37) and toparena_money (40,
     # category 55), read at ClientPlayer.lua:390-422.

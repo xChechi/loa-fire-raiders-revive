@@ -5,8 +5,9 @@ same numbers as drop_base.drop_type: 1 gold, 2 energy, 9 diamond, 11 player xp,
 12 hero xp, 13 angel xp, 20 item, 30 hero, 40 angel, 51 arena coin, 52
 goddess-trial coin; Wave 3 adds 21 signet, 61 artifact smelt essence, 70
 gve_money (blessing decompose), 75 signet essence and 86 pet money; Wave 5
-adds 55 toparena_money and 59 guild_money. The ones this server can actually
-apply are below; any other one raises, because a reward that silently
+adds 55 toparena_money and 59 guild_money; Wave 13 adds 60 guild merit 功勋,
+the nobility exp (nobility.add, announced with 5_2468 on a level-up). The
+ones this server can actually apply are below; any other one raises, because a reward that silently
 shrinks is worse than a crash in a log Stefan reads.
 
 There is no ClientItem message in allProtos.pb: an owned item is a ClientStock
@@ -29,7 +30,7 @@ import time
 
 from server import db
 from server.config import Config
-from server.modules import mail, notify
+from server.modules import mail, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Session, fill_required
 
@@ -55,6 +56,7 @@ CATEGORY_GUILD_MONEY = 59      # COST_SOCIATYSHOP_TYPE 公会代币 (ClientPlaye
 CATEGORY_CROSS_MONEY = 72  # COST_CROSS_SERVER 个人跨服积分赛代币 (ClientPlayer.lua:159, 670-671)
 CATEGORY_CROSS_RISE_MONEY = 73  # COST_CROSS_SERVER_RISE (ClientPlayer.lua:160, 672-673)
 CATEGORY_MAGIC_MONEY = 79  # COST_CROSS_PVP 巅峰赛代币 (ClientPlayer.lua:86, 168, 678-679)
+CATEGORY_GUILD_EXPLOIT = nobility.CATEGORY  # 60 GUILD_XZ_TYPE 功勋 (ClientPlayer.lua:200)
 
 # The players column (and ClientPlayer / notify field) each coin lands on,
 # ClientPlayer.lua:150-151,652-655.
@@ -87,6 +89,7 @@ KNOWN_CATEGORIES = frozenset({
     CATEGORY_PET_MONEY, CATEGORY_GVE_MONEY, CATEGORY_ARTIFACT_SMELT,
     CATEGORY_DEVIL_MONEY, CATEGORY_TOPARENA_MONEY, CATEGORY_GUILD_MONEY,
     CATEGORY_CROSS_MONEY, CATEGORY_CROSS_RISE_MONEY, CATEGORY_MAGIC_MONEY,
+    CATEGORY_GUILD_EXPLOIT,
 })
 
 
@@ -184,15 +187,16 @@ def grant_prizes(
     `converted` the indices into `prizes` of the hero prizes that arrived as
     soul stones (mark_converted flags them for the client); `coins` the new
     absolute arena_point / angel_money / signet_essence / pet_money / gve_money / artifact_smelt, only for
-    the ones a prize touched; `signets` the row id of every signet created.
-    A signet grant that would pass SIGNET_MAX_NUMBER raises SignetBagFull
+    the ones a prize touched; `signets` the row id of every signet created;
+    `nobility` nobility.add's {"old", "level", "exp"} over every category-60
+    line (the first `old` kept), or None without one. A signet grant that would pass SIGNET_MAX_NUMBER raises SignetBagFull
     before anything is written. commit=False leaves the commit to the caller,
     the overflow mail included: every write joins the caller's transaction.
     """
     out: dict = {
         "gold": 0, "diamond": 0, "energy": 0, "items": [], "heroes": [],
         "mails": [], "xp": None, "angels": [], "converted": [], "coins": {},
-        "signets": [],
+        "signets": [], "nobility": None,
     }
     overflow: dict[int, int] = {}
     checked = _checked(cfg, prizes)
@@ -253,6 +257,11 @@ def grant_prizes(
                 (amount, int(player_id)),
             )
             out["coins"][field] = 0
+        elif category == CATEGORY_GUILD_EXPLOIT:
+            change = nobility.add(conn, cfg, player_id, amount, commit=False)
+            if out["nobility"] is not None:
+                change["old"] = out["nobility"]["old"]
+            out["nobility"] = change
         elif category == CATEGORY_SIGNET:
             for _ in range(max(1, amount)):
                 out["signets"].append(
@@ -351,5 +360,7 @@ def announce(registry: Registry, session: Session, out: dict) -> None:
         if out["xp"]["levelled"]:
             notify.level_up(registry, session, (before[0], before[2], before[3]),
                             (after[0], after[2], after[3]))
+    if out.get("nobility"):
+        nobility.announce(registry, session, out["nobility"])
     for angel_entry in out["angels"]:
         log.info("angel %d granted; the client sees it at the next login", angel_entry)
