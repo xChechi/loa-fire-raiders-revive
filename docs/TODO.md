@@ -315,6 +315,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             `UI_SOCIATY_BANNERET`, `SociatyBanneretUI.lua:98-100, 161-166` draws `nobility_exp`
             against `nobility_level_info.exp`; level 0's text says donations raise it), so it needs
             nobility exp with its effects. The other cosmetics stay for the Wave 16 sweep.
+            Wave 12 (run 27) banks the island-war merit in `sparda.exploit` for that Wave 13 work.
       - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
             (run 24) commit: both sections now name the JDK 21 path.
@@ -395,6 +396,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             player's heroes for gold; the hire list is empty in a guild of one (`mercenary.py`).
       - [ ] **Category 60 (公会功勋, guild merit) is skipped with a log** in the banquet treasure
             (`picnic.py` docstring "Treasure") until the island war is built.
+            Wave 12 (run 27) banks island-war merit in `sparda.exploit`; category 60 and paying that
+            bank are Wave 13.
       - [x] **Picnic create's `grant_prizes` is not fully atomic**: `db.grant_item` and `add_energy`
             commit on their own, so a failure after them leaves the grant written. Closed by `b53f342`;
             run 22 row 8 (Common banquet, treasure and `picnic_daily` +1) unchanged in the client.
@@ -628,6 +631,43 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       planned; (e) pass → **B3 built**; (f) 333840 floats → O-W12-10 as planned; (g) both halls draw →
       no 334088 fallback; (h)/(j) recorded (state 1 shows nothing; the boss floats x06019 without
       `150_2045`; the `150_2055` zero stub raises `GuildBattleRankUI.lua:224`, Wave 13).
+      **Wave 12 status 04-12-2026 (run 27 = ACC-W12 in `docs/dev-loop.md` §7; export of `31c7164` =
+      Wave 12 A2, A3a, A3b, B1-B4, C1, the B4 review fixes and `ROUT_WIN` 0.1, 352 handlers; APK run 23's,
+      `lastUpdateTime 2026-12-03 11:00:13`; clock-offset launcher, every row on a copy, `data/player.db`
+      SHA-1 unchanged; `data/player.db.pre-w12-acc` made):** 13 of 14 rows PASS and row 13 is recorded.
+      The map draws 8 bases (QADELETE and 7 bot guilds of 6 at arena ranks 1785-1826), the defence saves,
+      three mine sizes show the fix factor (1.37 at power 110031), a mine, a quick mine and a cancel work,
+      both halls draw, the challenge window reads 4/4 at VIP 0, a loss greys the fallen heroes, a full
+      rob (one manual and two auto waves, level-300 copy) pays 38340 gold and banks 44 merit, the robbed
+      mine refuses 334114, a give-up is not refunded, three buys cost 200/400/400 and the fourth is
+      refused 334101, the defence log refuses 333840, and the mine mails 100280 arrive once at login.
+      Server greps 0, logcat `LUA ERROR` 0, the 18 Wave 12 ids answered, no new unanswered id. Ready for
+      Stefan's emulator pass. **New from that run:**
+      - [ ] **States 3, 4 and 1 never reach the client**: the client floats x05085 "Island War not open
+            yet. Opens Monday at 9:00" and sends nothing on Monday from 05:00 to 09:00
+            (`FunctionType.lua:1495-1507`, `sparda_schedule` 1002 start, 1000 end), which is the whole
+            of O-W12-1's last four hours (run 27 row 13). x05047, x05046 and the missing `x05049` are
+            unreachable at real times; the rank window is still reachable through 战况 in state 2.
+      - [ ] **The robbing buy alert always reads 200** while buys 2 and 3 are charged 400 (run 27
+            row 10; `150_2028` carries `buy_rob_cost` 400). The charge is right; the alert's price is
+            not refreshed. Not traced in the Lua.
+      - [ ] **O-W12-7 robbing floor (owner ruling 03-12-2026, "sloji bezplatni opiti da")**: built as
+            `sparda.ROB_FLOOR_FREE` 4 and `ROB_FLOOR_BUY` 3, so VIP 0 robs 4 times a day and buys 3
+            more (200/400/400); VIP 5 shows the same 4/3 and VIP 6+ keeps its higher stock values.
+            Seen in run 27 rows 6 and 10. Recorded here so it is not re-opened as a stock-data bug.
+      - [ ] **Merit is banked, not paid (Wave 13)**: mine output and robs add their merit to
+            `sparda.exploit` (run 27: 44 for a rob, 186 for two mines); paying it as category 60 and
+            nobility exp is Wave 13 (the Hall of Merit and category 60 items above).
+      - [ ] Wave 12 nits (low priority):
+            - B2 `150_2015` shows the full loot for a mine already robbed (run 27 row 8: x38340);
+            - `150_2005` `buy_rob_cost` is non-zero when no buys are left;
+            - `150_2029`'s gate, `_max_points` and `_player` sit outside the fail-soft try;
+            - `spardafight.py:303` `own_power` raises if a fielded hero is no longer owned;
+            - `ROUT_LOSS` is unprobed (run 27 row 7 saw one loss where the client agreed:
+              `fight_result 0`, Defeat);
+            - the `login.py` docstring should list `settle_at_login`;
+            - the unexplained 03-12-2026 17:41:28 `data/player.db` write (another process; restored
+              from `data/player.db.pre-w11-acc`, run 27a deviation 1).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -704,3 +744,13 @@ because `git worktree remove` deletes through them. Tests:
 - `ClientEliminationFinalInfo.player1/2` are uint64 in the descriptor, yet the client's "self" compare
   with `g_roleData.player.id` holds (Cheer and Formation shown to the finalist) and `153_2023 {owner,
   final true}` arrives decodable with a bot's id below 2³² (run 26a row d; run 26 row 8).
+- The island war (`150_*`) times on the wire are absolute unix seconds; the client subtracts its own
+  `g_timeManager:getTime()` (`MMTools.lua:1038-1060`, `IslandsChallengeUI.lua:429-435`), unlike the
+  `153_*` seconds of the day (runs 27a and 27).
+- `150_2004` state 1 floats `x05049`, a key `Language_cn.lua` does not have: nothing shows (run 27a h).
+  The client also floats x05085 and sends nothing on Monday 05:00-09:00 (`FunctionType.lua:1495-1507`),
+  so states 3, 4 and 1 are not reached at real times (run 27 row 13).
+- The compiled `SpardaMineBattleReq` (`150_2021`) has no `army` (the text proto has `auto = 5` and
+  `army = 5`); `units` is 7 ints, the angel then heroes 1-6 (run 27a c).
+- `150_2019` SpardaQueryUnitsReq is sent as `{mine}` only although `army` is required; protobuf 7.36.2
+  parses it (`IsInitialized() False`), so the server must not trust `army` (run 27a c).

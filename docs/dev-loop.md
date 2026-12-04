@@ -3109,6 +3109,102 @@ Copies (all in `C:/tmp/loa-run27a/`, never served from `data/`): `prep-i.db`, `p
 `pair.py`, `enter.sh` and `srv/probe_27a.py`. Frames: `C:/tmp/loa-run27a/frames/` (75 frames, JPEG
 q85; not copied into `docs/screens/`).
 
+### Run 27 (04-12-2026): Wave 12 island war map, mines, defence and robbing (ACC-W12)
+
+Server: **`31c7164`** (`master` HEAD: Wave 12 A2, A3a, A3b, B1-B4, C1, the B4 review fixes and `ROUT_WIN`
+0.1), exported with `git archive 31c7164` into `C:/tmp/loa-run27/srv/` (`settings.toml` copied from run
+27a's export; no reparse point under `C:/tmp/loa-run27`). The launcher is `srv/acc_27.py` (run 26's
+`acc_26.py` plus `probe_27a.py`'s guard: it exits unless argv[1] is an existing file inside
+`C:/tmp/loa-run27/`; `QA-DELETE-ME-acc_27.txt`); `time.time` and `time.time_ns` are shifted before `server`
+is imported. Stock handlers of the export, no probe, no repo code changed. **No APK build**: installed
+`bg.stefan.loa` 1.0.0.5, `firstInstallTime = lastUpdateTime = 2026-12-03 11:00:13` (`apk-dates.txt`).
+AVD `LOA_API30` was running and is left running, the app force-stopped between servers and at the end.
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `04-12-2026 09:30:30` and the same at
+`04-12-2026 10:13:27`; `data/player.db.pre-w12-acc` copied first (same SHA-1); `find .stock data -name
+"*.db" -size 0` prints nothing; `.stock` 12296 files. Every adb, start and stop call ran under
+`timeout`, and every server was killed by pid (`stop.sh`). The emulator rows ran 09:34-10:12.
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the
+export's `db.connect`; `mkprep.log`): `prep-i.db` (level 72, VIP 0, 50,389 diamonds, guild 1 `QADELETE`
+level 22, `07e3c21f...`), `prep-i5.db` (`vip` 5, `ac33d4da...`) and `prep-iq.db` (**`prep-i` at VIP 0**
+with every hero at level 300, run 26's `prep-p-q` method, `1217c7ec...`; deviation 1), one
+`QA-DELETE-ME-*.txt` each.
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-a` (`prep-i`) | A Tue 08-12 10:00 | 40024 / 36348 | 1, 2, 3, 4, 5, 6, 11 |
+| `server-a2` | `throwaway-a` (restart) | Tue 08-12 10:16 | 11304 / 38324 | 14 |
+| `server-f` | `throwaway-f` (`prep-i`) | A | 22400 / 38324 (pid reused) | 7, 9, 10 |
+| `server-v` | `throwaway-v` (`prep-i5`) | A | 34728 / 37308 | the VIP-5 4/3 check |
+| `server-q` | `throwaway-q` (`prep-iq`) | A | 32324 / 34192 | 8 |
+| `server-d` | `throwaway-a` | Tue 08-12 13:10 (deviation 2) | 38068 / 34080 | 12 |
+| `server-b` | `throwaway-b` (`prep-i`) | B Mon 14-12 05:10 | 39140 / 26100 | 13 |
+| `server-c` | `throwaway-c` (`prep-i`) | C Mon 14-12 06:00 | 37176 / 35700 | 13 |
+
+Every listener was killed with `stop.sh`; each launcher exited with its listener (`tasklist` on every
+`startpid-*.txt` finds none), and nothing listens on 8112.
+
+**Outcome: 14 rows; 13 PASS and row 13 recorded (the client itself refuses the Docks on Monday
+05:00-09:00, so states 3, 4 and 1 are never asked for). Server `Traceback|ERROR` 0 in all 16 logs,
+logcat `LUA ERROR` 0 and `FATAL` 0 in all 62 captures; the 18 Wave 12 ids were sent and answered; the
+unanswered ids are run 26's two.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 352 handlers | **PASS** | Export `31c71647b4c266fc52a30034ee2b8c75fcfe04d6`. `hcount.py` (scratch copy of `prep-i`, deleted): `build_handlers -> 352`, `assert len(build_handlers(registry, settings)) == 352 holds`; 20 `150_*` ids: the 18 of Wave 12 in `spardaworld` (2001, 2005, 2011, 2035), `spardamine` (2009, 2015, 2029, 2057, 2067, 2075), `spardadefence` (2013, 2019, 2031), `spardafight` (2017, 2021, 2023, 2025, 2027), plus `150_2059` (`activity`) and `150_2071` (`otherplayer`). APK as above. `LUA ERROR` 0 in every capture. | `hcount.log`, `apk-dates.txt`, `logcat-*.txt` |
+| 2 | (B1) Docks at A on `prep-i` | **PASS** | Docks → `150_2001`, `150_2002(0)`, `150_2004(8)`, `150_2005`, `150_2006(378)`, `150_2029`, `150_2030(4)`, `150_2037`; `10:02:16 INFO loa.sparda sparda 07-12-2026 for player 1 rolled: arena rank 1805, bot ranks 1785-1826, 1126 ms`, `150_2001 player 1: season 07-12-2026 state 2`. The map, header **4/4**; panned: **8 bases** — QADELETE (purple, own), Summoner 1785, Heir of Light 1791, Mage 1797, Skeleton Archer 1803, Skeleton King 1809, Summoner 1815, Last of the Vampires 1821 — each with Gold/Potion/Gear/Rune isles. My-island panel → `150_2029`: **four "You haven't mined any resources yet" rows, no VIP row**. No lead panel and no 布阵 guide this time (deviation 6). `150_2037` → `150_2038(0)` zero stubs all run, harmless. | `r2-02` to `r2-13-pan-se3`, `logcat-r2-*.txt` |
+| 3 | (B3) Defence line-up | **PASS** | 布阵 → "Total Power: 0", three "Tap to Set Defense Lineup" → Adjust → editor ("Heroes or Angels Lv.20 and above can join the defense") → Auto Formation on teams 1, 2, 3 → Confirm → **`150_2013`**, `150_2014(0)`, float **"Defense lineup saved!"** (x05027), Total Power 14000 (5000/5000/4000, the client's own ability). `10:04:50 INFO loa.spardadefence 150_2013 player 1 set the island defence: [502000, 206000, 315000, 0, 210000, 309000, 209000, 501000, ...]`. `dbdiff`: **`sparda.defence` '' → the 21 ints** (and the trains timer). | `r3-01-defence` to `r3-07-saved-4s`, `logcat-r3-*.txt`, `db-before-r3.db`, `db-after-r3.db`, `dbdiff-r3.txt` |
+| 4 | (B2) Own islands, three sizes, quick mine, cancel | **PASS** | Own Gold Isle → `150_2035`, the empty box → `150_2057`, `150_2058(88)`: **Small/Medium/Large Gold Mine, 3/6/12 Hours, x80145/x147960/x246600, merit x93/x172/x287** = run 27a's base (merit 68/126/210) × the fix factor **1.37** of defence power **110031**, floored. Small → **`150_2009`**, `150_2010(2)`, float **"Start Mining"** (w03002), `150_2029` + `150_2035` re-sent; the box "Lv72 stefan", 110031, **02:59:57**; the list "Mining Duration 02:…", Est. 801…; Mine All shows Gold Isle 02:59:17. Mine All → Rune + Gear, 3 Hours → **`150_2075`**, `150_2076(371)`, float **"Mining new ore..."** (h01005), `opened 2 mines of 3 h, power 110031`. Gear Isle → close → x06034 "Abandoning mining will yield no rewards" → OK → **`150_2067`**, `150_2068(0)`, `cancelled mine 2, no payout (x06034)`, the box empty again. `dbdiff`: **`sparda_mines` 0 → 3** (10020 entry 1 80145/93; 10000 entry 3 `settled` **2**; 10010 entry 4 27/93), `mails` unchanged. | `r4-01-own-gold` to `r4-12-cancelled`, `logcat-r4-*.txt`, `db-before-r4.db`, `db-after-r4.db`, `dbdiff-r4.txt` |
+| 5 | (B1) Halls | **PASS** | Own base → `150_2011`, `150_2012(77)`: Lobby QADELETE Level 22, Rank 1, Players 1/35, stefan Leader, **Rename/Review/Recruit Notice/Leave Guild**. Bot base → `150_2012(446)`: "Last of the Vampires 1821", Level 22, Rank 8, **Players 6/35**, ranks 1821-1826 (leader + 5 members), **no own-guild buttons**. | `r5-01-own-hall`, `r5-02-bot-hall`, `r5-03-bot-hall-down`, `logcat-r5-*.txt` |
+| 6 | (B2) Bot island, challenge window at VIP 0 | **PASS** | Summoner 1815's Gold Isle → `150_2035`, `150_2036(952)`: **6 boxes** "Lv72" + red names (1815-1820), powers, stars and timers. A mine → **`150_2015`**, `150_2016(382)`: three teams (28829/28560/27244), loot x33480 / x39, **"Challenges Left: 4/4"**, Plunder active (the O-W12-7 floor at VIP 0). | `r6-01-bot-island`, `r6-02-challenge`, `logcat-r6-*.txt` |
+| 7 | (B4) Plunder, team 1, manual fight on `prep-i` (VIP 0) | **PASS (loss)** | Last of the Vampires 1824's mine 1000740003 (125889; teams 48533/49898/27458). Plunder → `150_2017`, `150_2018(428)`, `robs mine 1000740003 (guild 7 member 4), 3 left`; "Challenge Time 00:09:59, Battles: 3". Challenge → `150_2019`, `150_2020(0)` → the line (pre-filled by the client) → Start Battle → **`150_2021 ... team 1: power 39084 vs 48533, loss`**, `150_2022(1715)`; the client's own fight is lost too: **`150_2023 {fight_result 0}`**, **Defeat** screen, no "client says" line (`ROUT_LOSS` 3.0 agrees on this one loss). Arrow → `150_2001`, `2005`, `2029`, then `150_2015` + `150_2017` by themselves: **Battles 2**, defenders full. Challenge → `150_2020(99)`: the line empty, **the five fielded heroes carry skulls** in the list. `sparda.session`: `fights 2`, `dead_heroes [206000, 315000, 210000, 309000, 209000]`, `dead_angels [502000]`. | `r7-01-bot-island` to `r7-10-line-fallen-down`, `logcat-r7-*.txt`, `db-before-r7.db`, `db-after-r7.db`, `dbdiff-r7.txt` |
+| 8 | (B4) Full rob on `prep-iq` (VIP 0, level 300) | **PASS** | Same mine. Plunder → `3 left`. Team 1 by Auto Formation + **manual** Start Battle: `power 128435 vs 48533, win`, client `fight_result 1`, Victory; back → "已击败" on team 1, Battles 5, cd extended. Team 2 **Auto Battle** → "enemy's Power is higher" alert → OK → `150_2021 (auto) ... win`, `150_2023` at once (`the client says 0, the server decided 1`, the `ops`-only auto request), result panel 胜, Keep Plundering → `150_2017`. Team 3 auto → **`robbed mine 1000740003: [(1, 0, 38340)], merit 44 banked`**, `army 3`; result panel then **Rewards Gold 38340**; OK → the map, gold **21,078,267**, header 3/4. `dbdiff`: `gold` +38340, **`sparda.robbed` `[1000740003]`**, **`exploit` 0 → 44**, `session` `{}`, items and mails unchanged. The same mine shows the **shield icon**; tap → `150_2015`, Plunder → `150_2017`, `150_2018(4)`, `refused 334114: mine 1000740003 robbed this season`, float **"You've already plundered this resource point. Choose…"**. | `r8-01-challenge` to `r8-18-334114-1s`, `logcat-r8-*.txt`, `db-before-r8.db`, `db-after-r8.db`, `dbdiff-r8.txt` |
+| 9 | (B4) Give up a fresh session | **PASS** | Give Up on row 7's session → w03017 "Abandon the raid…" → OK → **`150_2025`**, `150_2026(0)`, "Challenges Left: 3/4". Fresh: Plunder (`2 left`) → Give Up → OK → `150_2025`, **"Challenges Left: 2/4"** (not refunded). `dbdiff`: `robs_used` 1 → 2 only. Out to the city, Guild → Docks: `150_2001`…`2006`, the map with header **2/4, no x05021 dialog**. | `r9-01-giveup-alert` to `r9-08-reentry-4s`, `logcat-r9-*.txt`, `dbdiff-r9.txt` |
+| 10 | (B4) Buys on `prep-i` (VIP 0) | **PASS** | Two more plunder + give-up → "0/4". Plunder → **"Spend 200 Diamonds to buy 1 Plunder attempt(s)? Purchases Today: 0/3"** → OK → **`150_2027`**, `150_2028(3)`, float **"Plunder attempts purchased"** (w03018), **`150_2017` re-sent**, `buys robbing attempt 1 of 3 for 200 diamonds`. Buy 2: the alert again says **200** (1/3), the server **`attempt 2 of 3 for 400`**; buy 3 (2/3) **`3 of 3 for 400`**. Buy 4 (alert 3/3) → `150_2027`, `150_2028(2)`, **`refused 334101: 3 of 3 bought`**, float **"Daily limit for buying Plunder attempts reached"**. `dbdiff`: **diamond 50389 → 49389** (−1000 = 200 + 400 + 400), `robs_bought` 0 → 3. `prep-i5` (`server-v`): `150_2006` and `150_2016` carry **`rob_amount 4`, `total_buy 3`**, "Challenges Left: 4/4" (VIP 5 shows the same 4/3). | `r10-01-zero` to `r10-12-buy4-refused-4s`, `v-01-challenge`, `logcat-r10-*.txt`, `logcat-v-*.txt`, `db-before-r10.db`, `db-after-r10.db`, `dbdiff-r10.txt` |
+| 11 | (B3) Defense Log | **PASS** | My island → Defense Log → `150_2031`, `150_2032(0)`, `refused 333840: no defence records (O-W12-10)`; float **"You have no defense records."**, no panel. | `r11-01-records-1s`, `r11-02-records-4s`, `logcat-r11-records.txt` |
+| 12 | (A3/C1) Mine mails at login | **PASS** | `throwaway-a` at Tue 13:10 (mines end 13:06:35 and 13:07:46): relaunch → login → `mail 3 (template 100280) delivered to player 1: [[1, 0, 80145]]` and `mail 4 (template 100280) ... [[20, 1300000, 27]]`. Mailbox: **"Resource Point Mining Reward"** from "Island Supremacy Notice", 80145 gold and 27 runes; opened: **"Mining at your Resource Point in Gold Isle is complete…"** (not claimed). My-island list → `150_2030(4)`: four empty rows. `dbdiff`: `mails` +2 (bodies `Gold Isle`, `Rune Isle`), **`sparda.exploit` 0 → 186** (93 + 93), mines 1 and 3 `settled` 0 → 1. A second relaunch: **no `loa.mail` line**, still 4 mails. | `r12-01-city` to `r12-06-relaunch2`, `logcat-r12-*.txt`, `db-before-r12.db`, `db-after-r12.db`, `dbdiff-r12.txt`, `r12-relaunch2.txt` |
+| 13 | States 3 and 1 at B and C | **recorded** | B (Mon 05:10) and C (Mon 06:00), fresh copies: Docks floats **"Island War not open yet. Opens Monday at 9:00"** (x05085) and **sends nothing** (no `150_*` in either server log but `150_2059`). The client gates the Docks itself: `FunctionType.lua:1495-1507` floats x05085 on Monday from `sparda_schedule` 1002's start (05:00) to 1000's end (09:00), the whole of states 3, 4 and 1 (finding 1). So no x05047, no rank window and no `x05049` float are reachable at the O-W12-1 times. | `r13-b-1s`, `r13-b-4s`, `r13-c-1s`, `r13-c-4s`, `logcat-r13-*.txt` |
+| 14 | Relaunch, restart, greps, unanswered ids | **PASS** | After row 6 on `throwaway-a`: force-stop, listener 36348 killed, `db-before-restart.db`, restarted (`server-a2`, Tue 10:16), relaunch → Docks: no roll, `150_2001 ... state 2`; `dbdiff.py`: **`sparda`, `sparda_mines`, `mails` identical**, `players` `energy_at` only (and the trains timer). `grep -cE "Traceback\|ERROR"` = **0** in all 16 `server-*.{err,out}.log`; "undecodable" 0; "no handler" only **`150_2037`** (6). WARNINGs: ten post-fight `5_2041` guide refusals only. Logcat **`LUA ERROR` 0, `FATAL` 0** in all 62 captures. `unans.py`: 40 ids sent; without an answer key **`150_2059` and `5_2039`**, run 26's list; `150_*` sent: the 18 Wave 12 ids plus `2037` (zero stub) and `2059`. `150_2053`/`2055` not sent (row 13 could not open the rank window). | `dbdiff-r14.txt`, `unans.py`, `unans-27.txt`, `unans-26.txt`, the logs above |
+
+Findings (no repo code was changed):
+
+1. **The client keeps the island war closed on Monday 05:00-09:00 by itself** (`FunctionType.lua:1495-1507`,
+   `sparda_schedule` rows 1002 start and 1000 end, x05085). Wave 12's states 3, 4 and 1 sit exactly in
+   that window, so a player never sees them through the Docks; run 27a's (h) reached them only because
+   the probe forced the state on a Thursday. The `150_2053`/`2055` rank window and its Lua error (Wave 13)
+   stay reachable through 战况 in state 2.
+2. **The buy alert always reads 200** ("Spend 200 Diamonds…") while the server charges 400 for buys 2 and
+   3 (`150_2028`'s `buy_rob_cost` = 400 in the logcat dump; diamonds −1000 over three buys). The
+   charge is right; the alert's price is not refreshed. Where the alert reads it was not traced.
+3. **`ROUT_LOSS` 3.0 agreed on the one loss seen**: row 7's client fight ended Defeat with
+   `fight_result 0`, so no mismatch line. One sample only.
+4. The auto path's `150_2023` carries no `fight_result`, so every auto fight logs "the client says 0,
+   the server decided 1" at INFO (expected, run 27a).
+5. No lead panel and no 布阵 guide on this AVD (run 27a finished them; the guide state is client-side).
+6. The challenge window of a robbed mine still shows the full loot (x38340), and the list's "Mining
+   Duration 02:…" is cut off (cosmetic).
+
+Deviations: (1) `prep-iq` is `prep-i` (VIP 0) with heroes at level 300, not `prep-i5` at 300, and rows 7,
+9 and 10 ran on `prep-i` (VIP 0) instead of `prep-i5`, per the owner ruling O-W12-7 and ACC limit 3;
+`prep-i5` served only the 4/3 check (`server-v`). (2) Row 12 ran at Tue 13:10, not D 13:05: row 4's
+small mine opened at 10:06:35 (ends 13:06:35) and the quick mines at 10:07:46. (3) Row 14's restart
+ran after row 6 on `throwaway-a` (Tue 10:16), not at the end; row 12's `server-d` was a second
+restart of the same copy. (4) Row 13 recorded no x05047, rank window or `x05049` (finding 1). (5) Row 9
+gave up row 7's session first (one fight used), then a fresh one; attempts 3 and 4 were also spent by
+plunder + give up to reach row 10. (6) The guide did not force 布阵 (finding 5); row 3 opened it by hand,
+and row 11 ran from row 2's my-island panel before row 3. (7) Row 12 mailed twice (Gold Isle and Rune
+Isle), because row 4 left two live mines; each mail came once. (8) During the run another session
+committed `929789b` (the Wave 13 plan, docs only) on `master`; the export stayed `31c7164`.
+
+Copies (all in `C:/tmp/loa-run27/`, never served from `data/`): `prep-i.db`, `prep-i5.db`, `prep-iq.db`
+(`mkprep.log`), `throwaway-{a,f,v,q,b,c}.db`, `db-before-*.db`, `db-after-*.db`; `QA-DELETE-ME-*.txt`
+(10). Logs: `server-{a,a2,f,v,q,d,b,c}` (`.err.log`/`.out.log`), `logcat-*.txt` (62), `dbdiff-*.txt`,
+`sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`, `hcount.log`, `unans-27.txt`,
+`unans-26.txt`. Helpers as run 27a with paths changed (`h.sh`, `c.sh`, `save.sh`, `enter.sh`, `snap.py`,
+`dbdiff.py`, `pair.py`; `start.sh` runs `srv/acc_27.py` under `timeout`; `stop.sh` kills the listener and
+the launcher by pid), plus `mkprep.py`, `hcount.py`, `unans.py` and `srv/acc_27.py`. Frames:
+`C:/tmp/loa-run27/frames/` (125 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
