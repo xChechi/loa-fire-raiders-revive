@@ -49,6 +49,13 @@ def test_class_for_resolves_through_the_id_map(reg: Registry) -> None:
     assert reg.class_for(9999, 9999) is None
 
 
+def test_message_class_unknown_name_raises_keyerror_naming_it(reg: Registry) -> None:
+    with pytest.raises(KeyError) as exc:
+        reg.message_class("NoSuchMsg")
+    assert exc.value.args[0] == "no message type 'NoSuchMsg' in allProtos.pb"
+    assert isinstance(exc.value.__cause__, KeyError)
+
+
 def test_proto2_required_fields_are_enforced(reg: Registry) -> None:
     with pytest.raises(EncodeError):
         reg.message_class("TounamentQuerySeasonStateRes")().SerializeToString()
