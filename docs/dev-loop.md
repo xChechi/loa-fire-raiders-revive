@@ -3683,6 +3683,101 @@ Files (all in `C:/tmp/loa-run30a/`, never served from `data/`): `prep-x.db`, `th
 `unans-30a.txt`, `flags-live.txt` (empty at the end). Helpers as run 29b plus `srv/probe_30a.py`. Frames:
 `C:/tmp/loa-run30a/frames/` (83 kept, JPEG q85; not copied into `docs/screens/`).
 
+### Run 31a (07-12-2026): the client sweep probe (Plan B2 Wave 16 A1)
+
+Server: **`2c9d6fd`** (`master` HEAD: `b3d9790`'s code plus docs; 378 handlers), exported with
+`git archive 2c9d6fd` into `C:/tmp/loa-run31a/srv/` (`settings.toml` copied from run 30a's export; no reparse
+point under `C:/tmp/loa-run31a`). `hcount.py` on a scratch copy: `build_handlers -> 378`. Launcher
+`srv/acc_31a.py` (run 29b's `acc_29b.py`, guard moved to `C:/tmp/loa-run31a/`, with run 30a's optional
+argv[2] clock: real clock without it; `QA-DELETE-ME-acc_31a.txt`). Stock handlers of the export, no probe
+hook, no repo code changed. **No APK build**: `bg.stefan.loa` 1.0.0.5, `firstInstallTime = lastUpdateTime =
+2026-12-03 11:00:13` (run 23's build, `apk-dates.txt`). AVD `LOA_API30` (emulator pid 23604) was running and
+is left running, the app force-stopped between servers and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `07-12-2026 15:53:51` (= run 30a's end value) and the same at
+`07-12-2026 16:20:45`; `find .stock data -name "*.db" -size 0` prints nothing; `.stock` 12296 files. Every
+adb, start and stop call ran under `timeout`; every listener was killed by pid (`stop.sh`), nothing listens
+on 8112 at the end. The emulator rows ran 15:55-16:20 (device clock = real clock, EET).
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the export's
+`db.connect`; `mkprep.log`): `prep-w.db` (level 72, VIP 0, 50,389 diamonds, guild 1 `QADELETE` level 30,
+`toparena_money` 460, no hero 204000; `19e887e5...`, the same bytes as run 29's `prep-w`). Derived:
+`throwaway-a` = `prep-w`; `throwaway-b` = `prep-w` with the celestial merchant in town (`mkmerchant7.py`, run
+22a's `mkmerchant.py` for store 7: `legends_appear` now − 60, `legends_stay` 3600, `legends_item` 104000, a
+store-7 `stores` row from `shop.generate_slots`); `throwaway-c` = `prep-w`; `throwaway-c2` = `throwaway-c`
+after its first login with `memory_chapters` 7010400 and 7010500 Easy cleared (run 16's method; Vampires
+needs Glare cleared, deviation 1); `throwaway-f` = `throwaway-c2` at the end of rows (c)-(e) (Sparda rolled
+for 07-12-2026) with `sparda.robs_used` 0 → 4, the `rob0` state at VIP 0 (deviation 2). One
+`QA-DELETE-ME-*.txt` each (7 with the launcher's).
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-a` | Tue 08-12 14:57 | 21320 / 33908 | (a) |
+| `server-b` | `throwaway-b` | real, Mon 07-12 16:00 | 7652 / 36100 | (b) |
+| `server-c` | `throwaway-c` | real | 3464 / 38416 | (c) first look (Vampires locked) |
+| `server-c2` | `throwaway-c2` | real | 38308 / 14564 | (c), (d), (e), the Sparda roll for (f) |
+| `server-f` | `throwaway-f` | real | 41360 / 46712 | (f) |
+
+**Outcome: (a), (b), (d) and (f) reproduce; (c) and (e) do not. Patches 37, 38, 39 and 41 are built as the
+plan writes them, patch 35's font drops to 17 (measured), patch 42 is not built, and item 11 (ancient-arena
+coin header) is closed stale (B3 is not extended). Server `Traceback|ERROR` 0 in all 10 logs, no WARNING, no
+"no handler"; logcat `LUA ERROR` 2 in 2 of 16 captures, exactly the two the probe aimed at (`MainScene:1040`,
+`GameSceneOtherPanel:471`), `FATAL` 0; 34 ids sent, unanswered `150_2059`, `5_2039` (run 29b's two).**
+
+| Row | Result | What I saw | Evidence |
+|---|---|---|---|
+| (a) 15:00 switch | **REPRODUCED; follows the server clock** | Login at server 14:58:25 (device 15:57); the city header reads **14:59**, day backdrop. At device 15:59:17 = server 15:00:16 the city turns to its 15:00 backdrop (header **15:00**) and logcat shows **`MainScene.lua:1040: error in function 'setDisplayFrame'. argument #2 is 'string'; 'CCSpriteFrame' expected`**, traceback `changeBgHdr` ← `:820` listener ← `MainSceneData.lua:64` `checkTimeHdr` ← `:40` the 60 s scheduler. The device hour stayed in the 15-19 band from login to the error, so a device-clock switch could not have happened: the switch follows `ServerTimeManager` (login timestamp + offset, `ServerTimeManager.lua:59-94`). ACC-W16 row 2 can run on a shifted clock. | `a-03-city`, `a-04-after-1500`, `logcat-a-switch.txt`, `server-a.err.log` |
+| (b) Merchant bubble race | **REPRODUCED, deterministic** | Login: `merchant of store 7 still in town for player 1: 5_2020 re-sent`. Tap her (the white-haired figure on the stairs) → Divine Shop (Time Left 00:56:45) → Dismiss Herald → "Send the Herald away?" → OK at 132.38 s → `5_2589`, `5_2590(0)`, `5_2022(2)`, `celestial merchant sent away`, `merchant of store 7 left player 1 (appeared 1796651963, stay 214)`; the merchant says "I'm off, bye~" and walks out. At **142.72 s (+10.3 s)**: **`GameSceneOtherPanel.lua:471: attempt to index field 'chatTxt1' (a nil value)`** from the scheduler. Why it is deterministic (read from the client): `LegendsUI:alertOkBtnSend` (`LegendsUI.lua:156-162`) dispatches `legends_update_event` right after `sendMsg("5_2589")`, before the `5_2022` arrives, so `updateLegends` (`GameSceneOtherPanel.lua:266-279`, ShouldGo still false) calls `showLegendsChat` and starts a fresh 10 s `legendsChatHandle`; the `5_2022` then sets ShouldGo and `legendsLeaveChatShow` (`:364-376`) removes and nils the labels without cancelling that timer. No tap inside 10 s is needed: every dismiss raises it. | `b-03-city` to `b-08-after-ok-14s`, `logcat-b-dismiss.txt`, `server-b.err.log` |
+| (c) Chronicles without 204000 | **NOT REPRODUCED: the message floats** | `throwaway-c`: Vampires reads "Unlocks after clearing Glare on Easy" (deviation 1). `throwaway-c2`: book 1 ★x5, Vampires Easy, Challenges 5/5, Challenge enabled. Tap → **`dump(self.curChapterInfo)` (`RecallLevelListUI.lua:762`)** with `"entry" = "7010600"`, `"hero_req" = "204000"`, then `-----没有查找到英雄信息--------- 204000` (`RoleData:getHeroByEntry`, called from `:763`), `LUA ERROR` 0, **no request** (only the heartbeat `3_2009` in the 5 s window). The frame ~1 s after the tap shows the float **"Requires "Last of the Vampires" to challenge this Stag"** (x12024 with the hero's name, white, centre of the screen; the last letter is cut, cause not traced); the frame ~3 s after is clean. `floatMsg` (`AlertManager.lua:44-76`) holds the text 2 s, then moves it up for 0.4 s and removes it, so a frame taken later than ~2.4 s after the tap shows nothing; run 16 (finding 4) saw no message, most likely for that reason. Path: `fightBtn` callback (`:723-725`) → `onEnterFight` (`:750`) → `:762` dump → `:763-766` float and return. | `c-07-scrolled`, `c-08-scrolled`, `c-09-vampires`, `c-10-tap-1s`, `c-11-tap-3s`, `logcat-c-challenge.txt` |
+| (d) Widths | **Hint wider than its field; rent lines overlap** | Measured on the 2280×1080 frames (`measure.py`, pixel scans). Add Friend: the field's border runs x **823-1326** (503 px); the yellow hint h05009 "Enter the nickname of the friend to add" at font 24 runs x **835-1504 (669 px)**, 178 px past the border. With the same 12 px inset on both sides the hint has 479 px: font 24 × 479 / 669 = **17.2 → 17** (≈ 474 px, ends at ≈ 1309); the default 18 (≈ 502 px) would end at ≈ 1337, 11 px past the border. Hire selector (Divine Ruins → Floor 2 Guard 14643 → 佣兵 + → `5_2347`, `5_2348(346)`): six bot rents, three cards per row; card 1's outer edge x **557-848 (291 px)** for the 224-unit `sociatyRentLine_box_bg.png` (1.30 px per unit), card centres 699 / 1066.5 / 1434 (pitch **367.5 px ≈ 283 units**). The 24-point "From <name> <rank>" lines (`SociatyRentLineRenderBox.lua:54`, centred at x 110 of the card) measure **386 px (≈ 297 units)** for "From Mermaid 1802" (x 1241-1627) and **≈ 593 px (≈ 456 units)** for "From Skeleton Archer 18xx" (left end ≈ 770, centred 1066.5); neighbouring lines overlap by ≈ 226 px (cards 1-2) and ≈ 122 px (cards 2-3) ("Lunar PriestFrom 18Skeleton ArcherFrom Mermaid 1802"), and card 1's "From " is clipped at the list's left edge (x 556). The name (`:51`) and Power (`:57`) lines fit their cards. | `d-02-addfriend`, `d-07-hire`, `logcat-d-friends.txt`, `logcat-d-hire.txt` |
+| (e) Ancient-arena coin header | **NOT REPRODUCED: updates at once** | Arena → Ancient Arena (rank 1900) → 商店 → `5_2129`/`5_2130(135)`: header **460**. Back → Challenge 1805 → three line-ups → Challenge → `16:14:58 7_3035 player 1 vs rank 1805: [1, 1, 1], rank 1900 -> 1805, coins 380`, Best Rank panel Rewards 380, and in the same capture **`5_2008(20)` `toparena_money->changed ... > 840`**. OK → back → 商店 (first open after the fight) → header **840** (460 + 380); the Arcane Orb Scroll's 750 price turns white. `dbdiff`: `toparena_money` 460 → 840. | `e-03-shop-before`, `e-06-fight`, `e-08-arena`, `e-09-shop-after`, `logcat-e-fight.txt`, `logcat-e-shop2.txt`, `dbdiff-c2.txt` |
+| (f) Robbing buy alert | **REPRODUCED** | `throwaway-f` (0/4): Gold Isle → a Last of the Vampires mine → `150_2015`/`150_2016(394)`, "Challenges Left: 0/4" → Plunder → "Not enough Plunder attempts. Spend **200** Diamonds to buy 1 Plunder attempt(s)? Purchases Today: **0/3**" → OK → `150_2027`, **`150_2028(3)` `"buy_rob_cost" = 400`**, `150_2027 player 1 buys robbing attempt 1 of 3 for 200 diamonds`, `150_2017` re-sent (`robs mine 1000710001 ..., 0 left`), session window → Give Up → OK → `150_2025` → "Challenges Left: 0/4" → Plunder → **"Spend 200 Diamonds … Purchases Today: 1/3"** (the next buy costs 400) → Cancel, nothing sent. `dbdiff`: `diamond` 50389 → 50189, `robs_used` 4 → 5, `robs_bought` 0 → 1. | `f-05-mine`, `f-06-alert1`, `f-07-bought`, `f-09-after-giveup`, `f-10-alert2`, `logcat-f-buy1.txt`, `dbdiff-f.txt` |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) and (b) reproduce → patches 37 and 38 as written.** ACC-W16 row 2 may use the launcher's clock
+   (the switch follows the server clock); the (b) race needs no timing, any dismiss raises it.
+2. **(c): `dump` shows and the x12024 float shows → patch 42 is not built.** Neither of the rule's two
+   branches applies (no swallowed float, no early return): `onEnterFight` runs to its `floatMsg`
+   (`RecallLevelListUI.lua:765`) and the text is drawn for about 2.4 s. TODO 270 is closed as not reproduced
+   (run 16 most likely missed the float); the cut last letter is cosmetic and not a reason for a patch.
+3. **(d): hint wider than its field → patch 35 at font 17** (measured, not the default 18). **Rent line
+   overlap → patch 41** with the measured card: 224 units wide (291 px), pitch ≈ 283 units; a 24-point line
+   runs ≈ 297-456 units for the names seen and up to ≈ 586 units for a 27-character bot name (`"From "` + 27
+   = 32 characters at ≈ 23.8 px each), so a single 24-point line cannot fit and the fitter's `MIN_SIZE` 12
+   cannot shrink a 456-unit line into 224 units on one line (needs ≈ 11.8): the patch has to give the label a
+   width so it wraps (two lines) or both wrap and shrink.
+4. **(e): header updates at once → item 11 closed stale.** B3 stays as planned (no B6, `toparena.py`
+   untouched).
+5. **(f): alert reads 200 after a buy → patch 39 as written** (`150_2028.buy_rob_cost` = 400 arrives; the
+   listener does not store it).
+
+Findings (no repo code was changed):
+
+1. The 15:00 error comes from every backdrop change in the non-festival branch (`MainScene.lua:1040-1041`),
+   which `MainSceneData:checkTimeHdr` (`MainSceneData.lua:45-67`) raises at 05:00, 09:00, 15:00 and 19:00
+   when the band changes while the city is open, not only at 15:00.
+2. The Ancient Arena shop's Select list draws a **"Peak Shop"** tab at the top on its first open (`e-03`;
+   not tapped, nothing sent for it). Triage row 34 (TODO 621) says the client has no Peak Shop tab; C3
+   should re-read that row before closing it.
+3. The Best Rank panel says "Rewards will be sent by mail" while the 380 coins arrive at once (stock text).
+
+Deviations: (1) Row (c) needed a second copy: on `prep-w` Vampires reads "Unlocks after clearing Glare on
+Easy" (chapters 4-5 not cleared), so `throwaway-c2` added the 7010400 and 7010500 Easy rows (run 16's
+method) and `server-c` was restarted as `server-c2`. (2) Row (f)'s `rob0` state is a DB value
+(`robs_used` 4 on the rolled row), not run 27a's probe flag (no probe hook in this run). (3) Rows (c), (d),
+(e) and the Sparda roll ran in one session on `throwaway-c2`. (4) A "Pixel Launcher isn't responding" dialog
+on the login screen of row (a) was answered "Wait" (one tap) before Start Game. (5) Row (d) widths come
+from frame pixels (`measure.py`), because patch 12's fitter logs nothing.
+
+Files (all in `C:/tmp/loa-run31a/`, never served from `data/`): `prep-w.db`,
+`throwaway-{a,b,c,c2,f}.db`, `db-before-{c,c2,f}.db`, `db-after-{b,c2,f}.db`, `QA-DELETE-ME-*.txt` (7);
+`server-{a,b,c,c2,f}.{err,out}.log`, `logcat-*.txt` (16), `startpid-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`, `apk-dates.txt`, `export-sha.txt`, `hcount.log`, `mkprep.log`, `mkmerchant7.log`,
+`dbdiff-c2.txt`, `dbdiff-f.txt`, `unans-31a.txt`. Helpers as run 29b (`h.sh`, `c.sh`, `save.sh`, `snap.py`,
+`start.sh`, `stop.sh`, `dbdiff.py`, `unans.py`, `pair.py`, `hcount.py`, `mkprep.py`) plus `mkmerchant7.py`,
+`measure.py` and `srv/acc_31a.py`. Frames: `C:/tmp/loa-run31a/frames/` (24 kept, JPEG q85; not copied into
+`docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

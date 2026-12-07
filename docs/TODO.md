@@ -755,6 +755,15 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       (empty sea, "Control 0%"), which raises `ConsortiaBattleScene.lua:769` (`updateBattleProgress`,
       compare number with nil) and `:879` (`checkContinueFight`), sends `148_2033` and nothing else; the back
       arrow leads out to the guild scene.
+      **Wave 16 A1 status 07-12-2026 (plan `2026-12-07-plan-b2-wave16.md`; run 31a, `docs/dev-loop.md` §7;
+      export of `2c9d6fd`, run 23's APK):** the 15:00 `MainScene:1040` error (TODO 197) reproduces on the
+      server clock, and the merchant bubble `GameSceneOtherPanel:471` (TODO 253) reproduces on every dismiss
+      → patches 37 and 38. The robbing buy alert (TODO 654) reads 200 after a buy while `150_2028` carries 400
+      → patch 39. The Add Friend hint (669 px at font 24 in a 503 px field) → patch 35 at font 17; the
+      hire-selector rent lines (297-456 units at font 24 on 224-unit cards, pitch ≈ 283) overlap → patch 41.
+      Not reproduced: the chronicles x12024 float (TODO 270) shows for about 2.4 s after `onEnterFight`'s
+      dump, so patch 42 is not built; the ancient-arena coin header (TODO 308) reads 460 → 840 at the first
+      shop open after a 380-coin win, closed stale, B3 not extended. These boxes are closed in C3.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
