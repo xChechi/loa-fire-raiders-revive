@@ -971,3 +971,18 @@ def test_query_myself_counts_the_end_mail_in_mail_new(reg, cfg, row) -> None:
         "SELECT count(*) FROM mails WHERE player_id = ? AND entry = 100340",
         (int(r["id"]),)).fetchone()[0]
     assert mails == 7                         # the seven daily logins
+
+
+def test_query_myself_sends_crusade_point(reg, cfg, row) -> None:
+    """Plan B2 Wave 14 settled 11: ClientPlayer.crusade_point (field 59, int32,
+    allProtos.proto:3385) carries players.crusade_point (category 74)."""
+    conn, r = row
+    pid = int(r["id"])
+    fresh = player.build_query_myself_res(reg, cfg, conn, r).player
+    assert fresh.HasField("crusade_point") and fresh.crusade_point == 0
+    conn.execute("UPDATE players SET crusade_point = 3075 WHERE id = ?", (pid,))
+    conn.commit()
+    res = player.build_query_myself_res(reg, cfg, conn, find_player(conn, "stefan"))
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    assert parsed.player.crusade_point == 3075

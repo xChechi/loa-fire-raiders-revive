@@ -715,3 +715,40 @@ def test_red_packet_drop_902100_pays_three_groups(cfg, conn) -> None:
     pid = create_player(conn, "stefan", "stefan", guide_id=0)
     out = grant_prizes(conn, cfg, pid, rolled)
     assert out["mails"] == []
+
+
+def test_crusade_point_is_prize_category_74(reg, cfg, conn) -> None:
+    # Plan B2 Wave 14 settled 11: COST_GVG_TYPE 74 公会争霸战功
+    # (ClientPlayer.lua:81, 161, 446-447, 674-675), the client's crusade_point
+    # (PLAYER_FIELDS).
+    from server.modules import item, notify
+
+    assert item.CATEGORY_CRUSADE_POINT == 74
+    assert item.COIN_FIELDS[74] == "crusade_point"
+    assert 74 in item.KNOWN_CATEGORIES
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    grant_prizes(conn, cfg, pid, [(74, 0, 136)])
+    out = grant_prizes(conn, cfg, pid, [(74, 0, 1200)])
+    row = conn.execute("SELECT crusade_point FROM players").fetchone()
+    assert int(row[0]) == 1336
+    assert out["coins"] == {"crusade_point": 1336}
+    session = _session()
+    item.announce(reg, session, out)
+    (service, cmd, msg), = session.outbox
+    assert (service, cmd) == (5, 2008)
+    assert msg.flags == notify.flags_for(["crusade_point"])
+    assert list(msg.data) == [1336.0]
+
+
+def test_bye_drop_999_rolls_1500_crusade_point_and_a_million_gold(cfg, conn) -> None:
+    """Settled 8: CRUSADE_BYE_DROP 999 rolls drop groups 998 -> (74, 0, 1500)
+    and 999 -> (1, 0, 1000000). The bye itself is unused (O-W14-2); this proves
+    category 74 passes _checked."""
+    from server.modules import drops
+
+    assert drops.as_triples(drops.roll(cfg, 999)) == [(74, 0, 1500), (1, 0, 1000000)]
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    out = grant_prizes(conn, cfg, pid, [(74, 0, 1500), (1, 0, 1000000)])
+    assert out["coins"] == {"crusade_point": 1500}
+    row = conn.execute("SELECT crusade_point, gold FROM players").fetchone()
+    assert (int(row[0]), int(row[1])) == (1500, 1000000)

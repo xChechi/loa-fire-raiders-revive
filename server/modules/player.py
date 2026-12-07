@@ -134,6 +134,9 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     # Wave 11 A2, settled 7: peak coins (category 79) travel as magic_money
     # (field 65, allProtos.proto:3391; ClientPlayer.lua:678-679).
     msg.magic_money = int(row["magic_money"])
+    # Wave 14 A2, settled 11: 战功 (category 74 COST_GVG_TYPE) travels as
+    # crusade_point (field 59, int32, allProtos.proto:3385; ClientPlayer.lua:446-447).
+    msg.crusade_point = int(row["crusade_point"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
