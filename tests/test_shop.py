@@ -1229,3 +1229,109 @@ def test_failed_discounted_buy_keeps_coins_and_discount(reg, peak, monkeypatch) 
         _buy(reg, handlers, session, store=22, index=0)
     _refused_untouched(conn, pid, 22, "magic_money", 5000, session)
     assert _discount_left(conn, pid) == 3
+
+
+# --- Wave 14 B6: store 19 GVG随机商店 sells for 战功 (coin 74) ---------------------
+# store_info 19: merchandise_amount 10, free_refresh 1, refresh_cost
+# "100|2,200|2,..." in diamonds (type 9). All 124 merchandise_info rows cost
+# price type 74 (ClientPlayer.COST_GVG_TYPE, players.crusade_point); short
+# answers 338091 公会争霸战功不足. Store 20 has no store_info row (O-W14-17).
+CRUSADE_STORE = 19
+M1900060 = 1900060  # merchandise_info: item 30000 x1 for 380 战功
+
+
+def _crusade_point(conn, pid) -> int:
+    return int(conn.execute(
+        "SELECT crusade_point FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def _crusade_store(reg, world, coins):
+    conn, pid, handlers, session = world
+    assert _query(reg, handlers, session, store=CRUSADE_STORE).status == 0
+    _seed_slots(conn, pid, CRUSADE_STORE, [M1900060])
+    conn.execute("UPDATE players SET crusade_point = ? WHERE id = ?", (coins, pid))
+    conn.commit()
+    session.outbox.clear()
+    return conn, pid, handlers, session
+
+
+def test_store19_lists_ten_slots_priced_in_crusade_point(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    res = _query(reg, handlers, session, store=CRUSADE_STORE)
+    assert res.status == 0
+    assert res.store.store == CRUSADE_STORE
+    assert res.store.remain_free_refresh == 1
+    slots = list(res.store.merchandise)
+    assert len(slots) == 10
+    assert len({s.merchandise for s in slots}) == 10
+    rows = {int(r["entry"]): r for r in cfg.merchandise(CRUSADE_STORE)}
+    assert len(rows) == 124
+    assert {int(r["price_type"]) for r in rows.values()} == {74}
+    for s in slots:
+        assert int(rows[s.merchandise]["price_type"]) == 74
+        assert s.discount == 100
+
+
+def test_store19_sells_for_crusade_point(reg, cfg, world) -> None:
+    from server.modules import notify
+
+    conn, pid, handlers, session = _crusade_store(reg, world, 1000)
+    before = _wallet(conn, pid)
+    res = _buy(reg, handlers, session, store=CRUSADE_STORE, index=0)
+    assert res.status == 0
+    assert _crusade_point(conn, pid) == 620
+    assert _wallet(conn, pid) == before
+    assert {int(r["entry"]): int(r["amount"]) for r in items_of(conn, pid)} == {30000: 1}
+    assert _slot_bought(conn, pid, CRUSADE_STORE) == 1
+    pushed = [m for (s, c, m) in session.outbox if (s, c) == (5, 2008)
+              and m.flags == notify.flags_for(["crusade_point"])]
+    assert [list(m.data) for m in pushed] == [[620.0]]
+
+
+def test_store19_failed_buy_rolls_back(reg, cfg, world, monkeypatch) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session = _crusade_store(reg, world, 1000)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, store=CRUSADE_STORE, index=0)
+    assert _crusade_point(conn, pid) == 1000
+    assert _slot_bought(conn, pid, CRUSADE_STORE) == 0
+    assert items_of(conn, pid) == []
+    assert session.outbox == []
+
+
+def test_store19_short_refused_338091(reg, cfg, world) -> None:
+    conn, pid, handlers, session = _crusade_store(reg, world, 379)
+    res = _buy(reg, handlers, session, store=CRUSADE_STORE, index=0)
+    assert res.status == 338091
+    assert _crusade_point(conn, pid) == 379
+    assert _slot_bought(conn, pid, CRUSADE_STORE) == 0
+    assert items_of(conn, pid) == []
+    assert session.outbox == []
+
+
+def test_store19_refresh_costs_diamonds_after_the_free_one(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _query(reg, handlers, session, store=CRUSADE_STORE)
+    gold, diamond = _wallet(conn, pid)
+    res = _query(reg, handlers, session, store=CRUSADE_STORE, op=2)
+    assert res.status == 0
+    assert res.store.remain_free_refresh == 0
+    assert _wallet(conn, pid) == (gold, diamond)
+    res = _query(reg, handlers, session, store=CRUSADE_STORE, op=2)
+    assert res.status == 0
+    assert len(res.store.merchandise) == 10
+    assert _wallet(conn, pid) == (gold, diamond - 100)
+    assert _crusade_point(conn, pid) == 0
+
+
+def test_store20_still_refused_327681(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    assert cfg.store(20) is None
+    assert _query(reg, handlers, session, store=20).status == 327681
+    assert _buy(reg, handlers, session, store=20, index=0).status == 327681
