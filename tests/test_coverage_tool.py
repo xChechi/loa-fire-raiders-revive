@@ -45,8 +45,8 @@ def test_every_unregistered_sent_id_has_a_reason(capsys):
 
 def test_real_stock_counts(inv):
     c = inv.counts()
-    assert (c["sent"], c["registered"], c["unregistered"]) == (429, 358, 71)
-    assert len(inv.unsent) == 20
+    assert (c["sent"], c["registered"], c["unregistered"]) == (443, 372, 71)
+    assert len(inv.unsent) == 6
 
 
 def test_registered_but_not_sent_listed(inv, capsys):
@@ -54,7 +54,7 @@ def test_registered_but_not_sent_listed(inv, capsys):
     out = capsys.readouterr().out
     section = out.split("## Registered but not sent", 1)[1].split("\n## ", 1)[0]
     rows = [ln for ln in section.splitlines() if ln.startswith("| `")]
-    assert len(rows) == 20
+    assert len(rows) == 6
     for key, note in inv.unsent.items():
         assert f"| `{key[0]}_{key[1]}` |" in section
     # Each row marks whether the indirect pass or CLOSED_IDS accounts for it.
@@ -95,6 +95,70 @@ def test_indirect_senders_listed(tmp_path):
     sent, indirect = coverage.scan(lua, ids)
     assert sent == {(5, 2131): "Bag.lua:2"}
     assert indirect == {(5, 2437): "a/Picnic.lua:1"}  # commented 5_2133 is neither
+
+
+def test_sends_by_message_name_are_counted(tmp_path):
+    lua = tmp_path / "scripts"
+    lua.mkdir()
+    (lua / "Seven.lua").write_text(
+        'g_socketManager:sendMsg( "LoginAwardReq",  { award_index = 1 })\n'
+        '-- g_socketManager:sendMsg("KeepMerchantReq", {})\n'
+        'g_socketManager:sendMsg("Usertrace(Req", {})\n'  # not in the map: nothing leaves
+        'sendMsg("UseItemRes", {})\n',  # a Res name is never a send
+        encoding="utf-8",
+    )
+    (lua / "Des.lua").write_text(
+        'local u = "a--b"; g_socketListener:sendMsg("LevelResetReq", { level = 1 })\n'
+        "requestServerInfo('UseItemReq', {})\n"
+        'local cmd = "PicnicCreateReq"\n',
+        encoding="utf-8",
+    )
+    ids = msgmap.parse(
+        'id_5_2131 = "UseItemReq",\nid_5_2132 = "UseItemRes",\n'
+        'id_5_2133 = "KeepMerchantReq",\n'
+        'id_5_2043 = "LoginAwardReq",\nid_5_2044 = "LoginAwardRes",\n'
+        'id_5_2141 = "LevelResetReq",\n'
+        'id_5_2437 = "PicnicCreateReq",\nid_5_2438 = "PicnicCreateRes",\n'
+    )
+    sent, indirect = coverage.scan(lua, ids)
+    assert sent == {(5, 2141): "Des.lua:1", (5, 2131): "Des.lua:2",
+                    (5, 2043): "Seven.lua:1"}
+    assert indirect == {(5, 2437): "Des.lua:3"}  # a quoted Req name, no direct send
+
+
+def _name_stock(tmp_path, send):
+    stock = tmp_path / "stock"
+    (stock / msgmap.MAP_RELPATH).parent.mkdir(parents=True)
+    (stock / msgmap.MAP_RELPATH).write_text(
+        'id_77_2001 = "NobodyReq",\nid_77_2002 = "NobodyRes",\n', encoding="utf-8")
+    (stock / "assets/scripts").mkdir(parents=True)
+    (stock / "assets/scripts/A.lua").write_text(send, encoding="utf-8")
+    return stock
+
+
+def test_name_send_of_a_registered_id_is_sent_and_registered(tmp_path, monkeypatch):
+    stock = _name_stock(tmp_path, 'g_socketManager:sendMsg("NobodyReq", {})\n')
+    monkeypatch.setattr(coverage, "_build", lambda stock, db: {(77, 2001): print})
+    inv = coverage.inventory(stock)
+    c = inv.counts()
+    assert (c["sent"], c["registered"], c["unregistered"]) == (1, 1, 0)
+    assert inv.rows[0].sender == "A.lua:1" and inv.unsent == {}
+
+
+def test_exit_1_when_an_unregistered_id_is_sent_only_by_name(tmp_path, monkeypatch, capsys):
+    stock = _name_stock(tmp_path, 'g_socketListener:sendMsg( "NobodyReq", {})\n')
+    monkeypatch.setattr(coverage, "_build", lambda stock, db: {})
+    assert coverage.main(["--stock", str(stock)]) == 1
+    captured = capsys.readouterr()
+    assert "| `77_2001` | NobodyReq |" in captured.out and "NO REASON" in captured.out
+    assert "77_2001" in captured.err
+
+
+def test_real_stock_name_sends(ids):
+    sent, _ = coverage.scan(SCRIPTS, ids)
+    assert sent[(5, 2043)].endswith("seven/SevenCell.lua:74")  # LoginAwardReq
+    assert sent[(11, 2001)].startswith("app/game/view/ui/chatRoom/ChatRoom.lua:")  # TalkSpeakReq
+    assert sent[(5, 2207)].endswith("des/DesBuyPanel.lua:223")  # g_socketListener, LevelResetReq
 
 
 def _sent_of(tmp_path, text):

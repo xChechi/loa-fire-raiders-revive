@@ -9,15 +9,17 @@ ids built at run time (see "registered but not sent").
 
 1. Sent ids: every live sendMsg("N_M" and requestServerInfo("N_M" under
    .stock/assets/scripts, plus every msg="N_M" assignment (the variable-built
-   sends, CrossGVGBuildInfoPanel.lua:29-43); comments dropped; first file:line.
+   sends, CrossGVGBuildInfoPanel.lua:29-43), and the same calls naming a Req
+   of msgIDMap.lua (sendMsg("LoginAwardReq", SevenCell.lua:74; the client
+   maps the name to its id); comments dropped; first file:line.
 2. Names from msgIDMap.lua; has_res by msgmap.res_key.
 3. Registered: build_handlers with english_dir=None on a fresh empty db in a
    TemporaryDirectory, closed and deleted afterwards. There is no --db: the
    registry needs no player data, so no real db is ever opened.
 4. Status: handled / placeholder / zero-stub / silent. Every unregistered id
    needs a REASONS entry, else exit 1.
-5. Indirect senders: quoted "N_M" literals naming a Req that pass 1 did not
-   catch; reported, not counted as sent.
+5. Indirect senders: quoted "N_M" literals naming a Req, or quoted Req names,
+   that pass 1 did not catch; reported, not counted as sent.
 6. Registered but not sent: handler keys no static send names, marked when
    the indirect pass or activity.CLOSED_IDS accounts for them.
 7. Runtime evidence (--runs): sent ids without an answer key in logcat*.txt.
@@ -40,6 +42,9 @@ Key = tuple[int, int]
 _SEND = re.compile(r"""(?:sendMsg|requestServerInfo)\(\s*["'](\d+)_(\d+)["']""")
 _VAR_SEND = re.compile(r"""\bmsg\s*=\s*["'](\d+)_(\d+)["']""")
 _LITERAL = re.compile(r"""["'](\d+)_(\d+)["']""")
+# Sends by message name (ProtocalManager:getSocketEvent maps a name to its id).
+_NAME_SEND = re.compile(r"""(?:sendMsg|requestServerInfo)\(\s*["'](\w+Req)["']""")
+_NAME_LITERAL = re.compile(r"""["'](\w+Req)["']""")
 _BLOCK_OPEN = re.compile(r"\[(=*)\[")
 _LEX = re.compile(r"""--|["'\[]""")
 # unans.py (C:/tmp/loa-run28): the client's own send and receive dumps.
@@ -149,9 +154,14 @@ def _lua_files(scripts: Path) -> list[Path]:
 def scan(scripts: Path, ids: dict[Key, str]) -> tuple[dict[Key, str], dict[Key, str]]:
     """(sent, indirect): each id with its first `file:line` relative to `scripts`.
 
-    sent: pass 1 (sendMsg / requestServerInfo / msg= literals).
-    indirect: quoted literals naming a Req in `ids` that pass 1 did not catch."""
+    sent: pass 1 (sendMsg / requestServerInfo / msg= literals, by "N_M" id or
+    by a Req name of `ids`; a name on several ids counts for each).
+    indirect: quoted "N_M" literals or Req names of `ids` that pass 1 did not catch."""
     scripts = Path(scripts)
+    by_name: dict[str, list[Key]] = {}
+    for k, name in ids.items():
+        if name.endswith("Req"):
+            by_name.setdefault(name, []).append(k)
     sent: dict[Key, str] = {}
     literals: dict[Key, str] = {}
     for path in _lua_files(scripts):
@@ -161,6 +171,10 @@ def scan(scripts: Path, ids: dict[Key, str]) -> tuple[dict[Key, str], dict[Key, 
             for rx, into in ((_SEND, sent), (_VAR_SEND, sent), (_LITERAL, literals)):
                 for m in rx.finditer(line):
                     into.setdefault((int(m[1]), int(m[2])), f"{rel}:{no}")
+            for rx, into in ((_NAME_SEND, sent), (_NAME_LITERAL, literals)):
+                for m in rx.finditer(line):
+                    for k in by_name.get(m[1], ()):
+                        into.setdefault(k, f"{rel}:{no}")
     indirect = {
         k: where for k, where in literals.items()
         if k not in sent and ids.get(k, "").endswith("Req")
