@@ -33,6 +33,11 @@ TOUCHED = (
     "scripts/app/game/net/MMMsgDispatcher.lua",
     "scripts/app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua",
     "scripts/app/game/view/ui/sociaty/sociatyMain/SociatyMainEmailDetailedPanel.lua",
+    "scripts/app/game/view/scenes/MainScene.lua",
+    "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua",
+    "scripts/app/game/view/ui/guildBattle/IslandsChallengeUI.lua",
+    "scripts/app/game/manager/DataManager.lua",
+    "scripts/app/game/view/ui/sociaty/sociatyRentLine/SociatyRentLineRenderBox.lua",
 )
 
 
@@ -665,6 +670,10 @@ def test_patch35_friend_field_hint_names_the_friend(assets: Path) -> None:
     # d00135 "Up to 6 characters" contradicted patch 34's 27-character limit
     assert 'g_lan:getTxt("h05009"), ccp(inputBg' in panel
     assert "d00135" not in panel
+    # at 24 the hint ran 178 px past the field's border (run 31a row d);
+    # 17 is the measured size that fits
+    assert 'createMMTextField(17, g_lan:getTxt("h05009"),' in panel
+    assert "createMMTextField(24," not in panel
     # the nickname field shares d00135 and keeps it (6 is right there); no
     # patch touches ChangeNamePanel.lua, so it ships as stock
     assert all(not p.relpath.endswith("/ChangeNamePanel.lua") for p in PATCHES)
@@ -690,3 +699,84 @@ def test_patch36_mail_float_waits_for_the_answer(assets: Path) -> None:
     assert panel.count(f'g_socketListener:removeEventListener("5_2818", {once})') == 2
     assert panel.index(f'removeEventListener("5_2818", {once})') < listen
     assert f"end, {once})" in panel
+
+
+def test_patch37_evening_switch_uses_sprite_frames(assets: Path) -> None:
+    rel = "scripts/app/game/view/scenes/MainScene.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    scene = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the stock lines handed a path string to setDisplayFrame (runs 14, 19,
+    # 31a: "argument #2 is 'string'; 'CCSpriteFrame' expected") ...
+    assert 'setDisplayFrame(g_load_assets.."ui/mainScene_bg_' not in scene
+    # ... and paired bg_L with the right sprite and bg_R with the left one
+    right = ('self._differenceRBG:setDisplayFrame(g_tools:getImgTexture('
+             'g_load_assets.."ui/mainScene_bg_R_" .. '
+             'g_roleData.mainSceneData.mainCityImgId .. ".png"));')
+    left = ('self._differenceLBG:setDisplayFrame(g_tools:getImgTexture('
+            'g_load_assets.."ui/mainScene_bg_L_" .. '
+            'g_roleData.mainSceneData.mainCityImgId .. ".png"));')
+    assert scene.count(right) == 1 and scene.count(left) == 1
+    # the side sprites exist only when differenceWidth > 0 (:629-641)
+    guard = scene.index("    if self._differenceRBG then\n")
+    assert guard < scene.index(right) < scene.index(left)
+    after = scene[scene.index(left) + len(left):]
+    assert after.startswith("\n    end\n")
+    # the back backdrop's line, already right in stock, follows unchanged
+    assert after.index("self._backBg:setDisplayFrame(g_tools:getImgTexture(") < 40
+
+
+def test_patch38_bubble_timer_guards_each_label(assets: Path) -> None:
+    rel = "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    timer = panel.index("self.legendsChatHandle = scheduler.performWithDelayGlobal(function()")
+    body = panel[timer:panel.index("end,10.0)", timer)]
+    # legendsLeaveChatShow (:364-376) already removed and nil'ed the labels
+    # when the merchant is sent away (run 31a row b: :471 indexes nil chatTxt1)
+    for field in ("chatTxt1", "chatTxt2", "chatTxt3", "legendschatBg"):
+        assert (f"          if self.{field} then self.{field}:removeFromParent(); end\n"
+                in body), field
+        assert f"\n          self.{field}:removeFromParent();" not in body
+        assert f"self.{field}=nil;" in body
+
+
+def test_patch39_buy_alert_reads_the_next_price(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/guildBattle/IslandsChallengeUI.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    ui = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the 150_2028 listener stores 150_2028.buy_rob_cost, which the buy alert
+    # (:405, self.playerData.cost) reads; it kept 150_2016's 200 (run 31a f)
+    listen = ui.index('g_socketListener:addEventListener("150_2028"')
+    store = ui.index("        self.playerData.cost = msg.buy_rob_cost;\n")
+    assert (listen < ui.index("self.playerData.rob_times = self.playerData.rob_times + 1;")
+            < store < ui.index('g_socketManager:sendMsg( "150_2017"'))
+    assert ui.count("self.playerData.cost = msg.buy_rob_cost;") == 1
+
+
+def test_patch40_error_text_turns_backslash_n_into_newline(assets: Path) -> None:
+    rel = "scripts/app/game/manager/DataManager.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    dm = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # 334108 holds a literal backslash-n; the parentheses keep gsub's first
+    # return value only, so desc stays the second value
+    assert '        return (string.gsub(mes.content, "\\\\n", "\\n")),mes.desc;\n' in dm
+    assert "return mes.content,mes.desc;" not in dm
+    assert 'return "no errcode "..errCode,"0"' in dm
+
+
+def test_patch41_rent_line_fits_its_card(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/sociaty/sociatyRentLine/SociatyRentLineRenderBox.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    box = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # the "From <name>" line had no width and ran into the next card (run 31a
+    # row d); a box no wider than the 224 card lets patch 12 wrap and shrink it
+    line = ('\tlocal txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("c00308").. '
+            "self.data.renter_name , 20, ccp(110,74), CCSize(220, 56), "
+            "ui.TEXT_ALIGN_CENTER); "
+            "txt1:setVerticalAlignment(kCCVerticalTextAlignmentCenter); "
+            "txt1:setScale(0.9);\n")
+    assert line in box
+    assert "self.data.renter_name , 24, ccp(110,70));" not in box
+    # the name and Power lines stay as stock
+    assert "createMMLabel(self.heroVO.name, 24, ccp(110,235));" in box
+    assert 'createMMLabel(g_lan:getTxt("c00309").. self.data.hero_ability , 24, ccp(110,40));' in box
