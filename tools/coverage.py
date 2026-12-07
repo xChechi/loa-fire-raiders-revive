@@ -1,22 +1,26 @@
 """Every client-sent request id with its status and reason.
 
-    py -3.14 -m tools.coverage --db <scratch path> [--runs C:/tmp/loa-run*] [--out <md>]
+    py -3.14 -m tools.coverage [--stock .stock] [--runs C:/tmp/loa-run*] [--out <md>]
 
 Plan 2026-12-07-plan-b2-wave16.md, B5. The method of the roadmap
 (2026-12-02-roadmap-to-complete.md:43-55) and of Wave 15 (requestServerInfo
-senders), made reproducible:
+senders), made reproducible. "Sent" is a lower bound: static scanning misses
+ids built at run time (see "registered but not sent").
 
 1. Sent ids: every live sendMsg("N_M" and requestServerInfo("N_M" under
    .stock/assets/scripts, plus every msg="N_M" assignment (the variable-built
    sends, CrossGVGBuildInfoPanel.lua:29-43); comments dropped; first file:line.
 2. Names from msgIDMap.lua; has_res by msgmap.res_key.
-3. Registered: build_handlers on the --db path with english_dir=None. The db
-   is never under the repo's data/ (exit 2 before anything is opened).
+3. Registered: build_handlers with english_dir=None on a fresh empty db in a
+   TemporaryDirectory, closed and deleted afterwards. There is no --db: the
+   registry needs no player data, so no real db is ever opened.
 4. Status: handled / placeholder / zero-stub / silent. Every unregistered id
    needs a REASONS entry, else exit 1.
 5. Indirect senders: quoted "N_M" literals naming a Req that pass 1 did not
    catch; reported, not counted as sent.
-6. Runtime evidence (--runs): sent ids without an answer key in logcat*.txt.
+6. Registered but not sent: handler keys no static send names, marked when
+   the indirect pass or activity.CLOSED_IDS accounts for them.
+7. Runtime evidence (--runs): sent ids without an answer key in logcat*.txt.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import argparse
 import glob
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +41,7 @@ _SEND = re.compile(r"""(?:sendMsg|requestServerInfo)\(\s*["'](\d+)_(\d+)["']""")
 _VAR_SEND = re.compile(r"""\bmsg\s*=\s*["'](\d+)_(\d+)["']""")
 _LITERAL = re.compile(r"""["'](\d+)_(\d+)["']""")
 _BLOCK_OPEN = re.compile(r"\[(=*)\[")
+_LEX = re.compile(r"""--|["'\[]""")
 # unans.py (C:/tmp/loa-run28): the client's own send and receive dumps.
 _LOG_SENT = re.compile(r"send_curID[^\n]*\n[^\n]*?id_(\d+)_(\d+)")
 _LOG_RECV = re.compile(r"onNetMessage\] key=(\d+)_(\d+)")
@@ -87,32 +93,52 @@ REASONS: dict[Key, str] = {
 
 def _strip_comments(lines: list[str]) -> list[str]:
     """Each line with its Lua comments blanked (`--` to the end of the line,
-    and `--[[ ... ]]` / `--[==[ ... ]==]` blocks across lines)."""
+    and `--[[ ... ]]` / `--[==[ ... ]==]` blocks across lines). String-aware:
+    `--` inside "..." / '...' (with escapes) or [[...]] / [=[...]=] is kept."""
     out: list[str] = []
-    close: str | None = None
+    close: str | None = None  # closer of an open long string or block comment
+    keep = False  # the open long bracket is a string (kept), not a comment
     for line in lines:
-        kept = ""
-        rest = line
-        while rest:
+        kept: list[str] = []
+        i, n = 0, len(line)
+        while i < n:
             if close is not None:
-                end = rest.find(close)
-                if end < 0:
-                    rest = ""
-                    break
-                rest = rest[end + len(close):]
-                close = None
+                end = line.find(close, i)
+                j = n if end < 0 else end + len(close)
+                if keep:
+                    kept.append(line[i:j])
+                if end >= 0:
+                    close = None
+                i = j
                 continue
-            dash = rest.find("--")
-            if dash < 0:
-                kept += rest
-                break
-            kept += rest[:dash]
-            m = _BLOCK_OPEN.match(rest, dash + 2)
+            m = _LEX.search(line, i)
             if m is None:
+                kept.append(line[i:])
                 break
-            close = "]" + m.group(1) + "]"
-            rest = rest[m.end():]
-        out.append(kept)
+            kept.append(line[i:m.start()])
+            i = m.start()
+            tok = m.group()
+            if tok == "--":
+                block = _BLOCK_OPEN.match(line, i + 2)
+                if block is None:
+                    break
+                close, keep = "]" + block.group(1) + "]", False
+                i = block.end()
+            elif tok == "[":
+                block = _BLOCK_OPEN.match(line, i)
+                j = i + 1 if block is None else block.end()
+                if block is not None:
+                    close, keep = "]" + block.group(1) + "]", True
+                kept.append(line[i:j])
+                i = j
+            else:  # a short string: up to the same unescaped quote or line end
+                j = i + 1
+                while j < n and line[j] != tok:
+                    j += 2 if line[j] == "\\" else 1
+                j = min(j + 1, n)
+                kept.append(line[i:j])
+                i = j
+        out.append("".join(kept))
     return out
 
 
@@ -176,6 +202,8 @@ class Inventory:
     indirect: dict[Key, str]
     ids: dict[Key, str]
     stale_reasons: list[Key]
+    unsent: dict[Key, str]  # registered, no static send: key -> module
+    closed: frozenset[Key] = frozenset()
 
     def counts(self) -> dict[str, int]:
         by = {s: sum(r.status == s for r in self.rows)
@@ -192,13 +220,9 @@ class Inventory:
         }
 
 
-def _under_data(db: Path) -> bool:
-    data = (REPO / "data").resolve()
-    p = Path(db).resolve()
-    return p == data or data in p.parents
-
-
 def _build(stock: Path, db: Path) -> dict:
+    """build_handlers on `db`; every connection it opens is closed on return."""
+    from server import db as dbmod
     from server.__main__ import build_handlers
     from server.net.registry import Registry
     from server.settings import Settings
@@ -207,19 +231,31 @@ def _build(stock: Path, db: Path) -> dict:
         stock_dir=Path(stock), db_path=Path(db), host="127.0.0.1", bind="127.0.0.1",
         port=0, username="coverage", guide_id=0, english_dir=None,
     )
-    return build_handlers(Registry.load(Path(stock)), settings)
+    opened = []
+    real = dbmod.connect
+
+    def connect(path):
+        opened.append(real(path))
+        return opened[-1]
+
+    dbmod.connect = connect
+    try:
+        return build_handlers(Registry.load(Path(stock)), settings)
+    finally:
+        dbmod.connect = real
+        for conn in opened:
+            conn.close()
 
 
-def inventory(stock: Path, db: Path) -> Inventory:
-    if _under_data(db):
-        raise ValueError(f"--db {db} is under the repo's data/; use a scratch path")
+def inventory(stock: Path) -> Inventory:
     from server.modules import activity
     from server.net import msgmap
 
     stock = Path(stock)
     ids = msgmap.load(stock)
     sent, indirect = scan(stock / "assets/scripts", ids)
-    handlers = _build(stock, db)
+    with tempfile.TemporaryDirectory(prefix="loa-coverage-") as tmp:
+        handlers = _build(stock, Path(tmp) / "coverage.db")
     placeholders = dict(PLACEHOLDERS)
     for key in activity.CLOSED_IDS:
         placeholders.setdefault(key, "O-R-6: server-run activity, answers closed")
@@ -239,7 +275,11 @@ def inventory(stock: Path, db: Path) -> Inventory:
         rows.append(Row(key, name, status, reason or "NO REASON", sent[key],
                         has_reason=reason is not None))
     stale = sorted(k for k in REASONS if k not in sent or k in handlers)
-    return Inventory(rows, indirect, ids, stale)
+    unsent = {
+        k: getattr(handlers[k], "__module__", "?").rsplit(".", 1)[-1]
+        for k in sorted(handlers) if k not in sent
+    }
+    return Inventory(rows, indirect, ids, stale, unsent, frozenset(activity.CLOSED_IDS))
 
 
 def _k(key: Key) -> str:
@@ -249,6 +289,8 @@ def _k(key: Key) -> str:
 def render(inv: Inventory, runtime: list[Key] | None, runs: list[str]) -> str:
     c = inv.counts()
     out = ["# Client-sent request ids", "",
+           '"Sent" is a lower bound from static scanning of the Lua scripts; ids '
+           'built at run time are missed (see "Registered but not sent").', "",
            "| id | name | status | module or reason | sender |",
            "|---|---|---|---|---|"]
     for r in inv.rows:
@@ -259,6 +301,18 @@ def render(inv: Inventory, runtime: list[Key] | None, runs: list[str]) -> str:
             "| id | name | first literal |", "|---|---|---|"]
     for key in sorted(inv.indirect):
         out.append(f"| `{_k(key)}` | {inv.ids.get(key, '-')} | `{inv.indirect[key]}` |")
+    out += ["", "## Registered but not sent", "",
+            "Handlers no static send names; `accounted by` shows the indirect pass "
+            "or activity.CLOSED_IDS, `-` for neither.", "",
+            "| id | name | module | accounted by |", "|---|---|---|---|"]
+    for key, module in inv.unsent.items():
+        marks = []
+        if key in inv.indirect:
+            marks.append(f"indirect `{inv.indirect[key]}`")
+        if key in inv.closed:
+            marks.append("CLOSED_IDS")
+        out.append(f"| `{_k(key)}` | {inv.ids.get(key, '-')} | {module} "
+                   f"| {', '.join(marks) or '-'} |")
     if runtime is not None:
         out += ["", "## Runtime: sent without an answer key", "",
                 f"Run folders: {', '.join(runs) or 'none matched'}", ""]
@@ -274,7 +328,8 @@ def render(inv: Inventory, runtime: list[Key] | None, runs: list[str]) -> str:
             f"silent {c['silent']})",
             f"- unregistered with a reason: {c['with reason']}",
             f"- unregistered without a reason: {c['without reason']}",
-            f"- referenced, sender indirect: {c['indirect']}"]
+            f"- referenced, sender indirect: {c['indirect']}",
+            f"- registered but not sent: {len(inv.unsent)}"]
     if runtime is not None:
         out.append(f"- runtime sent without an answer: {len(runtime)}")
     return "\n".join(out) + "\n"
@@ -291,18 +346,12 @@ def _run_dirs(patterns: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools.coverage", description=__doc__.splitlines()[0])
-    ap.add_argument("--db", required=True, type=Path,
-                    help="scratch sqlite path for build_handlers (never under data/)")
     ap.add_argument("--stock", type=Path, default=REPO / ".stock")
     ap.add_argument("--runs", action="append", default=[],
                     help="glob of run folders whose logcat*.txt are scanned")
     ap.add_argument("--out", type=Path, help="also write the Markdown here")
     args = ap.parse_args(argv)
-    if _under_data(args.db):
-        print(f"refusing --db {args.db}: it is under the repo's data/ directory",
-              file=sys.stderr)
-        return 2
-    inv = inventory(args.stock, args.db)
+    inv = inventory(args.stock)
     runtime = None
     runs: list[str] = []
     if args.runs:
