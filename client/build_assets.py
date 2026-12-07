@@ -716,9 +716,15 @@ PATCHES: tuple[Patch, ...] = (
     #     so the key stays and this field uses h05009 "Enter the nickname of
     #     the friend to add" (输入需要添加的小伙伴昵称, Language_en.lua:2602;
     #     O-W8-7, 01-12-2026). ChangeNamePanel.lua is untouched.
+    #     Font 17, not 24 (run 31a row d, 07-12-2026): the field's border is
+    #     503 px wide and h05009 at 24 ran 669 px, 178 px past it; with the
+    #     12 px inset on both sides 479 px are usable, 24 x 479 / 669 = 17.2.
+    #     createMMTextField's first argument (MMGUICreator.lua:440) is the
+    #     field's own font size, so the name the player types shrinks to 17
+    #     as well, not only the hint.
     Patch("scripts/app/game/view/ui/friendsChatUI/FriendFindPanel.lua",
           'self.inputTfd = g_cocoGUI_creator:createMMTextField(24, g_lan:getTxt("d00135"),',
-          'self.inputTfd = g_cocoGUI_creator:createMMTextField(24, g_lan:getTxt("h05009"),'),
+          'self.inputTfd = g_cocoGUI_creator:createMMTextField(17, g_lan:getTxt("h05009"),'),
     # 36. Guild mass mail: sendEmail floated h12042 "公会邮件已发送！" right
     #     after sendMsg("5_2817") (SociatyMainEmailDetailedPanel.lua:64-67),
     #     before any answer, and no Lua listens to 5_2818, so the server's
@@ -748,6 +754,94 @@ PATCHES: tuple[Patch, ...] = (
           '        g_alertManager:floatMsg2(g_lan:getTxt("h12042"))\n'
           "    end, SociatyMainEmailDetailedPanel.mailSent)\n"
           '    g_socketListener:sendMsg("5_2817",{content = content})\n'),
+    # 37. MainScene:changeBgHdr, the city's backdrop change at 05:00, 09:00,
+    #     15:00 and 19:00 (MainSceneData:checkTimeHdr, :45-67): the two side
+    #     sprites got a path string where setDisplayFrame wants a
+    #     CCSpriteFrame (runs 14, 19 and 31a row a: "MainScene.lua:1040:
+    #     argument #2 is 'string'; 'CCSpriteFrame' expected"; the switch
+    #     follows the server clock). The next line does it right for _backBg
+    #     through g_tools:getImgTexture (MMTools.lua:807-816). The stock lines
+    #     also gave bg_L to the right sprite and bg_R to the left one, the
+    #     reverse of their creation (:629-641, LBG = bg_L, RBG = bg_R); the
+    #     pairing is part of the same two lines. The side sprites exist only
+    #     when differenceWidth > 0 (:629-641), so both lines sit in one guard.
+    Patch("scripts/app/game/view/scenes/MainScene.lua",
+          '    self._differenceRBG:setDisplayFrame(g_load_assets.."ui/mainScene_bg_L_" .. '
+          'g_roleData.mainSceneData.mainCityImgId .. ".png");\n'
+          '    self._differenceLBG:setDisplayFrame(g_load_assets.."ui/mainScene_bg_R_" .. '
+          'g_roleData.mainSceneData.mainCityImgId .. ".png");\n',
+          "    if self._differenceRBG then\n"
+          "        self._differenceRBG:setDisplayFrame(g_tools:getImgTexture("
+          'g_load_assets.."ui/mainScene_bg_R_" .. '
+          'g_roleData.mainSceneData.mainCityImgId .. ".png"));\n'
+          "        self._differenceLBG:setDisplayFrame(g_tools:getImgTexture("
+          'g_load_assets.."ui/mainScene_bg_L_" .. '
+          'g_roleData.mainSceneData.mainCityImgId .. ".png"));\n'
+          "    end\n"),
+    # 38. GameSceneOtherPanel:showLegendsChat: the merchant's speech bubble
+    #     is removed by a 10 s timer (:470-481). Sending her away calls
+    #     legendsLeaveChatShow (:364-376), which removes and nils the labels
+    #     but leaves the timer, so the timer indexed a nil chatTxt1 (run 15;
+    #     run 31a row b: "GameSceneOtherPanel.lua:471: attempt to index field
+    #     'chatTxt1'", on every dismiss: LegendsUI dispatches
+    #     legends_update_event before 5_2022 arrives, which restarts the
+    #     timer). Each removal is guarded the way legendsLeaveChatShow does.
+    Patch("scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua",
+          "          self.chatTxt1:removeFromParent();\n"
+          "          self.chatTxt2:removeFromParent();\n"
+          "          self.chatTxt3:removeFromParent();\n"
+          "          self.legendschatBg:removeFromParent();\n",
+          "          if self.chatTxt1 then self.chatTxt1:removeFromParent(); end\n"
+          "          if self.chatTxt2 then self.chatTxt2:removeFromParent(); end\n"
+          "          if self.chatTxt3 then self.chatTxt3:removeFromParent(); end\n"
+          "          if self.legendschatBg then self.legendschatBg:removeFromParent(); end\n"),
+    # 39. IslandsChallengeUI: the buy alert for a robbing attempt reads
+    #     self.playerData.cost (:405), set once from 150_2016; the 150_2028
+    #     listener (:272-283) updated the counts only, so the alert kept
+    #     reading 200 after a buy (run 31a row f: 150_2028 carried
+    #     buy_rob_cost = 400). SpardaBuyRobTimesRes.buy_rob_cost is the next
+    #     price (server/modules/spardafight.py; 0 when no buy is left).
+    Patch("scripts/app/game/view/ui/guildBattle/IslandsChallengeUI.lua",
+          "        self.playerData.buy_times = self.playerData.buy_times + 1;\n"
+          "        self.playerData.rob_times = self.playerData.rob_times + 1;\n",
+          "        self.playerData.buy_times = self.playerData.buy_times + 1;\n"
+          "        self.playerData.rob_times = self.playerData.rob_times + 1;\n"
+          "        self.playerData.cost = msg.buy_rob_cost;\n"),
+    # 40. DataManager:getErrorMessage: language 334108 holds a literal
+    #     backslash-n in the stock Chinese and the English text (the only row
+    #     with it, 07-12-2026), and every header refusal floats through here
+    #     (MMMsgDispatcher.lua:108-111), so the float printed "\n". The stock
+    #     text's line break is meant; no other text changes. The parentheses
+    #     keep gsub's first return value only, so desc stays the second.
+    Patch("scripts/app/game/manager/DataManager.lua",
+          "        return mes.content,mes.desc;\n",
+          '        return (string.gsub(mes.content, "\\\\n", "\\n")),mes.desc;\n'),
+    # 41. SociatyRentLineRenderBox: the hire selector's "From <name> <rank>"
+    #     line (c00308) was one 24-point line with no width (:54), so it ran
+    #     into the next card (run 31a row d: "From Skeleton Archer 18xx" about
+    #     456 units against a 224 card in a 245 cell; "Lunar PriestFrom 18
+    #     Skeleton Archer"). A 27-character bot name is about 586 units at
+    #     24, which even patch 12's minimum size 12 cannot put on one line in
+    #     the card, so the label gets a 220 x 56 box (inside the 224 card)
+    #     and patch 12's CCLabelTTF.create hook wraps it on spaces within 189
+    #     (0.86 of 220) and shrinks it until its lines fit 56. The base size
+    #     is 20 (MMLabel's floor, MMLabel.lua:14): at 24 two lines are 66
+    #     high (msyh.ttf 33 per line, patch 28), over 56, and patch 12 then
+    #     squeezes everything onto one line (box under 1.8 lines); at 20 two
+    #     lines are about 55 and 56 stays above 1.8 lines (about 49). The
+    #     card's room between the hero's stars (about y 97) and the Power
+    #     glyphs (about y 51) is about 45, and two drawn lines at 20 take
+    #     about 43, so the label is scaled to 0.9 (about 18 points, 39 high)
+    #     and centred both ways at y 74, the middle of that room. The name
+    #     (:49) and Power (:57) lines fit and stay stock.
+    Patch("scripts/app/game/view/ui/sociaty/sociatyRentLine/SociatyRentLineRenderBox.lua",
+          '\tlocal txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("c00308").. '
+          "self.data.renter_name , 24, ccp(110,70));\n",
+          '\tlocal txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("c00308").. '
+          "self.data.renter_name , 20, ccp(110,74), CCSize(220, 56), "
+          "ui.TEXT_ALIGN_CENTER); "
+          "txt1:setVerticalAlignment(kCCVerticalTextAlignmentCenter); "
+          "txt1:setScale(0.9);\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
