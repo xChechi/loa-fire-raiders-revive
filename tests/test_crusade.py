@@ -945,6 +945,32 @@ def test_unmatched_enemy_camp_is_level_0_full_hp(reg, conn, cfg, pid):
     assert own.guild_name == f"g{pid}" and own.angel_1.level == 0
 
 
+def test_defender_cards_carry_the_merit_prize_and_the_finisher(reg, conn, cfg, pid):
+    """Run 29 finding 3: GVGFightMemberRender.lua:103-114 draws prizes[1]
+    after 胜利可获 (gvg000022), :149 defence_name after 终结者 (gvg000049),
+    shown once the team is beaten; :199 puts the player's nickname there
+    after a live win."""
+    guild30(conn, pid)
+    battle = crusade.new_battle(cfg, 10)
+    battle["crystal"]["hp"] = 0
+    row = _joined_row(conn, cfg, pid, battle=battle)
+    enemy = crusade.enemy_of(row)
+    crusade.point_kill(cfg, battle, enemy, 1, 1802, 1)
+    crusade.save_battle(conn, pid, battle)
+    row = _row(conn, pid)
+    k = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_ENEMY)
+    msg = crusade.point_info(reg, cfg, conn, pid, row, k, 1)
+    assert len(msg.teams) == 6
+    merit = crusade.kill_exploit(cfg, 30000)
+    assert merit == 24
+    for t in msg.teams:
+        assert [(p.category, p.refer, p.amount) for p in t.prizes] == [(74, 0, merit)]
+    names = [(t.guid.L32 - crusade.bots.BOT_OBJ_BASE, t.defence_fail, t.defence_name)
+             for t in msg.teams]
+    assert names[1] == (1802, True, "stefan")
+    assert all(n == "" for r, fail, n in names if r != 1802)
+
+
 def test_camp_stats_follow_the_pushes(reg, conn, cfg, pid):
     guild30(conn, pid)
     battle = crusade.new_battle(cfg, 10)

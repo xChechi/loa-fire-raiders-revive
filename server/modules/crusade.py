@@ -1179,9 +1179,12 @@ def team_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: in
 
 
 def bot_team_info(registry: Registry, enemy: dict, rank: int, team_id: int, is_beaten: bool,
-                  target=None):
+                  target=None, merit: int = 0, finisher: str = ""):
     """CrusadeTeamInfo of a snapshot defender team (trap 2): its stored units
-    at full HP, or all died with defence_fail when beaten; fight times 0."""
+    at full HP, or all died with defence_fail when beaten; fight times 0.
+    `merit` > 0 adds the 战功 prize its defeat pays (GVGFightMemberRender.lua
+    :103-114 "胜利可获"); `finisher` is defence_name, the 终结者 (:149) drawn
+    once beaten."""
     m, t = member_of(enemy, rank), team_of(enemy, rank, team_id)
     msg = target if target is not None else _m(registry, "CrusadeTeamInfo")()
     msg.teamId = int(team_id)
@@ -1193,7 +1196,9 @@ def bot_team_info(registry: Registry, enemy: dict, rank: int, team_id: int, is_b
         _simple_unit(msg.units, registry, kind, u["entry"], u["level"], u["star"],
                      u["quality"], u["power"], u["position"], u["model"])
         _unit_stat(msg.unit_stats, int(u["position"]), is_beaten)
-    _team_lists(msg, 0, 0, [0] * len(ROADS), [0] * 5, t["road"], 0, 0, is_beaten, "")
+    _team_lists(msg, 0, 0, [0] * len(ROADS), [0] * 5, t["road"], 0, 0, is_beaten, finisher)
+    if int(merit) > 0:
+        _prize(msg.prizes, CATEGORY_POINT, 0, merit)
     fill_required(msg)
     return msg
 
@@ -1310,9 +1315,12 @@ def point_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: i
     elif camp["enemy"]:
         done = beaten(camp["battle"], road)
         keys = road_teams(camp["enemy"], road)
+        me = player_owner(conn, pid)["name"]    # bots never attack: the player beat it
         for rank, tid in keys:
-            bot_team_info(registry, camp["enemy"], rank, tid, (rank, tid) in done,
-                          target=msg.teams.add())
+            hit = (rank, tid) in done
+            bot_team_info(registry, camp["enemy"], rank, tid, hit, target=msg.teams.add(),
+                          merit=kill_exploit(cfg, member_power(camp["enemy"], rank, tid)),
+                          finisher=me if hit else "")
         msg.total_teams = len(keys)
         msg.rest_teams = len(keys) - len(done & set(keys))
     else:
