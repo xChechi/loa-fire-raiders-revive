@@ -16,16 +16,18 @@ success branch on an empty answer (O-W8-6). Run 23a row (c2): 5_2581 under the
 header refusal floats it, opens no window and leaves the city usable.
 
 One Wave 6 request the client sends gets its empty state here, not a closed
-answer (it has no Res); the system is not built:
+answer (it has no Res). The island war is built (Waves 12 and 13), but its
+red point still cannot be lit:
 
-- 150_2059 SpardaRedPointReq (the new guild war's red point) has no Res. The
+- 150_2059 SpardaRedPointReq (the island war's red point) has no Res. The
   city sends it on entering whenever player.guild_id > 0
   (view/scenes/MainScene.lua:1423-1426). The point reads
   serverGetAlertAry[58] / [59] (model/roleData/GameBtnDataManager.lua:70-74),
   which no stock listener writes: the ident-10 red-point push walks only the
   49 slots of notifyAry (view/ui/mainUI/GameToolsBtnPanel.lua:39-91, 1120),
-  and alertNum is 48 (GameBtnDataManager.lua:14). "Nothing to show" is what
-  the client already has, so the handler sends nothing.
+  and alertNum is 48 (GameBtnDataManager.lua:14). With no Res and slots
+  58/59 unreachable, "nothing to show" is what the client already has, so
+  the handler sends nothing.
 
 blacklist_entries is plan open question O6: the payment-only and
 server-scheduled functions LoginRes.blacklist hides
@@ -112,7 +114,8 @@ def handlers(
     def sparda_red_point(session: Session, req):
         if (150, 2059) not in logged:
             logged.add((150, 2059))
-            log.info("150_2059 SpardaRedPointReq: no guild war, no red point, sending nothing")
+            log.info("150_2059 SpardaRedPointReq: no Res and slots 58/59 unreachable,"
+                     " sending nothing")
         return None
 
     out: dict[tuple[int, int], Handler] = {key: make(key) for key in CLOSED_IDS}
