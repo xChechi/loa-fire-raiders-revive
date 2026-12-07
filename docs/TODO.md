@@ -720,20 +720,41 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       once (1200 + 300000, 1875), store 19 for 战功 (5000 → 4620), and the not-joined copy (gvg001014,
       338085). Server greps 0, all 17 ids answered, no new unanswered id; logcat `LUA ERROR` 78, all from
       the first item below. Ready for Stefan's emulator pass, not shipped. **New from that run:**
-      - [ ] **Bot team ids 1-3 collide with the player's team ids** (run 29 finding 1): `crusade.py:561`
+      - [x] **Bot team ids 1-3 collide with the player's team ids** (run 29 finding 1): `crusade.py:561`
             (`"team_id": k + 1`) → `teamId` (`:1183`); the client takes a defender team whose `teamId`
             equals one of the player's teams as the player's own (`GVGDataHelp.lua:1001-1016, 1107-1115`)
             and raises at `:1436` on the bot's goddess (inverted nil check `:1433`). In the fight phase
             `GVGFightPanel` of such a road draws no defender: a player with three teams can fight no point.
             Needs bot `teamId`s outside the player's 1-3, with `_defender`/`beaten` keyed the same way.
-      - [ ] Cosmetic (run 29): every own team reads Power 5000 (`crusade.py:1167` sends the stock flat
-            ability 1000, `hero.py:252`); defender cards read "Win to Get X0" and an empty "Finisher:"
-            (`crusade.py:1176-1194` sets no `prizes`, `defence_name ""`; `GVGFightMemberRender.lua:30,
-            105-107`); the timetable shows "Round 0" before the first joined round; the donation's 体力 is
-            capped at 200/152 (O-W14-15, as run 28's boss stamina).
+            **Fixed in `75df38c` (bot teams 4-6); run 29b: a player owning teams 1-3 sees the defenders of
+            all three roads with `LUA ERROR` 0 and wins on 上路 and 中路.**
+      - [x] Defender cards read "Win to Get X0" and an empty "Finisher:" (run 29 finding 3). **Fixed in
+            `972a588` for `152_2006`; run 29b: "Win to Get X22", "Finisher: stefan" after a win.** The
+            `152_2023` bot path (`crusadeteam.py:280`) still sends no prize or finisher; it is
+            client-unreachable (run 29 A1 d), so it stays as is.
+      - [ ] Cosmetic (run 29): every own team reads Power 5000. The client draws it from the login
+            `ClientHero.ability` (the stock npc row's flat 1000 per hero, `server/modules/hero.py:252`),
+            not from the crusade `team_info`; the real fix is `ClientHero.ability`, which would change power
+            displays game-wide (owner decision). The timetable shows "Round 0" before the first joined
+            round; the donation's 体力 is capped at 200/152 (O-W14-15, as run 28's boss stamina).
       - [ ] **Owner decisions to revisit (Wave 14):** O-W14-3 bots never attack (any score wins, risk 1);
             O-W14-12 the ranking holds the player alone (1875 战功 a week); O-W14-15 the goddess training
             mirrors 40 seats (1200 / 4000 exp a day).
+      **Wave 15 status 07-12-2026 (plan `2026-12-07-plan-b2-wave15.md`; run 30a = A1, `docs/dev-loop.md`
+      §7; export of `972a588`, 378 handlers, no service-148 key):** the old island war 海岛争霸 and its guild
+      boss 魔王入侵 (`148_*`, 37 request ids with the three `requestServerInfo` ones) are **unreachable for a
+      solo player** (O-R-10 settled): no `148_*` request left the client from any guild building, the new
+      war (campsite, islands, a mine fight and its return, the chest, the boss entry, 战况, the defence
+      log), an arena fight and replay, a crusade replay, the city rankings or the stamina window. **Nothing
+      is built**; the ids keep the dispatcher's generic zero stub and stay unanswered as "unreachable
+      (O-R-10)". Defaults kept: O-W15-1 the server never pushes `148_2004`/`148_2040`; O-W15-2 the Sparda
+      bridges stay closed by `sparda_random_event_info` (one row, type 1); O-W15-3 the `guildwar_*` and
+      `boss_coming_*` configs stay unread; O-W15-4 no action on the stale `isOnEnterBattle`; O-W15-5 the 34
+      `sendMsg` ids stay in the unanswered count, marked unreachable. Row (e), the door, for O-W15-1: an
+      unprompted `148_2004 {season_state 2}` → `148_2005` → a zero `148_2006` opens `ConsortiaBattleScene`
+      (empty sea, "Control 0%"), which raises `ConsortiaBattleScene.lua:769` (`updateBattleProgress`,
+      compare number with nil) and `:879` (`checkContinueFight`), sends `148_2033` and nothing else; the back
+      arrow leads out to the guild scene.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -847,3 +868,11 @@ because `git worktree remove` deletes through them. Tests:
   finding 1).
 - The stock bodies of mails 101010 and 101040 say 下路 for the top road (copy errors in `mail_info`,
   sent verbatim); store 20 本周热点商店 has no `store_info` row and no tab is drawn (run 29 row 14).
+- `148_*` old island war: no stock entry. `ConsortiaBattleScene` opens only from a `148_2006`. The client
+  registers six global `148_*` listeners at start (2002, 2004, 2006, 2040, 2042, 2082; seen in every
+  logcat). A `148_2004 {season_state 2}` push would open the scene (O-W15-1, not used); run 30a row (e): on
+  the zero `148_2006` it raises at `ConsortiaBattleScene.lua:769` and `:879`, sends `148_2033`, and the back
+  arrow leads out.
+- `UI_Strength` (`StrengthUI`) is the Buy Stamina window, opened only by the `5_2146` listener from the
+  stamina "+" (`FunctionType.lua:549-557`); the Sparda war map keeps scrolling after a fast swipe until a
+  tap on the sea (run 30a).

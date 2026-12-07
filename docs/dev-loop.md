@@ -3546,6 +3546,143 @@ Copies (all in `C:/tmp/loa-run29/`, never served from `data/`): `prep-{w,wq,ws}.
 Guild → Guild Clash), `crys.sh`, `pf.sh`, `mkprep.py`, `hcount.py`, `fc29a.py`, `fc29d.py` and
 `srv/acc_29.py`. Frames: `C:/tmp/loa-run29/frames/` (133 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 29b (07-12-2026): re-check of run 29 finding 1, crusade bot team ids 4-6 and the defender cards
+
+Server: **`972a588`** (`master` HEAD: run 29's export plus `75df38c` bot team ids `BOT_TEAM_BASE + road`
+= 4-6 and `972a588` the defender card's 战功 prize and finisher; 378 handlers), exported with
+`git archive 972a588` into `C:/tmp/loa-run29b/srv/` (`settings.toml` copied from run 29's export; no reparse
+point under `C:/tmp/loa-run29b`). Launcher `srv/acc_29b.py` (run 29's `acc_29.py`, guard moved to
+`C:/tmp/loa-run29b/`); helpers as run 29 with paths changed, plus `g2.sh` (city → Guild → Guild Clash, because
+`go.sh`'s Guild tap twice landed before the city was ready). No repo code changed. **No APK build**:
+`bg.stefan.loa` 1.0.0.5, `firstInstallTime = lastUpdateTime = 2026-12-03 11:00:13` (`apk-dates.txt`). AVD
+`LOA_API30` (emulator pid 23604) was running and is left running, the app force-stopped between servers and at
+the end. `data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `07-12-2026 13:44:50` (the
+value run 29 records at its end) and the same at `07-12-2026 15:41:30` (after run 30a); `find .stock data
+-name "*.db" -size 0` prints nothing. Every adb, start and stop call ran under `timeout`; every listener was
+killed by pid (`stop.sh`), nothing listens on 8112 at the end. The emulator rows ran 13:46-14:07.
+
+Copy (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the export's
+`db.connect`; `mkprep.log`): `prep-wq.db` = run 29's level-300 setup (guild level 30, every hero level 300,
+`diamond` 20000; `dd95541f...`), served as `throwaway-q.db`. **The player owns all three teams**: unlike
+run 29's `throwaway-wq`, team 3 is never disbanded. `hcount.py` on a scratch copy: `build_handlers -> 378`.
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-qa` | `throwaway-q` | A Wed 09-12 10:00 | 27996 / 16580 | Add All, dispatch |
+| `server-qb` | `throwaway-q` | B Sat 12-12 04:00 | 32036 / 26992 | the match roll |
+| `server-qd` | `throwaway-q` | D Sun 13-12 12:00 | 40840 / 24652 | (a)-(d) |
+
+**Outcome: all four rows PASS. Server `Traceback|ERROR` 0 in all 6 logs; logcat `LUA ERROR` 0 in all 18
+captures (`GVGDataHelp.lua:1436` 0), `FATAL` 0; the unanswered ids are run 28's two (`150_2059`, `5_2039`).
+Run 29 findings 1 and 3 are fixed.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 0 | Setup at A and B | **PASS** | A: 阵容 → `152_2023`, Add All → `152_2019` `create 1, create 2, create 3` (three teams of six, Teams Owned 3/3); own top point → Add Team → all three ticked → Dispatch → `152_2021` `teams [1, 2, 3] to road 1`. B: `crusade 07-12-2026 for player 1 matched: bot ranks 1803-1808, crystal level 14, 1190 ms`. Read-only query of the stored snapshot: every bot member's teams are **`(4, road 1), (5, road 2), (6, road 3)`**; own teams `(1, 1), (2, 1), (3, 1)`. | `qa-04-addall`, `qa-08-dispatched`, `logcat-qa-teams.txt`, `logcat-qa-dispatch.txt`, `bot-team-ids.txt` |
+| a | Enemy 上路, 中路, 下路 with teams 1-3 owned | **PASS** | D (state 4): each point → `152_2005` → `152_2006` (3026 / 3027 / 3028 bytes); each panel draws its defenders ("Remaining: 6/6", Skeleton Archer, Lunar Priestess, Demonsnare Soul, Vampire Prince 1806 on page 1/2, powers 28052-28373). **`LUA ERROR` 0 in each capture**, none at `GVGDataHelp.lua:1436` (run 29: 72 on the mid point). Challenge greyed until the crystal falls. | `a-01-top`, `a-02-mid`, `a-03-bottom`, `logcat-a-top.txt`, `logcat-a-mid.txt`, `logcat-a-bottom.txt` |
+| b | A point fight on 上路 and on 中路 | **PASS** | Crystal first (points need it dead): team 1 → `152_2031 player 1 team 1 hits target 0 road 0: 7350000 damage, score 1000, broken`. 上路 → Challenge → team 2 → `152_2029 ... views defender 1803 team 4 on road 1` → `152_2031 player 1 team 2 vs defender 1803 team 4 on road 1: power 126488 vs 28054, win`, Rewards 战功 22, Guild Points 914, `152_2040` + `152_2042`. 中路 → team 3 → `152_2031 ... team 3 vs defender 1803 team 5 on road 2: power 129913 vs 28375, win`. Both roads were unfightable in run 29. | `c-02-choose`, `c-04-result`, `b-01-top-panel`, `b-f1-result`, `b-02-mid-panel`, `b-f2-result`, `logcat-c-fight.txt`, `logcat-b-f1.txt`, `logcat-b-f2.txt` |
+| c | Defender card prize and finisher | **PASS** | Every unbeaten card reads **"Win to Get: X22"** (= the 22 战功 the fight paid; run 29 read X0). After each win the beaten card reads **"Finisher: stefan"** and 已击败, Remaining 5/6 on both roads. | `a-01-top`, `b-f1-panel`, `b-f2-panel` |
+| d | Server log, greps, DB | **PASS** | `grep -cE "Traceback\|ERROR"` = **0** in `server-q{a,b,d}.{err,out}.log`; no WARNING. `dbdiff.py db-before-qd db-after-qd-end`: `crusade_point` 0 → 126 (82 + 22 + 22), `battle.crystal {hp 0, score 1000}`, `kills` 0 → 2, `fight_reports` +3 (type 28), mail 101000 (crystal break, 300000 gold + item). `unans.py`: 27 ids sent; without an answer key **`150_2059`, `5_2039`**. | `dbdiff-qd.txt`, `unans-29b.txt`, the logs |
+
+Findings (no repo code was changed):
+
+1. Run 29 finding 1 is fixed by `75df38c`: a player owning teams 1-3 sees and fights the defenders of every
+   road. Run 29 finding 3 is fixed by `972a588` for `152_2006`.
+2. Still open (cosmetic): own teams read **Power 5000**. The client draws that from the login
+   `ClientHero.ability` (the stock npc row's flat 1000 per hero, `server/modules/hero.py:252`), not from the
+   crusade `team_info`; the real fix is `ClientHero.ability` and would change power displays game-wide (owner
+   decision). The `152_2023` bot path (`crusadeteam.py:280`) still sends no prize or finisher; it is
+   client-unreachable (run 29 A1 d).
+
+Deviations: none from the brief's rows. `go.sh`'s Guild tap landed before the city was ready on three logins
+(the 7-day and mail pop-ups at a new day), so `g2.sh` repeated the Guild → Guild Clash half.
+
+Files (all in `C:/tmp/loa-run29b/`, never served from `data/`): `prep-wq.db`, `throwaway-q.db`,
+`db-before-qd.db`, `db-after-qd-end.db`, `QA-DELETE-ME-*.txt` (2); `server-q{a,b,d}.{err,out}.log`,
+`logcat-*.txt` (18), `startpid-*.txt`, `sha1-before.txt`, `sha1-after.txt`, `apk-dates.txt`, `export-sha.txt`,
+`hcount.log`, `mkprep.log`, `bot-team-ids.txt`, `dbdiff-qd.txt`, `unans-29b.txt`. Frames:
+`C:/tmp/loa-run29b/frames/` (16 kept, JPEG q85; not copied into `docs/screens/`).
+
+### Run 30a (07-12-2026): the old island war stays unreachable (Plan B2 Wave 15 A1)
+
+Server: **`972a588`** (`master` HEAD, 378 handlers), exported with `git archive 972a588` into
+`C:/tmp/loa-run30a/srv/` (`settings.toml` copied from run 29's export; no reparse point under
+`C:/tmp/loa-run30a`). `hcount.py` on a scratch copy: `build_handlers -> 378`, **service-148 keys: []**,
+`148_2004` is `GuildwarConfirmedNotify`, `148_2006` `GuildwarQueryMatchRes` (`hcount.log`). The launcher
+`srv/probe_30a.py` is run 8's `throwaway_server.py` **in the export only** (`QA-DELETE-ME-probe_30a.txt`) with
+run 28a's guard (it exits unless argv[1] is an existing file inside `C:/tmp/loa-run30a/`). Its additions: an
+INFO line `PROBE req S_C name` for every request frame, and the flag `door` in
+`C:/tmp/loa-run30a/flags-live.txt` (read on each `5_2039`): the next `5_2039` reply queues one
+`148_2004 {season_state 2, season_state_end_time now + 3600}` and clears the flag. After row (b) it also
+took an optional argv[2] clock (run 29's `acc_29.py` patch, deviation 2). No repo code changed, no APK
+rebuild (APK as run 29b). AVD `LOA_API30` (emulator pid 23604) left running, the app force-stopped at the
+end. `data/player.db` SHA-1 as run 29b (start 13:44:50 = run 29's end value, end 15:41:30); `find .stock
+data -name "*.db" -size 0` prints nothing; `.stock` 12296 files. Every adb, start and stop call ran under
+`timeout`; every listener was killed by pid, nothing listens on 8112 at the end. Rows ran 14:02-15:40.
+
+Copies: `prep-x.db` (`mkprep.py`: run 25a's `prep-g22.db` with `guilds.level = 30`; SHA-1 `19e887e5...`,
+the same bytes as run 29's `prep-w`), served as `throwaway-x.db`; `throwaway-cr.db` = run 29b's
+`db-after-qd-end.db` (crusade round in state 4 at D, level 300) for row (c)'s crusade replay. One
+`QA-DELETE-ME-*.txt` each.
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-x` | real, Mon 07-12 14:02 (season 07-12-2026 state 2) | 27868 / 24612 | (a), (b), (c) arena, (d) |
+| `server-b` | `throwaway-x` | Thu 10-12 10:00 (boss window 09-12 22:00 - 10-12 22:00) | 35348 / 35192 | (b) boss, chest |
+| `server-c` | `throwaway-cr` | Sun 13-12 12:40 (crusade state 4) | 46860 / 30784 | (c) crusade replay |
+| `server-e` | `throwaway-x` | real, 15:23 | 43764 / 37584 | (e) the door |
+| `server-e2` | `throwaway-x` | real, 15:35 | 38024 / 30352 | (e) relaunch |
+
+**Outcome: rows (a)-(d) PASS. `grep -c "148_"` = 0 in `server-a`, `-b`, `-c` (`.err` and `.out`), no `no
+handler for 148_` line; in those rows' logcat captures `148_` occurs only as the client's startup dump of the
+six global listeners (`148_2002`, `2004`, `2006`, `2040`, `2042`, `2082`; `logcat-a-login`, `-bb`, `-cc`).
+The default of Wave 15 holds: nothing is built, O-R-10 is settled "unreachable". Server `Traceback|ERROR` 0
+in all 10 logs; logcat `LUA ERROR` 3 in 2 of 74 captures: 1 the known 15:00 city background swap (run 14
+finding 3) and 2 from the door in row (e); `FATAL` 0. Unanswered ids: run 28's two (`150_2059`, `5_2039`).
+Row (e) (informational, O-W15-1): the push opens `ConsortiaBattleScene`, see below.**
+
+| Row | Result | What I saw | Evidence |
+|---|---|---|---|
+| (a) Guild scene, every building at level 30 | **PASS** (0 `148_*`) | Lobby → `5_2417` (member list); Guild Vault → `5_2651`; Notice Board → its text bubble, no request; Hall of Merit → the Title (nobility) window from cached data; Mercenary Camp → `5_2339`; Banquet Hall → `5_2435`; the shop → `5_2129`/`5_2130`; Training Grounds → `5_2411`; Guild Clash → `152_2001`/`2003`; a banquet table on the lot → `5_2435`; **Docks 18000 → `150_2001`, `150_2002(0)`, `150_2004(8)`, `150_2005`, `150_2006(378)`, `150_2029`, `150_2037`** (`sparda 07-12-2026 for player 1 rolled ... bot ranks 1785-1826`, `season 07-12-2026 state 2`). Never `148_2001`. | `a-01-guild-right`, `a-02-lobby` to `a-14-docks`, `logcat-a-*.txt` |
+| (b) Inside the new war | **PASS** (0 `148_*`; boss round and Sparda replays not run, deviations 3-4) | Own campsite → `150_2011` → the guild Lobby; own Gold/Gear Isle → `150_2035`; a bot Gold Isle → `150_2035` (six bot mines); a mine → `150_2015`, `150_2016(396)`; Plunder → `150_2017` (`robs mine 1000760000 (guild 7 member 6), 3 left`); Challenge → `150_2019`; Start Battle → `150_2021 ... team 1: power 33724 vs 27458, win` → the `GUILD_SPARDA_MINE` fight (自动) → `150_2023 ... win, army 1, 5 fights left` → Victory → arrow → **`Sociaty_Wharf2`: `150_2001`, `2005`, `2029`, `2037`, `2015`, `2017`** (back in the robbing window); Give Up → `150_2025`. A bot base → its guild Lobby; a bot Potion Isle → `150_2035`; rocks, ships and debris send nothing. 战况 → `150_2053`/`150_2054(2685)`, guild tab `150_2055`/`2056(280)`. 我的岛屿 → `150_2029`; Defense Log → `150_2031` → `150_2032(0)`. Every `150_2038` lists one event, **entry 1000** (type 1, the chest; ids 2026120720, 2026121010); at B the diamond-bubble chest → **`150_2039` → `150_2040(34)`**, `opened chest 2026121010 (entry 1000, day 10-12-2026): [(9, 0, 156), (20, 1020, 1), (20, 20050, 1)]`. At B `150_2001` pushes **`150_2042(6)`**, the boss island reads "Settles In 11:56:32"; tap → **`150_2045`** → `refused 334108: no merit on the day before 09-12-2026` (run 28 row 11). | `b-01-campsite` to `b-12-map`, `b-24-situation` to `b-27-defencelog`, `bb-01-map`, `bb-05-boss`, `bb-10-chest`, `logcat-b-*.txt`, `logcat-bb-*.txt` |
+| (c) Other fight returns and replays | **PASS** (0 `148_*`) | Arena → `7_3001`; Rose Knight 1714 → `5_2013` → `7_3011 ... win, rank 1805 -> 1714, report 12` → pause → skip → Victory → arrow → the arena window; 战报 → `7_3013` → the view button → **`211_2251` → `211_2252(3589)`** → skip → arrow → the arena window (the green button is Share to World/Guild Chat, not used). Crusade on `throwaway-cr` (D+40 min): 上路 → Challenge (the first tap opened nothing, the second did) → team 1 → `152_2031 player 1 team 1 vs defender 1804 team 4 on road 1: power 128435 vs 28375, win` → OK → Battle Report → **`211_2251` → `211_2252(3613)`** → skip → arrow → `152_2001`/`2003`/`2005`, the crusade map. | `c-01-arena` to `c-11-returned`, `cc-03-choose` to `cc-09-back`, `logcat-c-*.txt`, `logcat-cc-*.txt` |
+| (d) Rankings and Strength | **PASS** (0 `148_*`) | City Ranking → `5_2465` (联盟等级), 竞技场战力 → `7_3025`, 个人总战力 → `5_2465` + `5_2013`, 公会总战力 and 神之遗迹 → `5_2465`. `UI_Strength` is `StrengthUI`, the **Buy Stamina** window (`SystemEventManager.lua:210`; opened only by the `5_2146` listener, `FunctionType.lua:549-557`): stamina "+" → `5_2145`/`5_2146(12)` → "Daily use limit reached (0/0)" → Cancel. The Growth button is a client-only menu (no request); Assistant → `5_2769`. One `LUA ERROR` in `logcat-d-04-strength.txt`: `MainScene.lua:1040 setDisplayFrame` in `changeBgHdr`, the city's 15:00 background swap (run 14 finding 3, not this row). | `d-01-ranking` to `d-06-strengthui`, `logcat-d-*.txt` |
+| (e) The door (informational) | **observed** | City, flag `door` → `15:27:18 PROBE door: 5_2039 player 1 queued 148_2004 GuildwarConfirmedNotify {season_state 2, ...}` → the client sends **`148_2005`** (`no handler for 148_2005 GuildwarQueryMatchReq, answering a zero stub`) → `148_2006(0)` → **`ConsortiaBattleScene` opens**: empty sea, header "Control 0%" and merit "0/1500", buttons 我的岛屿, Rules, 战况, 布阵, +. Two `LUA ERROR`s: **`ConsortiaBattleScene.lua:769` `attempt to compare number with nil` in `updateBattleProgress`** (from `onEnter` `:618`) and **`:879` the same in `checkContinueFight`** (from `onShow` `:825` ← `:613`). Then **`148_2033`** (`GuildwarQueryOwnedMinesReq`, zero stub, `148_2034(4)`). The expected `148_2053`/`148_2087` (`:827-831`) and `148_2031` (`:1032`) did not go out; 10 s idle: nothing more. Out: the back arrow → the guild scene (`5_2409`), `LUA ERROR` 0. Relaunch → `login ok` → the city, 0 `148_` lines. `dbdiff-e.txt`: only login day keys and an arena mail (the copy's days moved back from Thursday to Monday), no other table. | `e-01-1s`, `e-02-7s`, `e-04-back`, `e-05-guild`, `e-07-relaunch`, `logcat-e-02.txt`, `server-e.err.log`, `dbdiff-e.txt` |
+
+Findings (no repo code was changed):
+
+1. The static verdict holds on the emulator: in rows (a)-(d) no `148_*` request leaves the client (O-R-10:
+   unreachable). Nothing is built; the 34 `sendMsg` ids stay unanswered as "unreachable (O-R-10)".
+2. The door works as the plan's Triage predicted (O-W15-1 input): an unprompted `148_2004 {season_state 2}`
+   makes the client send `148_2005` and a zero `148_2006` opens `ConsortiaBattleScene`, which raises twice on
+   the empty answer (`:769`, `:879`), sends `148_2033` and nothing else, and lets the player out through the
+   back arrow. Building it would mean a full `148_2006` (islands, guilds, buffs, mines) and the rest of the
+   family (the contingency map).
+3. A Sparda fight leaves no replay entry for the player in the reachable UI: the robbing result has no report
+   button and the defence log (`150_2032`) lists only defences, which bots never make.
+4. Client behaviour: the war map keeps scrolling after a fast swipe (a tap on the sea stops it); the Notice
+   Board and Hall of Merit send nothing; the first crusade 挑战 after a fresh login opened nothing, the second
+   did (as run 29 finding 6, here without a replay before it).
+
+Deviations: (1) Real clock on a Monday (the plan says any weekday except Monday): 14:02 is after the 09:00 end
+of the client's Monday Docks block, season 07-12-2026 state 2, and the Docks opened. (2) Two rows needed
+another time: `probe_30a.py` got an optional argv[2] clock (run 29's offset patch) for `server-b` (Thu 10-12
+10:00, the boss window, where the chest was also found) and `server-c` (Sun 13-12 12:40, crusade state 4).
+(3) No boss round: the copy has no merit on the day before, so `150_2045` refuses 334108 (run 28 row 11
+behaviour) and the `GUILD_SPARDA_BOSS` return was not exercised. (4) No replay of a Sparda fight (finding 3).
+(5) The crusade replay ran on `throwaway-cr` (run 29b's end copy), because `throwaway-x` has no round in
+state 4. (6) "变强" is read as `UI_Strength`, the Buy Stamina window (row d). (7) The robbing window has no
+back arrow, so the session was given up (`150_2025`, one attempt not refunded). (8) Accidental taps: a back
+tap in the city landed on the avatar (the player panel, closed); an extra back left the war to the guild
+scene (re-entered through Docks); the first chest taps hit an island (`150_2035`) while the map scrolled.
+
+Files (all in `C:/tmp/loa-run30a/`, never served from `data/`): `prep-x.db`, `throwaway-x.db`,
+`throwaway-cr.db`, `db-after-{a,b,e-06-relaunch,e-07d}.db`, `db-before-e.db`, `QA-DELETE-ME-*.txt` (4);
+`server-{a,b,c,e,e2}.{err,out}.log`, `logcat-*.txt` (74), `startpid-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`, `apk-dates.txt`, `export-sha.txt`, `hcount.log`, `mkprep.log`, `dbdiff-e.txt`,
+`unans-30a.txt`, `flags-live.txt` (empty at the end). Helpers as run 29b plus `srv/probe_30a.py`. Frames:
+`C:/tmp/loa-run30a/frames/` (83 kept, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
