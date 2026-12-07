@@ -1954,9 +1954,10 @@ def test_crusade_point_column_through_added_columns(tmp_path) -> None:
 
 def test_wave13_world_migrates_without_loss(tmp_path) -> None:
     """The world kept before run 28 opens in a COPY, keeps every row of every
-    table (players, sparda and mails among them), and gains the two crusade
-    tables empty and players.crusade_point at 0. Skips where the file is not
-    found."""
+    table (players and mails among them; sparda where the world has it: the
+    kept file predates Wave 12), and gains the two crusade tables empty and
+    players.crusade_point at 0. The kept file is only read (mode=ro). Skips
+    where the file is not found."""
     import shutil
 
     src = _main_tree_data() / "player.db.pre-w13-acc"
@@ -1964,7 +1965,7 @@ def test_wave13_world_migrates_without_loss(tmp_path) -> None:
         pytest.skip("data/player.db.pre-w13-acc is not found")
     copy = tmp_path / "player.db"
     shutil.copy2(src, copy)
-    raw = sqlite3.connect(copy)
+    raw = sqlite3.connect(f"file:{src.resolve().as_posix()}?mode=ro", uri=True)
     tables = [
         r[0] for r in raw.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
@@ -1975,7 +1976,7 @@ def test_wave13_world_migrates_without_loss(tmp_path) -> None:
     columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
     raw.close()
     assert before["players"], "the kept world has a character"
-    assert {"sparda", "mails"} <= set(tables)
+    assert "mails" in tables
     assert not {"crusade", "crusade_teams"} & set(tables)
     assert "crusade_point" not in columns["players"]
 

@@ -584,7 +584,7 @@ CREATE TABLE IF NOT EXISTS crusade (
     joined      INTEGER NOT NULL DEFAULT 0,    -- 1 when the match roll found a dispatched team (O-W14-2)
     number      INTEGER NOT NULL DEFAULT 0,    -- rounds joined, this one included (O-W14-19)
     enemy       TEXT    NOT NULL DEFAULT '{}', -- JSON {"id", "name", "level", "crystal_level", "members": 6 x {"rank", "name", "level", "avatar", "avatar_type", "teams": 3 x {"team_id", "road", "power", "units": [unit rows]}}} (O-W14-3, O-W14-5)
-    battle      TEXT    NOT NULL DEFAULT '{}', -- JSON {"crystal": {"hp", "score"}, "points": {"1".."3": {"beaten": [[rank, team_id]], "score"}}, "angels": {"1".."3": {"hp", "order", "score"}}, "fights"} (O-W14-6..8)
+    battle      TEXT    NOT NULL DEFAULT '{}', -- JSON {"level", "own_level", "crystal": {"hp", "score"}, "points": {"1".."3": {"beaten": [[rank, team_id]], "score"}}, "angels": {"1".."3": {"hp", "order", "score"}}, "fights"} (O-W14-5..8); goddess hp None = full at its order; read through angel_hp/monster_info
     exploit     INTEGER NOT NULL DEFAULT 0,    -- 战功 of this round (O-W14-9)
     kills       INTEGER NOT NULL DEFAULT 0,    -- defender teams beaten this round
     last_fight  INTEGER NOT NULL DEFAULT 0,    -- unix of the last fight

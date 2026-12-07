@@ -41,8 +41,8 @@ Battle (A3b, O-W14-6..10). `battle` holds the bot camp's building level,
 the own crystal's level at the roll, the crystal's hp and score, per road
 the beaten [rank, team_id] and the score, per goddess its hp (None = full at
 its order), activation order and score, and `fights`, the caller's fight
-counter for the stored-seed rng random.Random(f"{seed}:{round}:{fights}")
-(B3 adds 1 per fight). A point fight is decided by power, a tie to the
+counter for the stored-seed rng: fight_rng(row, battle) adds 1 and returns
+random.Random(f"{seed}:{round}:{n}"). A point fight is decided by power, a tie to the
 attacker (Wave 5 amendment); the crystal and the goddesses take
 gve.estimate_damage of their HP. Bots never attack (O-R-3): the own camp is
 never damaged.
@@ -866,6 +866,15 @@ def building_hit(cfg: Config, battle: dict, target: int, road: int, attacker_pow
             "broken": broken}
 
 
+def fight_rng(row, battle: dict) -> random.Random:
+    """The rng of the next fight (O-W14-7, standing rule 15): battle["fights"]
+    += 1 (the caller stores the battle), seeded from the stored crusade.seed
+    and round, never players.arena_seed."""
+    n = int(battle.get("fights", 0)) + 1
+    battle["fights"] = n
+    return random.Random(f"{int(row['seed'])}:{row['round']}:{n}")
+
+
 def activate_angel(battle: dict, road: int) -> int:
     """The goddess behind a broken point wakes as the next of 1-3 (the
     `order` the map draws, GVGMapBuild.lua:110-123), at full HP of that
@@ -935,7 +944,10 @@ def attacker_team(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid
     """(ClientFightTeamBase, power) of the fielded 7 ints from owned rows:
     heroes by team.build_fight_unit at slot + 1, the goddess by
     fightreport.angel_unit (both through tournament.own_units); a copy of
-    gve's _attacker closure."""
+    gve's _attacker closure, except that its power includes the goddess
+    (bots.power over own_units, as team_power), on purpose: the point fights
+    are decided by power against the defender's stored power, which counts
+    its goddess too (O-W14-6)."""
     p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
     fight = tournament.own_units(registry, cfg, conn, pid, lineup(units))
     power = int(bots.power(fight))

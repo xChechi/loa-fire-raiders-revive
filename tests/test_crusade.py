@@ -972,3 +972,17 @@ def test_state_and_player_info(reg, conn, cfg, pid):
     b = crusade.player_info(reg, crusade.bot_owner(_enemy()["members"][0]), 1)
     assert (b.guid.L32, b.name, b.team_num) == (crusade.bots.BOT_OBJ_BASE + 1801, "bot1", 1)
     b.SerializeToString()
+
+
+def test_fight_rng_counts_fights_and_changes_stream(conn, cfg, pid):
+    guild30(conn, pid)
+    row = _joined_row(conn, cfg, pid)
+    battle = crusade.battle_of(row)
+    assert battle["fights"] == 0
+    first = crusade.fight_rng(row, battle).random()
+    second = crusade.fight_rng(row, battle).random()
+    assert battle["fights"] == 2
+    assert first != second
+    import random
+    assert first == random.Random(f"7:{R}:1").random()
+    assert second == random.Random(f"7:{R}:2").random()
