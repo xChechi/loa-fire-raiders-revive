@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from server.config import Config
-from server.db import connect, create_player, grant_angel, grant_hero
+from server.db import connect, create_player, day_key, grant_angel, grant_hero
 from server.modules import sparda, spardaworld
 from server.net.registry import Registry
 from server.net.server import Session
@@ -249,6 +249,17 @@ def test_world_vip0_counters_floor_4_of_4(reg, hs, session, conn, pid):
     res = _call(reg, hs, session, (150, 2005))
     assert (res.rob_times, res.rob_amount, res.buy_rob_times, res.total_buy,
             res.buy_rob_cost) == (4, 4, 0, 3, 200)
+
+
+def test_island_info_no_buys_left_cost_0(reg, hs, session, conn, pid, clock):
+    guild22(conn, pid)
+    today = day_key(sparda.DAY_HOUR, clock.t)
+    _seed_row(conn, pid, day=today, robs_bought=2)
+    res = _call(reg, hs, session, (150, 2005))
+    assert (res.buy_rob_times, res.total_buy, res.buy_rob_cost) == (2, 3, 400)
+    _seed_row(conn, pid, day=today, robs_bought=3)
+    res = _call(reg, hs, session, (150, 2005))
+    assert (res.buy_rob_times, res.total_buy, res.buy_rob_cost) == (3, 3, 0)
 
 
 def test_world_vip5_counters_4_of_4(reg, hs, session, conn, pid):

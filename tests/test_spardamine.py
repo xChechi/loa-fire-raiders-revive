@@ -361,6 +361,26 @@ def test_owned_mines_load_failure_answers_empty_status_0(reg, hs, session, conn,
     assert any("150_2029" in r.getMessage() for r in caplog.records)
 
 
+def test_owned_mines_gate_failure_answers_empty(reg, hs, session, conn, cfg, pid,
+                                                monkeypatch, caplog):
+    _ready(conn, cfg, pid)
+    sparda.open_mine(conn, cfg, pid, OWN[1], 1, 39000, at(8, 9))
+    session.outbox.append(("sentinel",))
+
+    def broken(*a, **k):
+        raise RuntimeError("forced gate failure")
+
+    monkeypatch.setattr(sparda, "gate", broken)
+    with caplog.at_level("ERROR", logger="loa.spardamine"):
+        res = call(reg, hs, session, (150, 2029))
+    assert session.reply_status == 0
+    assert (list(res.mines), res.occupy_limit, res.award_time) == ([], 4, 0)
+    assert session.outbox == [("sentinel",)]
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1 and "150_2029" in errors[0].getMessage()
+    assert errors[0].exc_info is not None
+
+
 # -- 150_2015 -----------------------------------------------------------------
 
 
@@ -396,6 +416,23 @@ def test_query_bot_mine_shows_loot_and_teams(reg, hs, session, conn, cfg, pid, b
     # VIP 0 floor (O-W12-7): 4 + 1 bought - 1 used; the next (2nd) buy costs 400
     assert (res.rob_times, res.rob_amount, res.buy_times, res.total_buy, res.cost) == (
         4, 4, 1, 3, 400)
+
+
+def test_query_robbed_bot_mine_shows_no_loot(reg, hs, session, conn, cfg, pid):
+    _ready(conn, cfg, pid)
+    row = _row(conn, pid)
+    s = sparda.season(cfg, at(8, 10))
+    robbed = sparda.bot_mine(cfg, row, s, 1, 1, 3, at(8, 10))
+    kept = sparda.bot_mine(cfg, row, s, 1, 2, 3, at(8, 10))
+    _seed_row(conn, pid, cfg=cfg, robbed=json.dumps([robbed["id"]]))
+    res = call(reg, hs, session, (150, 2015), mine=robbed["id"])
+    assert session.reply_status == 0
+    assert (res.mine_entry, res.mine_rob, res.exploit) == (robbed["entry"], 0, 0)
+    res = call(reg, hs, session, (150, 2015), mine=kept["id"])
+    assert session.reply_status == 0
+    prizes, exploit = sparda.loot(cfg, kept)
+    assert prizes[0][2] > 0
+    assert (res.mine_rob, res.exploit) == (prizes[0][2], exploit)
 
 
 def test_query_bot_mine_no_buys_left_cost_0(reg, hs, session, conn, cfg, pid):

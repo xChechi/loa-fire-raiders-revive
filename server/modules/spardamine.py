@@ -253,12 +253,13 @@ def handlers(
             fill_required(res)
             return res
 
-        status, why = sparda.gate(conn, cfg, pid)
-        if status:
-            log.info("150_2029 for player %d answers an empty list (%d: %s)", pid, status, why)
-            return empty()
         mark = len(session.outbox)
         try:
+            status, why = sparda.gate(conn, cfg, pid)
+            if status:
+                log.info("150_2029 for player %d answers an empty list (%d: %s)",
+                         pid, status, why)
+                return empty()
             _row, _s, out = sparda.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
@@ -288,8 +289,11 @@ def handlers(
                     registry, sparda.bot_owner(member), guild_id))
                 res.defender_teams.extend(sparda.sparda_teams(
                     registry, cfg, member["teams"], member["power"]))
-                prizes, exploit = sparda.loot(cfg, mine)
-                res.mine_rob, res.exploit = prizes[0][2], exploit
+                if mine_id in {int(x) for x in json.loads(row["robbed"] or "[]")}:
+                    res.mine_rob, res.exploit = 0, 0       # nothing left to rob
+                else:
+                    prizes, exploit = sparda.loot(cfg, mine)
+                    res.mine_rob, res.exploit = prizes[0][2], exploit
                 output_type = int(mine["resource_type"])
             else:
                 m = conn.execute("SELECT * FROM sparda_mines WHERE id = ? AND player_id = ?"
