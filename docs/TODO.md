@@ -316,6 +316,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             against `nobility_level_info.exp`; level 0's text says donations raise it), so it needs
             nobility exp with its effects. The other cosmetics stay for the Wave 16 sweep.
             Wave 12 (run 27) banks the island-war merit in `sparda.exploit` for that Wave 13 work.
+            ACC-W13 (run 28): the **Hall of Merit part is closed**: a gold donation reads 骑士 1★ 0/1500
+            (row 13), the Wave 12 bank of 500 pays 骑士 1★ 200/1500 (row 2). The other cosmetics stay.
       - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
             (run 24) commit: both sections now name the JDK 21 path.
@@ -394,10 +396,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       status; client patch 33 lets the `5_2034` refusal close the player panel.
       - [x] **O-W5-10 (Divine Ruins guild hire) is closed as O-W6-8**: the guild camp stations the
             player's heroes for gold; the hire list is empty in a guild of one (`mercenary.py`).
-      - [ ] **Category 60 (公会功勋, guild merit) is skipped with a log** in the banquet treasure
+      - [x] **Category 60 (公会功勋, guild merit) is skipped with a log** in the banquet treasure
             (`picnic.py` docstring "Treasure") until the island war is built.
             Wave 12 (run 27) banks island-war merit in `sparda.exploit`; category 60 and paying that
-            bank are Wave 13.
+            bank are Wave 13. Closed by ACC-W13 (run 28 row 14): a Common banquet's treasure pays
+            `(60, 0, 100)` as nobility exp 0 → 100, no "is not kept" line.
       - [x] **Picnic create's `grant_prizes` is not fully atomic**: `db.grant_item` and `add_energy`
             commit on their own, so a failure after them leaves the grant written. Closed by `b53f342`;
             run 22 row 8 (Common banquet, treasure and `picnic_daily` +1) unchanged in the client.
@@ -655,9 +658,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             `sparda.ROB_FLOOR_FREE` 4 and `ROB_FLOOR_BUY` 3, so VIP 0 robs 4 times a day and buys 3
             more (200/400/400); VIP 5 shows the same 4/3 and VIP 6+ keeps its higher stock values.
             Seen in run 27 rows 6 and 10. Recorded here so it is not re-opened as a stock-data bug.
-      - [ ] **Merit is banked, not paid (Wave 13)**: mine output and robs add their merit to
+      - [x] **Merit is banked, not paid (Wave 13)**: mine output and robs add their merit to
             `sparda.exploit` (run 27: 44 for a rob, 186 for two mines); paying it as category 60 and
-            nobility exp is Wave 13 (the Hall of Merit and category 60 items above).
+            nobility exp is Wave 13 (the Hall of Merit and category 60 items above). Closed by ACC-W13
+            (run 28 rows 2, 4, 5): the bank pays once at login, mine mail 100280 and a rob pay merit.
       - [ ] Wave 12 nits (low priority):
             - B2 `150_2015` shows the full loot for a mine already robbed (run 27 row 8: x38340);
             - `150_2005` `buy_rob_cost` is non-zero when no buys are left;
@@ -676,6 +680,33 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       `150_2054`/`2056`: unset reaches the Lua as 0 and every help-panel reward reads 0 (O-W13-4 corrected
       by the probe); both tabs draw, no `GuildBattleRankUI.lua:224` error; (d) pass → A3/B4 as planned
       (header 250/300, Hall of Merit Commoner 250/300, `n28` arena 6/5). Server greps 0, `LUA ERROR` 0.
+      **Wave 13 status 07-12-2026 (run 28 = ACC-W13 in `docs/dev-loop.md` §7; export of `e036904` =
+      Wave 13 A2-A4, B1-B6, C1a/C1b, 361 handlers; APK run 23's, `lastUpdateTime 2026-12-03 11:00:13`;
+      clock-offset launcher, every row on a copy, `data/player.db` SHA-1 unchanged;
+      `data/player.db.pre-w13-acc` made):** all 16 rows PASS. The Wave 12 bank of 500 pays once (骑士 1★
+      200/1500 in the Hall of Merit and the island header); Tuesday's chests (05:00 and 12:50 spawns) open
+      with diamonds and items and leave the map; a small mine mails gold **and** merit 70 and the header
+      moves to 70/300; a full rob pays merit 44; 战况 ranks the player 43rd of 43 with 70 and the guild 8th,
+      both help panels match `sparda_rank` (185/608, 60/195) with no `GuildBattleRankUI.lua:224`; the rank
+      mails 100300/100310 come once at Wednesday's login; the boss (Blood Warlord at guild rank 8) fights,
+      pays guild money and merit, greys the fielded heroes, counts 3/3 → 0/3 and floats x05028; a level-300
+      copy passes 500,000 (1,537,989), claims tier 0 and lists one damage row; a copy without Tuesday merit
+      floats 334108; mail 100250 carries the unclaimed tier once at Thursday 22:20; a gold donation and a
+      Common banquet raise nobility (+300 with the advance panel, +100); nobility 28 gives Arena 6/5 at
+      VIP 0 and the server refuses a seventh fight 331014. Server greps 0, logcat `LUA ERROR` 0, the nine
+      Wave 13 ids answered, no new unanswered id. Ready for Stefan's emulator pass. **New from that run:**
+      - [ ] **Nobility effects are advertised but not applied (O-W13-2, owner ruling 04-12-2026)**: only
+            the arena bonus is built. Level 1 advertises all heroes' max HP +200 (effect_type 1, arg0 200;
+            run 28 rows 2 and 13), level 2 agility +50 (row 8's Title Up); shop slots and the discount
+            come at levels 3-4, the client's 点金 (12), gold trial (25) and lunch energy (27) displays
+            disagree with the server once reached. A later wave.
+      - [ ] **A boss tier's Stamina 20 is dropped above the energy cap** (run 28 row 9): `spardaboss.py:202`
+            calls `grant_prizes` without `energy_over_cap`, so 200/152 stays 200 while the Rewards panel
+            shows Stamina 20 (server line `22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`).
+            The general cap rule; the owner decides whether boss stamina passes the cap.
+      - [ ] Cosmetic (run 28): the 334108 float prints a literal `\n`; boss-fight merit does not count to
+            the day's rank merit (by design, `sparda.py:43-44`); one grant can jump two nobility levels in
+            one `5_2468` (Commoner 0 → Knight 2★).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -762,3 +793,15 @@ because `git worktree remove` deletes through them. Tests:
   `army = 5`); `units` is 7 ints, the angel then heroes 1-6 (run 27a c).
 - `150_2019` SpardaQueryUnitsReq is sent as `{mine}` only although `army` is required; protobuf 7.36.2
   parses it (`IsInitialized() False`), so the server must not trust `army` (run 27a c).
+- The boss island is drawn only after the `150_2042` push, which the server queues on `150_2001`
+  between `150_2002` and `150_2004` while a window is shown (runs 28a a and 28 row 8).
+- `150_2046.guildRank` must never be nil: `GuildDemonBossListRow.lua:97-98` concatenates and compares it
+  (the server always sends 1-8; a window not joined refuses 334108 instead, run 28 row 11).
+- A status-0 get-all `150_2048` iterates `prize_index_list` with `pairs` and no nil check
+  (`GuildBattleBossAwardUI.lua:74-112`), so it always carries a non-empty list; the client hides Claim
+  All when no tier is claimable (run 28a a).
+- A refused `150_2051` shows the client's retry dialog before the scene (`BattleFactoryBase.lua:906-931`);
+  leaving a boss fight through pause → "Exit battle now?" sends no `150_2051` at all (the fight stays
+  spent, run 28 row 10).
+- The boss award badge reads the old 12-row table (`RoleData.lua:860`) and may disagree with the 15-row
+  award UI above tier 12 (cosmetic, Wave 13 risk 7).

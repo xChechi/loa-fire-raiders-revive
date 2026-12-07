@@ -3307,6 +3307,108 @@ Copies (all in `C:/tmp/loa-run28a/`, never served from `data/`): `prep-m.db`, `p
 the listener and the launcher by pid), plus `mkprep.py`, `dry.py` and `srv/probe_28a.py`. Frames:
 `C:/tmp/loa-run28a/frames/` (52 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 28 (07-12-2026): Wave 13 boss, random events, ranks, merit and nobility (ACC-W13)
+
+Server: **`e036904`** (`master` HEAD: Wave 13 A2-A4, B1-B6, C1a/C1b and the Wave 14 plan docs; 361
+handlers), exported with `git archive e036904` into `C:/tmp/loa-run28/srv/` (`settings.toml` copied from
+run 27's export; no reparse point under `C:/tmp/loa-run28`). The launcher is `srv/acc_28.py` (run 27's
+`acc_27.py` with the guard moved to `C:/tmp/loa-run28/`; `QA-DELETE-ME-acc_28.txt`); `time.time` and
+`time.time_ns` are shifted before `server` is imported. Stock handlers of the export, no probe, no repo
+code changed. **No APK build**: installed `bg.stefan.loa` 1.0.0.5, `firstInstallTime = lastUpdateTime =
+2026-12-03 11:00:13` (`apk-dates.txt`). AVD `LOA_API30` was running and is left running, the app
+force-stopped between servers and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `07-12-2026 09:46:44` and the same at `07-12-2026
+11:33:04`; `data/player.db.pre-w13-acc` copied first (same SHA-1); `find .stock data -name "*.db" -size 0`
+prints nothing; `.stock` 12296 files. Every adb, start and stop call ran under `timeout`, and every server
+was killed by pid (`stop.sh`). The emulator rows ran 09:49-11:31.
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the
+export's `db.connect`; `sparda.load` at Tue 08-12-2026 09:00 rolled season 2026-12-07, state 2; then
+`sparda.defence` = run 27a row (e)'s 21 ints; `mkprep.log`): `prep-k.db` (level 72, VIP 0, guild 1
+`QADELETE` level 22, `c2dd8724...`), `prep-kb.db` (`exploit` 500, `a925b4bb...`), `prep-kq.db` (every hero
+at level 300, `f56a6ee6...`), `prep-k28.db` (`nobility_level` 28, `be7c92c8...`), one `QA-DELETE-ME-*.txt`
+each. `evsched.py` (read-only) gave Tuesday's chest spawns: 05:00:00, 12:50:53, 20:28:45 (one chest each).
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-kb` | `throwaway-kb` (`prep-kb`) | A Tue 08-12 10:00 | 38240 / 24652 | 2 |
+| `server-k28` | `throwaway-k28` (`prep-k28`) | A | 5848 / 6804 | 15 |
+| `server-g` | `throwaway-g` (`prep-k`) | A | 38768 / 35824 | 13, 14 |
+| `server-k` | `throwaway-k` (`prep-k`) | A | 42784 / 34520 | 3 (A), 4 (open) |
+| `server-q` | `throwaway-q` (`prep-kq`) | A | 6440 / 9428 | 5 |
+| `server-kd` | `throwaway-k` | D Tue 08-12 13:05 | 10400 / 37736 | 3 (D), 4 (mail), 6 |
+| `server-kd2` | `throwaway-k` (restart) | Tue 08-12 13:20 | 26512 / 10916 | 16 (restart) |
+| `server-ke` | `throwaway-k` | E Wed 09-12 22:30 | 32112 / 38376 | 7, 8 |
+| `server-qe` | `throwaway-q` | Wed 09-12 22:45 | 41376 / 40892 | 9, 10 |
+| `server-k11` | `throwaway-k11` (`prep-k`) | E | 36008 / 1868 | 11 |
+| `server-qf` | `throwaway-q` | F Thu 10-12 22:20 | 40228 / 3384 | 12 |
+
+Every listener was killed with `stop.sh`; each launcher exited with its listener (`tasklist` on every
+`startpid-*.txt` finds none), no process command line names `loa-run28` but the checking shell, and
+nothing listens on 8112.
+
+**Outcome: 16 rows, all PASS; row 15's seventh fight is refused by the client itself (a buy alert), so
+331014 was shown with a hand-made request. Server `Traceback|ERROR` 0 in all 22 logs, logcat `LUA ERROR`
+0 and `FATAL` 0 in all 32 captures; the nine Wave 13 ids were sent and answered; the unanswered ids are
+run 27's two.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 361 handlers | **PASS** | Export `e0369048a2e53ed37ca9c15e828216e9abd44110`. `hcount.py` (scratch copy of `prep-k`, deleted): `build_handlers -> 361`, `assert len(build_handlers(registry, settings)) == 361 holds`; 29 `150_*` ids: Wave 12's 18, `2037`/`2039` in `spardaevent`, `2043`-`2051` in `spardaboss`, `2053`/`2055` in `spardarank`, `2059` (`activity`), `2071` (`otherplayer`). APK as above. `LUA ERROR` 0 in every capture. | `hcount.log`, `apk-dates.txt`, `logcat-*.txt` |
+| 2 | (A4a/A3) Bank payout on `prep-kb` at A | **PASS** | Login: `10:02:08 INFO loa.sparda sparda bank of player 1 paid: 500 merit, nobility {'old': 0, 'level': 1, 'exp': 200}`. `dbdiff`: **`sparda.exploit` 500 → 0**, `players.nobility_level/exp` (0, 0) → **(1, 200)**. Guild → Hall of Merit → "Title": **骑士 1★, 200/1500** (Knight 1-Star → Knight 2-Star). Docks → header **200/1500**. Level 1 advertises all heroes' max HP +200 (`nobility_level_info` 1001: effect_type 1, arg0 200, "Max HP increased for all Heroes"; the Title Up panel of row 13 shows "HP +200"); not applied (O-W13-2). A tap on the 1★ medal opens nothing. | `r2-01-after-login`, `r2-03-hall-of-merit`, `r2-06-island`, `dbdiff-r2.txt`, `r2-level1-effect.txt`, `logcat-r2-*.txt` |
+| 3 | (B1) Chest at A and spawn 2 at D | **PASS** (spawn 2 opened by a scan swipe, deviation 3) | A, `prep-k`: the first poll on Docks entry already lists `150_2038(11)` (id 2026120810); the chest with a diamond bubble lies south of Potion Isle. Tap → **`150_2039`**, **`150_2040(34)`**, `5_2008` ×2: "Rewards" **Diamonds 132, Mithril Ingot, Wildfire Shortbow**; the chest is gone and the next polls answer `150_2038(0)`. `10:08:44 INFO loa.spardaevent 150_2039 player 1 opened chest 2026120810 (entry 1000, day 08-12-2026): [(9, 0, 132), (20, 1020, 1), (20, 30020, 1)]`. `dbdiff`: diamond 50389 → 50521, `items` +2, **`sparda.events` `{"day": "2026-12-08", "opened": [2026120810]}`**. D: `150_2038(11)` lists **2026120820** (spawn 12:50:53); the chest is drawn north-east of Heir of Light 1791 (`s-3-2`) and opened: `13:09:45 ... opened chest 2026120820 ...: [(9, 0, 228), (20, 1020, 1)]`, Rewards Diamonds 228, Mithril Ingot (`s-3-3`); `opened` [2026120810, 2026120820]. | `r3-03-chest`, `r3-04-open-2s`, `r3-05-open-5s`, `r3-06-after-poll`, `s-3-2`, `s-3-3`, `dbdiff-r3.txt`, `dbdiff-r3d.txt`, `logcat-r3-*.txt`, `logcat-r3d-*.txt` |
+| 4 | (A4a) Small gold mine, mail 100280 with merit | **PASS** | A: own Gold Isle → Island Mining: **Small 3 Hours x60840 / merit x70**, Medium x112320/x131, Large x187200/x218 (fix factor 1.04 at power 39084). Small → `10:04:31 INFO loa.spardamine 150_2009 player 1 opened mine 1 (entry 1) on island 10020, power 39084`. D relaunch: **`13:05:06 INFO loa.mail mail 3 (template 100280) delivered to player 1: [[1, 0, 60840], [60, 0, 70]]`**; `dbdiff`: **`sparda.merit_today` 0 → 70**, mine 1 `settled` 1. Mailbox → "Resource Point Mining Reward": "Mining at your Resource Point in Gold Isle is complete…", **gold 60840 and merit 70**. Claim → `5_2225`, `5_2226(4)`, `5_2008(38)`, **`5_2008(29)`** (nobility); `gold` +60840, **`nobility_exp` 0 → 70**; Docks header **70/300**. | `r4-02-sizes`, `r4-03-mined`, `r4-04-city-d`, `r4-06-mail-open`, `r4-07-claimed`, `r4-08-header-d`, `dbdiff-r4-open.txt`, `dbdiff-r4-login.txt`, `dbdiff-r4-claim.txt`, `logcat-r4-*.txt` |
+| 5 | (A4a/Wave 12) Full rob on `prep-kq` at A | **PASS** | Last of the Vampires 1824's mine 1000740003 (x38340, **x44**), "Challenges Left: 4/4" → Plunder → `robs mine 1000740003 (guild 7 member 4), 3 left` → three Auto Formation + Auto Battle waves (`power 128435 vs 48533 / 49898 / 27458, win`, each after the "enemy's Power is higher" alert) → **`10:04:46 ... robbed mine 1000740003: [(1, 0, 38340), (60, 0, 44)], merit 44 paid`** → "Rewards" **Gold 38340, merit 44**. `dbdiff`: `gold` +38340, **`nobility_exp` 0 → 44**, **`merit_today` 0 → 44**, `robs_used` 1, `robbed` [1000740003]; **`exploit` unchanged** (0, not in the diff). | `r5-02-bot-island` to `r5-16-map`, `dbdiff-r5.txt`, `logcat-r5-rob.txt` |
+| 6 | (B3) 战况 at D | **PASS** | 战况 → **`150_2053`** → `150_2054(2721)`: "Today's Ranking", Skeleton King 1809 1582, Last of the Vampires 1821 1370 …; scrolled: 41 Demonsnare Soul 344, 42 Kiss of Blood 314, **43 stefan QADELETE 70**; **My Rank: 43, Total Merit: 70**; `13:11:11 INFO loa.spardarank 150_2053 player 1: 43 rows, rank 43, merit 70`. `?` → Current Rank 43, **185 / 608** = `sparda_rank` type 0, ranks 41-60 = `sparda.rank_reward(cfg, 0, 43)` (`rankreward-check.txt`). Bot row 42 → `5_2033` + `7_3007` → card "Kiss of Blood 1825, Commoner, Guild: None, Rank 42, Power 49896". 公会排行 → **`150_2055`** → `150_2056(280)`: 8 rows, **8 QADELETE 70** last; help Current Rank 8, **60 / 195** (type 1 rank 8); **no `GuildBattleRankUI.lua:224` error** (grep 0), `LUA ERROR` 0. | `r6-01-rank` to `r6-06-guildhelp`, `logcat-r6-rank.txt`, `rankreward-check.txt` |
+| 7 | (A4a) Rank mails at E, once | **PASS** | `throwaway-k` at Wed 22:30, relaunch: **`mail 5 (template 100300) ... [[59, 0, 185], [60, 0, 608]]`**, **`mail 6 (template 100310) ... [[59, 0, 60], [60, 0, 195]]`**, `sparda merit day 08-12-2026 of player 1 closed: 70 merit, 2 rank mails`. `dbdiff`: bodies `70\|43` and `QADELETE\|70\|8`; `rank_day` 2026-12-08, `rank_merit` 70, `boss` `{"merits": {"2026-12-08": 70}}`, `merit_today` 0 for 09-12. Mails "Solo Daily Ranking Rewards" ("You earned 70 Merit … ranked 43!") and "Guild Daily Merit Ranking Rewards" ("Your Guild QADELETE earned 70 Merit …, ranked 8!"). Claims: `5_2468` Title Up Commoner 0 → Knight 1; `dbdiff`: **`guild_money` 0 → 245**, nobility (0, 70) → **(1, 573)**. Second relaunch: **no `loa.mail` line** (3 before, 3 after). | `r7-01-city` to `r7-11-relaunch2`, `dbdiff-r7-login.txt`, `dbdiff-r7-claim.txt`, `r7-relaunch2.txt`, `logcat-r7-*.txt` |
+| 8 | (B2) The boss on `throwaway-k` at E | **PASS** | Docks → `150_2001`, `150_2002(0)`, **`150_2042(6)`**, `150_2004(8)`, `150_2006(392)`, `150_2029`, `150_2037`; the boss island reads **"Settles In: 23:24:52"**. Tap → **`150_2045`** → `150_2046(16)`: Root of All Evil, Hell Demon, **Blood Warlord** ("Guilds ranked 4-8 yesterday"), only its Challenge red; `22:35:22 INFO loa.sparda sparda boss window 09-12-2026 for player 1 opened: joined, guild rank 8`. Challenge → info **Attempts Left 3/3**, Settles In 23:24:24 → Challenge → Lineup Settings (pre-filled, x05053 "each Hero or Angel can fight only once per day") → Start Battle → **`150_2049`** (`fight 1 of 3, stage 3200002`), `150_2050(7)` → the fight → **`150_2051`** `22:39:59 ... damage 458638, window 458638, [(59, 0, 237), (60, 0, 1344)]`, `150_2052(52)`, `5_2468` (Title Up Knight 1 → 2★) → end panel **"Battle Over", Round Damage 458638, Rewards 237 and 1344** → arrow → `150_2001`, `2042`, `2004`, `2005`, `2029`, `2037`: the scene. Info: **Attempts Left 2/3**; the line is empty and the **five fielded heroes sit greyed** at the end of the list. `dbdiff`: **`guild_money` 245 → 482**, nobility (1, 573) → **(2, 417)**, `boss` `{"window": "2026-12-09", "joined": true, "guild_rank": 8, "fights": 1, "damage": 458638, "heroes": [206000, 315000, 210000, 309000, 209000], "angels": [502000], "pending": {}}`. | `r8-01-scene-3s` to `r8-14-greyed-down`, `dbdiff-r8.txt`, `r8-boss-state.txt`, `logcat-r8-*.txt` |
+| 9 | (B2) ≥ 500,000 on `prep-kq` at E | **PASS** (finding 1) | `throwaway-q` at Wed 22:45 (its own 100300/100310 mails: 44 merit, the same bands). Fight 1 (Auto Formation, level 300) → `22:52:56 ... damage 1537989, window 1537989, [(59, 0, 391), (60, 0, 2220)]`; Title Up **Commoner 0 → Knight 2★**. Reward → "Reward List", **Total Guild Damage: 1537989**, tiers **500000 and 1000000 Claim**, 2500000 未达成. Claim tier 0 → **`150_2047`** → `22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`, "Rewards" **Archfiend Chest 2, Stamina 20**. Damage Ranking → **`150_2043`** → Leaderboard **one row, Lv.72 stefan 1537989**. `dbdiff`: `items` 1340200 ×2, `guild_money` 0 → 391, nobility (0, 44) → (2, 464); **`energy` 200/152 before and after** (finding 1). | `r9-01-list` to `r9-09-damage-rank`, `dbdiff-r9.txt`, `logcat-r9-*.txt` |
+| 10 | (B2) Three fights → x05028 | **PASS** | Fights 2 and 3 (`22:56:27 ... fight 2 of 3`, `22:58:12 ... fight 3 of 3`) were left through pause → "Exit battle now?" → OK (finding 2: no `150_2051`). Info **Attempts Left 1/3**, then **0/3** and "You have completed today's challenge"; Challenge → float **"Congratulations! You've completed today's Boss chall…"** (x05028); logcat sends only the `150_2037` poll. | `r10-02-pause`, `r10-04-info-1left`, `r10-08-info-0left`, `r10-09-x05028-1s`, `r10-10-4s`, `logcat-r10-x05028.txt` |
+| 11 | (B2) Fresh `prep-k` at E | **PASS** | Login: `merit day 08-12-2026 of player 1 closed: 0 merit, 0 rank mails`. The boss island is drawn; tap → `150_2045` → `150_2046(2)`, **`22:31:19 INFO loa.spardaboss 150_2045 for player 1 refused 334108: no merit on the day before 09-12-2026`**; float **"Your guild did not join Island Conquest yesterday.\nY…"** (a literal `\n`, finding 3), no window. | `r11-01-scene`, `r11-02-tap-1s`, `r11-03-tap-4s`, `logcat-r11-tap.txt` |
+| 12 | (A4b) Mail 100250 at F | **PASS** | `throwaway-q` at Thu 22:20: **`mail 7 (template 100250) delivered to player 1: [[20, 1340200, 2], [2, 0, 20]]`**, `pending fight dropped unapplied` (fight 3's), `boss window 09-12-2026 for player 1 settled: damage 1537989, tiers mailed [1]`: tier 1 (1,000,000, reached and left unclaimed); tier 0 was claimed in row 9. "Demon Lord Invasion Reward": "All members of your Guild QADELETE dealt a total of 1537989 damage…", Archfiend Chest 2, Stamina 20 (not claimed). Second relaunch: no new mail (2 `loa.mail` lines before and after). | `r12-01-city` to `r12-04-relaunch2`, `dbdiff-r12.txt`, `r12-relaunch2.txt` |
+| 13 | (B6) Academy gold donation | **PASS** | `throwaway-g`: Academy → Training Grounds → EXP Bonus → Contribute → Gold Donation 40000 → OK → `5_2463`, `5_2464(11)`, `5_2008(29)` ×2, **`5_2468(4)`**; `10:06:42 INFO loa.guild player 1 donated 40000 (GUILD_TECH_DONATE_GOLD) to tech (11000, 3): level 1 exp 3, +300 guild_money, +300 nobility exp (nobility 0 -> 1, exp 0)`. **"Title Up!" Commoner 0-Star → Knight 1-Star**, "Max HP increased for all Heroes HP +200"; the popup header 0/300 → **0/1,500**. Hall of Merit: **骑士 1★, 0/1500**. `dbdiff`: `gold` −40000, **`guild_money` 0 → 300**, **`nobility_level` 0 → 1**, `guild_techs` +1, `guild_daily` +1. | `r13-05-academy` to `r13-12-hall`, `dbdiff-r13.txt`, `logcat-r13-*.txt` |
+| 14 | (B5) Common banquet | **PASS** | Same copy: Banquet Hall → Common Banquet Host (970) → OK → `5_2437`, `5_2445`; `10:09:05 INFO loa.picnic player 1 opened a mode-1 banquet at grill 2 for 970 diamonds; treasure [(20, 204000, 1), (1, 0, 120000), (20, 1120, 40), (60, 0, 100)]`. `dbdiff`: **`nobility_exp` 0 → 100**, diamond −970, gold +120000, `items`. `grep -c "is not kept"` = **0**. | `r14-02-banquet`, `r14-04-hosted-3s`, `dbdiff-r14.txt`, `logcat-r14-host.txt` |
+| 15 | (B4) Arena 6/5 at nobility 28 | **PASS** (seventh by a hand-made request, deviation 2) | `prep-k28`: Arena → **"Attempts L6f/5"** (6/5, the label overprints). Six fights accepted (`7_3011` ×6: wins 1805 → 1714 → 1199 → 839 → 587 → 410, one loss to 287 at power 130978); the label reads 0/5; `arena.daily_count` 0 → 6. The seventh Challenge: the client shows its own **"Spend 200 Diamonds to buy 1 challenge attempts?"** and sends nothing (Cancel). `fc15.py` (`tools/fake_client.py`'s `Conn`, app force-stopped): **`7_3011 -> 7_3012 ArenaFightRes status 331014`**, `10:25:07 INFO loa.arena 7_3011 for player 1 refused 331014: 6 of 6 fights used`. | `r15-02-arena`, `r15-f6-after`, `r15-f7-1s`, `fc15.log`, `dbdiff-r15.txt`, `logcat-r15-*.txt` |
+| 16 | Relaunch, restart, greps, unanswered ids | **PASS** | After row 6 on `throwaway-k`: force-stop, listener 37736 killed, `db-before-restart.db`, restarted (`server-kd2`, Tue 13:20), relaunch → Docks: `150_2001 ... state 2`; `dbdiff.py`: **`sparda`, `sparda_mines`, `mails` identical**, `players` `energy_at` only (and the trains timer). `grep -cE "Traceback\|ERROR"` = **0** in all 22 `server-*.{err,out}.log`; "undecodable" 0; "no handler" 0. WARNINGs: 40 post-fight `5_2041` guide refusals only. Logcat **`LUA ERROR` 0, `FATAL` 0** in all 32 captures. `unans.py`: 50 ids sent; without an answer key **`150_2059` and `5_2039`**, run 27's list; the Wave 13 ids `150_2037`, `2039`, `2043`, `2045`, `2047`, `2049`, `2051`, `2053`, `2055` all answered by their handlers. | `dbdiff-r16.txt`, `unans-28.txt`, `/c/tmp/loa-run27/unans-27.txt`, the logs above |
+
+Findings (no repo code was changed):
+
+1. **A boss tier's Stamina 20 is dropped when energy is above the level cap**: `spardaboss.py:202`
+   `item.grant_prizes(conn, cfg, pid, prizes, commit=False)` passes no `energy_over_cap`, so
+   `db.add_energy` (`db.py:1166-1188`) keeps 200/152 and adds nothing, while the Rewards panel shows
+   "Stamina 20" (`22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`; `energy` 200 before and
+   after). The same holds for the 100250 mail at claim. This is the server's general cap rule (only the
+   meal prizes pass `over_cap`); whether boss stamina should pass it is the owner's call.
+2. **Leaving a boss fight through pause → "Exit battle now?" sends no `150_2051`**: the fight and its
+   heroes are spent by `150_2049`, the scene is shown at once, and the pending fight is dropped at the
+   next settle after the grace (`pending fight dropped unapplied`, row 12). No retry dialog.
+3. Cosmetic: the 334108 float prints a literal `\n` ("yesterday.\nY…"); the boss-day fight merit (category
+   60 from `150_2051`) does not count to `merit_today` (mining and robbing only, `sparda.py:43-44`), so
+   Wednesday closed with 0 on `prep-kq`; a single grant can raise two levels at once (Commoner 0 →
+   Knight 2★, one `5_2468`); bot cards still read "Guild: None".
+
+Deviations: (1) `prep-kq` ran at Wed 22:45, not 22:30, because it was served after `throwaway-k`'s E
+session (clocks only move forward per copy). (2) Row 15's seventh fight cannot be sent from the client
+(its own buy alert), so `fc15.py` sent an empty `7_3011` to show 331014. (3) Row 3's spawn-2 chest was
+opened by a map-scan swipe that started on it, not by a separate deliberate tap; `s-3-2` shows the chest,
+`s-3-3` the Rewards panel, and the server log the open. (4) Rows 13 and 14 ran on their own copy
+`throwaway-g` (from `prep-k`) so the donation and the banquet do not move row 4's header. (5) Row 10 ran
+on `prep-kq` after row 9; fights 2 and 3 were left through pause to save the 3-minute fights. (6) The
+arena replays were skipped through pause → "Skip battle and view results?". (7) Row 16's restart ran
+after row 6 on `throwaway-k` (Tue 13:20), not at the end. (8) Row 9 left tier 1 unclaimed on purpose so
+row 12 has a tier to mail. (9) Some logcat captures were cleared before a tap, so `150_2015`, `150_2017`
+and `150_2057` are in the server logs but in no capture.
+
+Copies (all in `C:/tmp/loa-run28/`, never served from `data/`): `prep-{k,kb,kq,k28}.db` (`mkprep.log`),
+`throwaway-{kb,k28,g,k,q,k11}.db`, `db-before-*.db`, `db-after-*.db`; `QA-DELETE-ME-*.txt` (11). Logs:
+`server-{kb,k28,g,k,q,kd,kd2,ke,qe,k11,qf}` (`.err.log`/`.out.log`), `logcat-*.txt` (32), `dbdiff-*.txt`,
+`sha1-before.txt`, `sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`, `hcount.log`, `unans-28.txt`,
+`fc15.log`, `rankreward-check.txt`. Helpers as run 27 with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`enter.sh`, `snap.py`, `dbdiff.py`, `pair.py`, `unans.py`; `start.sh` runs `srv/acc_28.py` under
+`timeout`; `stop.sh` kills the listener and the launcher by pid), plus `mkprep.py`, `hcount.py`,
+`evsched.py`, `fight.sh`, `scan.sh`, `fc15.py` and `srv/acc_28.py`. Frames: `C:/tmp/loa-run28/frames/`
+(88 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
