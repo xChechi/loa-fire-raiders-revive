@@ -121,6 +121,10 @@ SIGNUP_LEVEL = 65               # O-W14-20 (h06005, Language_cn.lua:2813)
 MAX_TEAMS = 3                   # gvg000043 最多可创建3只队伍
 POINT_MAX_TEAMS = 30            # O-W14-4
 BOT_MEMBERS = 6                 # O-W14-3
+# A bot team on road r has team id BOT_TEAM_BASE + r (4-6): the client takes a
+# defender whose teamId equals one of the player's (1-MAX_TEAMS) for its own
+# and raises (GVGDataHelp.lua:1001-1016, 1436; run 29 finding 1).
+BOT_TEAM_BASE = MAX_TEAMS
 ENEMY_GUILD_ID = 1_000_000_100  # O-W14-3 (district 1)
 BREAK_GOLD = {TARGET_CRYSTAL: 100000, TARGET_POINT: 50000, TARGET_ANGEL: 80000}  # O-W14-10
 HISTORY_KEEP = 5                # O-W14-19
@@ -558,7 +562,7 @@ def _member(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
     lead = team_bots[0]
     return {"rank": int(rank), "name": lead.nickname, "level": int(lead.level),
             "avatar": int(lead.avatar), "avatar_type": int(lead.avatar_type),
-            "teams": [{"team_id": k + 1, "road": ROADS[k], "power": int(bots.power(b.units)),
+            "teams": [{"team_id": BOT_TEAM_BASE + ROADS[k], "road": ROADS[k], "power": int(bots.power(b.units)),
                        "units": _unit_rows(b.units)} for k, b in enumerate(team_bots)]}
 
 

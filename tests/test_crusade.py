@@ -406,7 +406,7 @@ def test_roll_match_builds_6_members_of_3_teams_around_the_arena_rank(reg, conn,
     assert enemy["name"] == enemy["members"][0]["name"]
     assert enemy["level"] == 30
     for m in enemy["members"]:
-        assert [(t["team_id"], t["road"]) for t in m["teams"]] == [(1, 1), (2, 2), (3, 3)]
+        assert [(t["team_id"], t["road"]) for t in m["teams"]] == [(4, 1), (5, 2), (6, 3)]
         for t in m["teams"]:
             assert t["power"] > 0 and t["units"]
             assert t["units"][0]["type"] == 2 and t["units"][0]["position"] == 0
@@ -419,6 +419,28 @@ def test_roll_match_builds_6_members_of_3_teams_around_the_arena_rank(reg, conn,
     assert battle["points"] == {str(r): {"beaten": [], "score": 0} for r in (1, 2, 3)}
     assert battle["angels"] == {str(r): {"hp": None, "order": 0, "score": 0} for r in (1, 2, 3)}
     assert gid
+
+
+def test_bot_team_ids_never_equal_a_player_team_id(reg, conn, cfg, pid):
+    """Run 29 finding 1: the client (GVGDataHelp.lua:1001-1016) takes a
+    defender whose teamId equals one of the player's own team ids for the
+    player's own team and raises at :1436, so a player owning teams 1-3 got
+    no defender drawn on any point."""
+    guild30(conn, pid)
+    crusade.load(reg, conn, cfg, pid, at(10, 10))
+    for k in range(crusade.MAX_TEAMS):
+        crusade.new_team(conn, cfg, pid, k + 1, team_units(cfg, k))
+    conn.execute("UPDATE crusade_teams SET road = team_id WHERE player_id = ?", (pid,))
+    conn.commit()
+    row, _c, _out = crusade.load(reg, conn, cfg, pid, at(12, 6))
+    own = {int(t["team_id"]) for t in crusade.teams(conn, pid)}
+    assert own == {1, 2, 3}
+    enemy_camp = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_ENEMY)
+    for road in crusade.ROADS:
+        msg = crusade.point_info(reg, cfg, conn, pid, row, enemy_camp, road)
+        ids = [t.teamId for t in msg.teams]
+        assert len(ids) == crusade.BOT_MEMBERS
+        assert not set(ids) & own, (road, ids)
 
 
 def test_roll_match_unranked_takes_the_bottom(conn, pid):
