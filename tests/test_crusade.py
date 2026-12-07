@@ -132,7 +132,8 @@ def _enemy(power=30000, members=crusade.BOT_MEMBERS):
     for m in range(1, members + 1):
         ms.append({"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1,
                    "avatar_type": 2,
-                   "teams": [{"team_id": t, "road": t, "power": power, "units": []}
+                   "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t, "power": power,
+                              "units": []}
                              for t in crusade.ROADS]})
     return {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
             "members": ms}
@@ -607,7 +608,7 @@ def test_point_kill_scores_and_breaks(cfg):
     battle = crusade.new_battle(cfg, 10)
     out = []
     for m in enemy["members"]:
-        out.append(crusade.point_kill(cfg, battle, enemy, 1, m["rank"], 1))
+        out.append(crusade.point_kill(cfg, battle, enemy, 1, m["rank"], crusade.BOT_TEAM_BASE + 1))
     assert [o["score"] for o in out[:5]] == [250 + 666] * 5
     assert out[5]["score"] == 5500 - 5 * 916
     assert [o["broken"] for o in out] == [False] * 5 + [True]
@@ -616,9 +617,10 @@ def test_point_kill_scores_and_breaks(cfg):
     assert crusade.point_broken(battle, enemy, 1)
     assert not crusade.point_broken(battle, enemy, 2)
     with pytest.raises(ValueError):
-        crusade.point_kill(cfg, battle, enemy, 1, 1801, 1)
+        crusade.point_kill(cfg, battle, enemy, 1, 1801, crusade.BOT_TEAM_BASE + 1)
     with pytest.raises(KeyError):
-        crusade.point_kill(cfg, battle, enemy, 1, 1801, 2)  # team 2 stands on road 2
+        # bot team BOT_TEAM_BASE + 2 stands on road 2
+        crusade.point_kill(cfg, battle, enemy, 1, 1801, crusade.BOT_TEAM_BASE + 2)
 
 
 def test_point_kill_reads_member_power(cfg, monkeypatch):
@@ -626,7 +628,7 @@ def test_point_kill_reads_member_power(cfg, monkeypatch):
     monkeypatch.setattr(crusade, "member_power",
                         lambda e, rank, tid: 50000 if rank == 1801 else 10000)
     battle = crusade.new_battle(cfg, 10)
-    first = crusade.point_kill(cfg, battle, enemy, 2, 1801, 2)
+    first = crusade.point_kill(cfg, battle, enemy, 2, 1801, crusade.BOT_TEAM_BASE + 2)
     assert first["score"] == 250 + 4000 * 50000 // 100000
     assert first["exploit"] == 40
 
@@ -812,7 +814,7 @@ def test_report_teams_build_and_save(reg, conn, cfg, pid):
     rows, bot_power = _bot_rows(reg, cfg, conn, pid)
     enemy = _enemy()
     enemy["members"][0]["teams"][0]["units"] = rows
-    units = crusade.defender_units(reg, enemy, 1801, 1)
+    units = crusade.defender_units(reg, enemy, 1801, crusade.BOT_TEAM_BASE + 1)
     assert [int(x.position) for x in units] == [int(r["position"]) for r in rows]
     won = crusade.point_report_team(reg, units, True, enemy["members"][0])
     lost = crusade.point_report_team(reg, units, False, enemy["members"][0])
@@ -869,13 +871,13 @@ def test_bot_team_info_lists_and_beaten(reg, conn, cfg, pid):
     rows, _p = _bot_rows(reg, cfg, conn, pid)
     enemy = _enemy()
     enemy["members"][2]["teams"][1]["units"] = rows
-    msg = crusade.bot_team_info(reg, enemy, 1803, 2, False)
+    msg = crusade.bot_team_info(reg, enemy, 1803, crusade.BOT_TEAM_BASE + 2, False)
     assert (msg.teamId, msg.guid.L32, msg.name, msg.road) == (
-        2, crusade.bots.BOT_OBJ_BASE + 1803, "bot3", 2)
+        crusade.BOT_TEAM_BASE + 2, crusade.bots.BOT_OBJ_BASE + 1803, "bot3", 2)
     assert list(msg.angel_fight_times) == [0, 0, 0] and len(msg.buy_fight_times) == 5
     assert msg.units[0].id.H32 == 2 and msg.units[0].position == 0
     assert len(msg.unit_stats) == len(msg.units) and not msg.defence_fail
-    hit = crusade.bot_team_info(reg, enemy, 1803, 2, True)
+    hit = crusade.bot_team_info(reg, enemy, 1803, crusade.BOT_TEAM_BASE + 2, True)
     assert hit.defence_fail and all(s.died for s in hit.unit_stats)
 
 
@@ -955,7 +957,7 @@ def test_defender_cards_carry_the_merit_prize_and_the_finisher(reg, conn, cfg, p
     battle["crystal"]["hp"] = 0
     row = _joined_row(conn, cfg, pid, battle=battle)
     enemy = crusade.enemy_of(row)
-    crusade.point_kill(cfg, battle, enemy, 1, 1802, 1)
+    crusade.point_kill(cfg, battle, enemy, 1, 1802, crusade.BOT_TEAM_BASE + 1)
     crusade.save_battle(conn, pid, battle)
     row = _row(conn, pid)
     k = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_ENEMY)
@@ -992,7 +994,7 @@ def test_camp_stats_follow_the_pushes(reg, conn, cfg, pid):
     assert [msg.point_1_stat, msg.point_2_stat, msg.point_3_stat] == [1, 1, 1]
     enemy = crusade.enemy_of(row)
     for m in enemy["members"]:
-        crusade.point_kill(cfg, battle, enemy, 1, m["rank"], 1)
+        crusade.point_kill(cfg, battle, enemy, 1, m["rank"], crusade.BOT_TEAM_BASE + 1)
     crusade.activate_angel(battle, 1)
     crusade.save_battle(conn, pid, battle)
     msg = view()

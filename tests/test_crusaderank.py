@@ -122,7 +122,8 @@ def _dump(conn, table):
 def _enemy():
     """A hand-written bot guild snapshot: 6 members x 3 teams (no bots.bot)."""
     ms = [{"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1, "avatar_type": 2,
-           "teams": [{"team_id": t, "road": t, "power": 30000, "units": []}
+           "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t, "power": 30000,
+                      "units": []}
                      for t in crusade.ROADS]} for m in range(1, crusade.BOT_MEMBERS + 1)]
     return {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
             "members": ms}
@@ -133,7 +134,7 @@ def _battle(cfg):
     the 上路 goddess not yet activated but the 下路 one activated first."""
     b = crusade.new_battle(cfg, 10)
     b["crystal"].update(hp=0, score=1000)
-    b["points"]["1"] = {"beaten": [[1801, 1]], "score": 916}
+    b["points"]["1"] = {"beaten": [[1801, crusade.BOT_TEAM_BASE + 1]], "score": 916}
     b["angels"]["3"]["order"] = 1
     return b
 

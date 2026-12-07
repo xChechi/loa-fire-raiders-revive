@@ -173,7 +173,8 @@ def _enemy(power=30000):
     for m in range(1, crusade.BOT_MEMBERS + 1):
         ms.append({"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1,
                    "avatar_type": 2,
-                   "teams": [{"team_id": t, "road": t, "power": power, "units": []}
+                   "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t, "power": power,
+                              "units": []}
                              for t in crusade.ROADS]})
     return {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
             "members": ms}
@@ -408,7 +409,7 @@ def test_point_own_and_enemy(reg, hs, session, conn, pid, cfg, clock):
 def test_point_enemy_beaten_defender_is_marked(reg, hs, session, conn, pid, cfg, clock):
     guild30(conn, pid)
     battle = crusade.new_battle(cfg, 10)
-    battle["points"]["3"]["beaten"] = [[1801, 3]]
+    battle["points"]["3"]["beaten"] = [[1801, crusade.BOT_TEAM_BASE + 3]]
     _joined_row(conn, cfg, pid, battle=battle)
     dispatch(conn, cfg, pid, 1, 3)
     clock.t = at(13, 12)

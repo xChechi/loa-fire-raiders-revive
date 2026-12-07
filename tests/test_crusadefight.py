@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 ANGELS = (500000, 600000, 700000)
 R = "2026-12-07"            # the reference round: Mon 07-12 00:00 to Mon 14-12 00:00
+BOT = crusade.BOT_TEAM_BASE  # bot team on road r has team id BOT + r (4-6)
 
 
 def at(day: int, hour: int, minute: int = 0, month: int = 12) -> int:
@@ -124,7 +125,7 @@ def _enemy(rows, power=30000):
     for m in range(1, crusade.BOT_MEMBERS + 1):
         ms.append({"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1,
                    "avatar_type": 2,
-                   "teams": [{"team_id": t, "road": t, "power": power, "units": rows}
+                   "teams": [{"team_id": BOT + t, "road": t, "power": power, "units": rows}
                              for t in crusade.ROADS]})
     return {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
             "members": ms}
@@ -278,7 +279,7 @@ def test_handler_keys(hs):
 def test_challenge_lists_the_defender_full_hp(reg, hs, session, conn, cfg, pid, bot_rows):
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
     res = _call(reg, hs, session, (152, 2029), target=1, road=1,
-                defender=_guid(reg, bots.BOT_OBJ_BASE + 1803), defender_team_id=1)
+                defender=_guid(reg, bots.BOT_OBJ_BASE + 1803), defender_team_id=BOT + 1)
     assert session.reply_status == 0
     assert len(res.units) == len(bot_rows) and len(res.unit_stats) == len(bot_rows)
     assert res.units[0].id.H32 == 2 and res.units[0].position == 0
@@ -291,16 +292,17 @@ def test_challenge_lists_the_defender_full_hp(reg, hs, session, conn, cfg, pid, 
 def test_challenge_before_the_crystal_falls_338101(reg, hs, session, conn, cfg, pid, bot_rows):
     _setup(conn, cfg, pid, bot_rows)
     res = _call(reg, hs, session, (152, 2029), target=1, road=1,
-                defender=_guid(reg, bots.BOT_OBJ_BASE + 1801), defender_team_id=1)
+                defender=_guid(reg, bots.BOT_OBJ_BASE + 1801), defender_team_id=BOT + 1)
     assert session.reply_status == 338101 and len(res.units) == 0
 
 
 def test_challenge_bad_requests_338101(reg, hs, session, conn, cfg, pid, bot_rows):
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
     cases = [dict(target=0, road=1), dict(target=1, road=4),
-             dict(target=1, road=1, defender=_guid(reg, bots.BOT_OBJ_BASE + 1), defender_team_id=1),
+             dict(target=1, road=1, defender=_guid(reg, bots.BOT_OBJ_BASE + 1),
+                  defender_team_id=BOT + 1),
              dict(target=1, road=1, defender=_guid(reg, bots.BOT_OBJ_BASE + 1801),
-                  defender_team_id=2)]       # team 2 stands on road 2
+                  defender_team_id=BOT + 2)]       # bot team BOT + 2 stands on road 2
     for fields in cases:
         _call(reg, hs, session, (152, 2029), **fields)
         assert session.reply_status == 338101, fields
@@ -311,10 +313,10 @@ def test_defender_from_another_district_338101(reg, hs, session, conn, cfg, pid,
     other = reg.message_class("ClientUint64")(H32=crusade.DISTRICT + 1,
                                               L32=bots.BOT_OBJ_BASE + 1801)
     res = _call(reg, hs, session, (152, 2029), target=1, road=1, defender=other,
-                defender_team_id=1)
+                defender_team_id=BOT + 1)
     assert session.reply_status == 338101 and len(res.units) == 0
     _call(reg, hs, session, (152, 2031), target=1, road=1, attacker_team_id=1,
-          units=team_units(cfg, 0), defender=other, defender_team_id=1)
+          units=team_units(cfg, 0), defender=other, defender_team_id=BOT + 1)
     assert session.reply_status == 338101
     assert _team(conn, pid)["point_times"] == 2
     assert _battle(conn, pid)["points"]["1"]["beaten"] == []
@@ -324,10 +326,10 @@ def test_challenge_beaten_338086(reg, hs, session, conn, cfg, pid, bot_rows):
     battle = _break_roads(cfg, _dead_crystal(cfg), bot_rows, [1], but=1)
     _setup(conn, cfg, pid, bot_rows, battle=battle)
     _call(reg, hs, session, (152, 2029), target=1, road=1,
-          defender=_guid(reg, bots.BOT_OBJ_BASE + 1801), defender_team_id=1)
+          defender=_guid(reg, bots.BOT_OBJ_BASE + 1801), defender_team_id=BOT + 1)
     assert session.reply_status == 338086
     _call(reg, hs, session, (152, 2029), target=1, road=1,
-          defender=_guid(reg, bots.BOT_OBJ_BASE + 1806), defender_team_id=1)
+          defender=_guid(reg, bots.BOT_OBJ_BASE + 1806), defender_team_id=BOT + 1)
     assert session.reply_status == 0
 
 
@@ -493,34 +495,58 @@ def test_point_win_beats_the_defender_and_pushes_2040(reg, hs, session, conn, cf
                                                       bot_rows, monkeypatch):
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 1)
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
-    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1802, dtid=1)
+    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1802, dtid=BOT + 1)
     assert session.reply_status == 0
     assert res.fight_result == 1 and getattr(res, "break") is False and res.damage == 0
     assert res.point == 250 + 666
     assert [(p.category, p.amount) for p in res.prizes] == []    # floor(1 x 0.0008) = 0
     assert res.point_info.point_idx == 1 and res.point_info.rest_teams == 5
     assert [t.defence_fail for t in res.point_info.teams].count(True) == 1
-    assert _battle(conn, pid)["points"]["1"]["beaten"] == [[1802, 1]]
+    assert _battle(conn, pid)["points"]["1"]["beaten"] == [[1802, BOT + 1]]
     row = _row(conn, pid)
     assert (row["kills"], row["exploit"]) == (1, 0)
     assert _team(conn, pid)["point_times"] == 1 and _team(conn, pid)["dead"] == 0
     assert _keys(session) == [(152, 2040), (152, 2042)]
     die, = _push(session, (152, 2040))
     assert (die.guild_id.L32, die.guid.L32, die.team_id, die.road) == (
-        crusade.ENEMY_GUILD_ID, bots.BOT_OBJ_BASE + 1802, 1, 1)
+        crusade.ENEMY_GUILD_ID, bots.BOT_OBJ_BASE + 1802, BOT + 1, 1)
     gp, = _push(session, (152, 2042))
     assert gp.point == 1000 + 916
+
+
+def test_point_win_on_road_1_while_owning_teams_1_to_3(reg, hs, session, conn, cfg, pid,
+                                                      bot_rows, monkeypatch):
+    """Run 29: the player owns teams 1, 2 and 3 (team k on road k) and wins a
+    point fight against the bot team on road 1; the fight resolves against bot
+    team BOT + 1, and the player's own team id 1 is no defender."""
+    monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 1)
+    _setup(conn, cfg, pid, bot_rows, teams=3, battle=_dead_crystal(cfg))
+    assert [int(t["team_id"]) for t in crusade.teams(conn, pid)] == [1, 2, 3]
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    assert session.reply_status == 338101                    # 1 is the player's own team
+    assert _battle(conn, pid)["points"]["1"]["beaten"] == []
+    session.outbox.clear()
+    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
+    assert session.reply_status == 0 and res.fight_result == 1
+    assert _battle(conn, pid)["points"]["1"]["beaten"] == [[1801, BOT + 1]]
+    die, = _push(session, (152, 2040))
+    assert (die.guild_id.L32, die.guid.L32, die.team_id, die.road) == (
+        crusade.ENEMY_GUILD_ID, bots.BOT_OBJ_BASE + 1801, BOT + 1, 1)
+    assert [(t["team_id"], t["road"], t["dead"]) for t in
+            conn.execute("SELECT * FROM crusade_teams WHERE player_id = ? ORDER BY team_id",
+                         (pid,))] == [(1, 1, 0), (2, 2, 0), (3, 3, 0)]
+    assert _team(conn, pid)["point_times"] == 1
 
 
 def test_point_win_pays_exploit_by_defender_power(reg, hs, session, conn, cfg, pid, bot_rows,
                                                   monkeypatch):
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 1000)
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
-    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
     assert [(p.category, p.amount) for p in res.prizes] == []    # floor(1000 x 0.0008) = 0
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 2500)
     session.outbox.clear()
-    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1802, dtid=1)
+    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1802, dtid=BOT + 1)
     assert session.reply_status == 0 and res.fight_result == 1
     # floor(2500 x 0.0008) = 2
     assert [(p.category, p.refer, p.amount) for p in res.prizes] == [(74, 0, 2)]
@@ -531,7 +557,7 @@ def test_point_win_pays_exploit_by_defender_power(reg, hs, session, conn, cfg, p
 def test_point_loss_marks_the_team_dead(reg, hs, session, conn, cfg, pid, bot_rows, monkeypatch):
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 10 ** 9)
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
-    res = _fight(reg, hs, session, cfg, 1, road=2, rank=1801, dtid=2)
+    res = _fight(reg, hs, session, cfg, 1, road=2, rank=1801, dtid=BOT + 2)
     assert session.reply_status == 0
     assert res.fight_result == 0 and res.point == 0 and len(res.prizes) == 0
     assert res.HasField("point_info") and res.point_info.rest_teams == 6
@@ -548,30 +574,30 @@ def test_point_loss_marks_the_team_dead(reg, hs, session, conn, cfg, pid, bot_ro
 def test_dead_team_338076(reg, hs, session, conn, cfg, pid, bot_rows, monkeypatch):
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 10 ** 9)
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
     assert session.reply_status == 338076
     assert _team(conn, pid)["point_times"] == 1
     crusade.team_state(conn, pid, 1, dead=0, point_times=0)
     conn.commit()
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
     assert session.reply_status == 338076
 
 
 def test_point_codes(reg, hs, session, conn, cfg, pid, bot_rows):
     _setup(conn, cfg, pid, bot_rows)
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
     assert session.reply_status == 338101                    # the crystal stands
     battle = _break_roads(cfg, _dead_crystal(cfg), bot_rows, [1, 2], but=1)
     crusade.save_battle(conn, pid, battle)
     conn.commit()
-    _fight(reg, hs, session, cfg, 1, road=2, rank=1801, dtid=2)
+    _fight(reg, hs, session, cfg, 1, road=2, rank=1801, dtid=BOT + 2)
     assert session.reply_status == 338106                    # road 2 broken
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 1)
     assert session.reply_status == 338086                    # beaten
-    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=3)
-    assert session.reply_status == 338101                    # team 3 stands on road 3
-    _fight(reg, hs, session, cfg, 1, road=0, rank=1801, dtid=1)
+    _fight(reg, hs, session, cfg, 1, road=1, rank=1801, dtid=BOT + 3)
+    assert session.reply_status == 338101                    # bot team BOT + 3 stands on road 3
+    _fight(reg, hs, session, cfg, 1, road=0, rank=1801, dtid=BOT + 1)
     assert session.reply_status == 338101
     _fight(reg, hs, session, cfg, 3, road=1)
     assert session.reply_status == 338101
@@ -582,7 +608,7 @@ def test_sixth_kill_breaks_the_road_activates_its_goddess(reg, hs, session, conn
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 1)
     battle = _break_roads(cfg, _dead_crystal(cfg), bot_rows, [1], but=1)
     _setup(conn, cfg, pid, bot_rows, battle=battle)
-    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1806, dtid=1)
+    res = _fight(reg, hs, session, cfg, 1, road=1, rank=1806, dtid=BOT + 1)
     assert session.reply_status == 0
     assert getattr(res, "break") is True and res.point == 5500 - 5 * 916
     b = _battle(conn, pid)
@@ -649,7 +675,7 @@ def test_fight_res_sets_break_damage_point_and_point_info(reg, hs, session, conn
                                                           bot_rows, monkeypatch):
     monkeypatch.setattr(crusade, "member_power", lambda e, rank, tid: 10 ** 9)
     _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
-    res = _fight(reg, hs, session, cfg, 1, road=3, rank=1801, dtid=3)
+    res = _fight(reg, hs, session, cfg, 1, road=3, rank=1801, dtid=BOT + 3)
     for f in ("fight_result", "reporter_id", "break", "damage", "point", "point_info"):
         assert res.HasField(f), f
     assert getattr(res, "break") is False and res.damage == 0 and res.point == 0

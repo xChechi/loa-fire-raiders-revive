@@ -172,7 +172,8 @@ def _ids(session):
 def _enemy(power=30000):
     """A hand-written bot guild snapshot: 6 members x 3 teams (no bots.bot)."""
     ms = [{"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1, "avatar_type": 2,
-           "teams": [{"team_id": t, "road": t, "power": power, "units": []}
+           "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t, "power": power,
+                      "units": []}
                      for t in crusade.ROADS]}
           for m in range(1, crusade.BOT_MEMBERS + 1)]
     return {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
@@ -500,13 +501,13 @@ def test_query_own_teams_list_lengths(reg, hs, session, conn, cfg, pid):
 
 def test_query_bot_member_teams(reg, hs, session, conn, cfg, pid, clock):
     battle = crusade.new_battle(cfg, 10)
-    battle["points"]["2"]["beaten"] = [[1803, 2]]
+    battle["points"]["2"]["beaten"] = [[1803, crusade.BOT_TEAM_BASE + 2]]
     _joined_row(conn, cfg, pid, battle=battle)
     clock.t = READY
     res = _query(reg, hs, session, crusade.bots.BOT_OBJ_BASE + 1803)
     assert session.reply_status == 0
     assert [(t.teamId, t.road, t.name) for t in res.teams] == [
-        (1, 1, "bot3"), (2, 2, "bot3"), (3, 3, "bot3")]
+        (crusade.BOT_TEAM_BASE + r, r, "bot3") for r in crusade.ROADS]
     assert [t.defence_fail for t in res.teams] == [False, True, False]
     assert all(t.guid.L32 == crusade.bots.BOT_OBJ_BASE + 1803 for t in res.teams)
     assert all(len(t.buy_fight_times) == 5 for t in res.teams)
