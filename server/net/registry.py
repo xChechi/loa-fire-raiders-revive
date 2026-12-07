@@ -30,7 +30,10 @@ class Registry:
     def message_class(self, name: str) -> type:
         cached = self._cache.get(name)
         if cached is None:
-            descriptor = self.pool.FindMessageTypeByName(name)
+            try:
+                descriptor = self.pool.FindMessageTypeByName(name)
+            except KeyError as exc:
+                raise KeyError(f"no message type {name!r} in allProtos.pb") from exc
             cached = message_factory.GetMessageClass(descriptor)
             self._cache[name] = cached
         return cached
