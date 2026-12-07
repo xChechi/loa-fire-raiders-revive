@@ -16,7 +16,8 @@ from datetime import date, datetime
 from server import db
 from server.config import Config
 from server.modules import (
-    activity, angeltrial, arena, checkin, level, magicgroup, spardaworld, tourmaster,
+    activity, angeltrial, arena, checkin, crusadeworld, level, magicgroup, spardaworld,
+    tourmaster,
 )
 from server.net.registry import Registry
 from server.net.server import Handler, Session
@@ -172,6 +173,10 @@ def handlers(
         # The island mines' output mails 100280 (plan B2 Wave 12); a no-op
         # without a sparda row. It only settles, never rolls the bot snapshot.
         spardaworld.settle_at_login(registry, conn, cfg, player_id, now_of())
+        # The crusade round's result and rank mails 101070/101090 and 101080
+        # (plan B2 Wave 14); a no-op without a crusade row. It only settles,
+        # never rolls a round or a match.
+        crusadeworld.settle_at_login(registry, conn, cfg, player_id, now_of())
 
     def login(session: Session, req):
         # STATUS_NO_ROLE never reaches the client's gate, so the server creates
