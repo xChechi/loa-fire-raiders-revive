@@ -6,7 +6,8 @@ same numbers as drop_base.drop_type: 1 gold, 2 energy, 9 diamond, 11 player xp,
 goddess-trial coin; Wave 3 adds 21 signet, 61 artifact smelt essence, 70
 gve_money (blessing decompose), 75 signet essence and 86 pet money; Wave 5
 adds 55 toparena_money and 59 guild_money; Wave 13 adds 60 guild merit 功勋,
-the nobility exp (nobility.add, announced with 5_2468 on a level-up). The
+the nobility exp (nobility.add, announced with 5_2468 on a level-up); Wave 14
+adds 74 公会争霸战功 crusade_point. The
 ones this server can actually apply are below; any other one raises, because a reward that silently
 shrinks is worse than a crash in a log Stefan reads.
 
@@ -56,6 +57,7 @@ CATEGORY_GUILD_MONEY = 59      # COST_SOCIATYSHOP_TYPE 公会代币 (ClientPlaye
 CATEGORY_CROSS_MONEY = 72  # COST_CROSS_SERVER 个人跨服积分赛代币 (ClientPlayer.lua:159, 670-671)
 CATEGORY_CROSS_RISE_MONEY = 73  # COST_CROSS_SERVER_RISE (ClientPlayer.lua:160, 672-673)
 CATEGORY_MAGIC_MONEY = 79  # COST_CROSS_PVP 巅峰赛代币 (ClientPlayer.lua:86, 168, 678-679)
+CATEGORY_CRUSADE_POINT = 74  # COST_GVG_TYPE 公会争霸战功 (ClientPlayer.lua:81, 161, 446-447, 674-675)
 CATEGORY_GUILD_EXPLOIT = nobility.CATEGORY  # 60 GUILD_XZ_TYPE 功勋 (ClientPlayer.lua:200)
 
 # The players column (and ClientPlayer / notify field) each coin lands on,
@@ -67,7 +69,7 @@ COIN_FIELDS = {
     CATEGORY_DEVIL_MONEY: "devil_money",
     CATEGORY_TOPARENA_MONEY: "toparena_money", CATEGORY_GUILD_MONEY: "guild_money",
     CATEGORY_CROSS_MONEY: "cross_money", CATEGORY_CROSS_RISE_MONEY: "cross_rise_money",
-    CATEGORY_MAGIC_MONEY: "magic_money",
+    CATEGORY_MAGIC_MONEY: "magic_money", CATEGORY_CRUSADE_POINT: "crusade_point",
 }
 
 STATUS_SIGNET_BAG_FULL = 338114  # language.db 印记数量达到上限，请先去清理
@@ -89,7 +91,7 @@ KNOWN_CATEGORIES = frozenset({
     CATEGORY_PET_MONEY, CATEGORY_GVE_MONEY, CATEGORY_ARTIFACT_SMELT,
     CATEGORY_DEVIL_MONEY, CATEGORY_TOPARENA_MONEY, CATEGORY_GUILD_MONEY,
     CATEGORY_CROSS_MONEY, CATEGORY_CROSS_RISE_MONEY, CATEGORY_MAGIC_MONEY,
-    CATEGORY_GUILD_EXPLOIT,
+    CATEGORY_GUILD_EXPLOIT, CATEGORY_CRUSADE_POINT,
 })
 
 

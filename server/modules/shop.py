@@ -55,6 +55,7 @@ STATUS_NOT_ENOUGH_ANGEL_COIN = 327946  # language.db 女神代币不足
 STATUS_NOT_ENOUGH_CROSS_MONEY = 338033  # language.db 个人跨服战积分赛代币不足
 STATUS_NOT_ENOUGH_CROSS_RISE_MONEY = 338036  # language.db 个人跨服战大师赛代币不足
 STATUS_RANK_LOCKED = 338032          # language.db 条件未达到,无法购买
+STATUS_NOT_ENOUGH_CRUSADE_POINT = 338091  # language.db 公会争霸战功不足
 
 OP_REFRESH = 2
 NO_DISCOUNT = 100
@@ -90,6 +91,11 @@ CHAPTER_DIVINE_RUINS = 8   # chapter_info.type every unlock_chapter belongs to
 # players.magic_money, short 327942 (no language.db code names the coin); the
 # top 4 of an edition buy magic.discount_left rows at magic.discount_pct until
 # magic.discount_until (O-W11-9), read by SQL, never through a magic module.
+# Wave 14 B6 adds store 19 GVG随机商店 (AllShopUI.STORE_TPYE_GVG, funId 60030,
+# costType 74, AllShopUI.lua:40, 163-167, 476-482): all 124 rows cost type 74
+# 战功, players.crusade_point, short 338091; its refresh stays in diamonds.
+# Its sibling tab 20 本周热点商店 has no store_info row and still answers
+# 327681 (O-W14-17).
 CURRENCY_GOLD = item.CATEGORY_GOLD
 CURRENCY_DIAMOND = item.CATEGORY_DIAMOND
 CURRENCY_FIELDS = {
@@ -106,6 +112,7 @@ CURRENCY_FIELDS = {
     item.CATEGORY_CROSS_MONEY: "cross_money",
     item.CATEGORY_CROSS_RISE_MONEY: "cross_rise_money",
     item.CATEGORY_MAGIC_MONEY: "magic_money",
+    item.CATEGORY_CRUSADE_POINT: "crusade_point",
 }
 SHORT_STATUS = {
     CURRENCY_GOLD: STATUS_NOT_ENOUGH_GOLD,
@@ -121,6 +128,7 @@ SHORT_STATUS = {
     item.CATEGORY_CROSS_MONEY: STATUS_NOT_ENOUGH_CROSS_MONEY,
     item.CATEGORY_CROSS_RISE_MONEY: STATUS_NOT_ENOUGH_CROSS_RISE_MONEY,
     item.CATEGORY_MAGIC_MONEY: STATUS_NOT_ENOUGH_ITEMS,
+    item.CATEGORY_CRUSADE_POINT: STATUS_NOT_ENOUGH_CRUSADE_POINT,
 }
 MASTER_RANK_STORES = (16, 18)  # AllShopUI.STORE_TPYE_CROSSLADDER(2), AllShopUI.lua:38, 40
 MAGIC_STORE = 22  # AllShopUI.STORE_TPYE_CROSS_PVP, AllShopUI.lua:43

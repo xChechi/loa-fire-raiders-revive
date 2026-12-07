@@ -576,6 +576,38 @@ CREATE TABLE IF NOT EXISTS sparda_mines (
     settled       INTEGER NOT NULL DEFAULT 0   -- 1 once mail 100280 went out; 2 cancelled
 );
 CREATE UNIQUE INDEX IF NOT EXISTS sparda_mines_open ON sparda_mines(player_id, island) WHERE settled = 0;  -- Wave 12 A3a (pre-flight 03-12-2026): one open mine per island
+-- Wave 14 A2, O-W14-1..21
+CREATE TABLE IF NOT EXISTS crusade (
+    player_id   INTEGER PRIMARY KEY,
+    round       TEXT    NOT NULL DEFAULT '',   -- ISO Monday of the round (O-W14-1)
+    seed        INTEGER NOT NULL DEFAULT 0,    -- players.arena_seed at the match roll (O-W14-3)
+    joined      INTEGER NOT NULL DEFAULT 0,    -- 1 when the match roll found a dispatched team (O-W14-2)
+    number      INTEGER NOT NULL DEFAULT 0,    -- rounds joined, this one included (O-W14-19)
+    enemy       TEXT    NOT NULL DEFAULT '{}', -- JSON {"id", "name", "level", "crystal_level", "members": 6 x {"rank", "name", "level", "avatar", "avatar_type", "teams": 3 x {"team_id", "road", "power", "units": [unit rows]}}} (O-W14-3, O-W14-5)
+    battle      TEXT    NOT NULL DEFAULT '{}', -- JSON {"level", "own_level", "crystal": {"hp", "score"}, "points": {"1".."3": {"beaten": [[rank, team_id]], "score"}}, "angels": {"1".."3": {"hp", "order", "score"}}, "fights"} (O-W14-5..8); goddess hp None = full at its order; read through angel_hp/monster_info
+    exploit     INTEGER NOT NULL DEFAULT 0,    -- 战功 of this round (O-W14-9)
+    kills       INTEGER NOT NULL DEFAULT 0,    -- defender teams beaten this round
+    last_fight  INTEGER NOT NULL DEFAULT 0,    -- unix of the last fight
+    settled     INTEGER NOT NULL DEFAULT 0,    -- 1 once 101070/101090 (and 101080) went out (O-W14-11)
+    history     TEXT    NOT NULL DEFAULT '[]', -- JSON last HISTORY_KEEP joined rounds (O-W14-19)
+    angel_level INTEGER NOT NULL DEFAULT 0,    -- trained goddess level (O-W14-15)
+    angel_xp    INTEGER NOT NULL DEFAULT 0,    -- progress inside the level
+    donate_day  TEXT    NOT NULL DEFAULT '',   -- db.day_key(5) of the last donation (settled 9)
+    matched     INTEGER NOT NULL DEFAULT 0,    -- 1 once roll_match ran for this round, joined or not (pre-flight 07-12-2026)
+    last        TEXT    NOT NULL DEFAULT '{}'  -- JSON snapshot of the finished round, read in Rest: {joined, scores and maxima, exploit, kills, last_fight, enemy name, guild_point} (pre-flight 07-12-2026)
+);
+CREATE TABLE IF NOT EXISTS crusade_teams (
+    player_id     INTEGER NOT NULL,
+    team_id       INTEGER NOT NULL,            -- 1..3, never 0 (0 = new team on the wire)
+    units         TEXT    NOT NULL DEFAULT '[0,0,0,0,0,0,0]',  -- [goddess, hero x 6]
+    road          INTEGER NOT NULL DEFAULT 0,  -- 0 idle, 1-3 上/中/下
+    dead          INTEGER NOT NULL DEFAULT 0,  -- 1 after a lost point fight, until 152_2045 (O-W14-6, 14)
+    crystal_times INTEGER NOT NULL DEFAULT 0,  -- fight times left (O-W14-13)
+    point_times   INTEGER NOT NULL DEFAULT 0,
+    angel_times   TEXT    NOT NULL DEFAULT '[0,0,0]',
+    buys          TEXT    NOT NULL DEFAULT '[0,0,0,0,0]',      -- crystal, point, goddess 1-3
+    PRIMARY KEY (player_id, team_id)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -849,6 +881,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("sparda", "rank_merit", "INTEGER NOT NULL DEFAULT 0"),       # its merit
     ("sparda", "boss", "TEXT NOT NULL DEFAULT '{}'"),             # JSON {"window", "joined", "guild_rank", "fights", "damage", "prize", "heroes", "angels", "pending", "mailed", "merits"} (O-W13-6..8); "merits" = {day: merit} for the last 4 closed days (pre-flight 04-12-2026)
     ("sparda", "events", "TEXT NOT NULL DEFAULT '{}'"),           # JSON {"day", "opened": [ids]} (O-W13-10)
+    # Wave 14 A2, settled 11: 战功 (category 74 COST_GVG_TYPE, ClientPlayer.crusade_point field 59), ClientPlayer.lua:81, 161, 446-447, 674-675.
+    ("players", "crusade_point", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

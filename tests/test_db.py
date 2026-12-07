@@ -1862,3 +1862,132 @@ def test_wave12_world_migrates_without_loss(tmp_path) -> None:
     have = _columns(conn, "sparda")
     assert {"merit_day", "merit_today", "rank_day", "rank_merit", "boss", "events"} <= set(have)
     conn.close()
+
+
+# --- Wave 14 A2, the crusade tables and coin 74 (plan B2 Wave 14, "Schema change")
+CRUSADE_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL; player_id is the primary key
+    "round": ("TEXT", "''"), "seed": ("INTEGER", "0"), "joined": ("INTEGER", "0"),
+    "number": ("INTEGER", "0"), "enemy": ("TEXT", "'{}'"), "battle": ("TEXT", "'{}'"),
+    "exploit": ("INTEGER", "0"), "kills": ("INTEGER", "0"),
+    "last_fight": ("INTEGER", "0"), "settled": ("INTEGER", "0"),
+    "history": ("TEXT", "'[]'"), "angel_level": ("INTEGER", "0"),
+    "angel_xp": ("INTEGER", "0"), "donate_day": ("TEXT", "''"),
+    "matched": ("INTEGER", "0"), "last": ("TEXT", "'{}'"),
+}
+
+CRUSADE_TEAM_COLUMNS = {
+    # name: (type, default) -- every column NOT NULL; (player_id, team_id) is the key
+    "player_id": ("INTEGER", None), "team_id": ("INTEGER", None),
+    "units": ("TEXT", "'[0,0,0,0,0,0,0]'"), "road": ("INTEGER", "0"),
+    "dead": ("INTEGER", "0"), "crystal_times": ("INTEGER", "0"),
+    "point_times": ("INTEGER", "0"), "angel_times": ("TEXT", "'[0,0,0]'"),
+    "buys": ("TEXT", "'[0,0,0,0,0]'"),
+}
+
+
+def test_crusade_tables_exist(tmp_path) -> None:
+    """Plan B2 Wave 14 A2, O-W14-1..21: one crusade row per player and up to
+    three crusade_teams rows; every column NOT NULL with its default, both
+    primary keys."""
+    conn = connect(tmp_path / "player.db")
+    c = _columns(conn, "crusade")
+    assert set(c) == {"player_id"} | set(CRUSADE_COLUMNS)
+    assert (c["player_id"]["type"], c["player_id"]["pk"]) == ("INTEGER", 1)
+    for name, (kind, default) in CRUSADE_COLUMNS.items():
+        col = c[name]
+        assert (col["type"], col["notnull"], col["dflt_value"], col["pk"]) == (
+            kind, 1, default, 0), name
+    t = _columns(conn, "crusade_teams")
+    assert set(t) == set(CRUSADE_TEAM_COLUMNS)
+    for name, (kind, default) in CRUSADE_TEAM_COLUMNS.items():
+        col = t[name]
+        assert (col["type"], col["notnull"], col["dflt_value"]) == (kind, 1, default), name
+    assert {n: int(t[n]["pk"]) for n in t if int(t[n]["pk"])} == {
+        "player_id": 1, "team_id": 2}
+
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO crusade (player_id) VALUES (?)", (pid,))
+    row = conn.execute("SELECT * FROM crusade").fetchone()
+    assert tuple(row[n] for n in CRUSADE_COLUMNS) == (
+        "", 0, 0, 0, "{}", "{}", 0, 0, 0, 0, "[]", 0, 0, "", 0, "{}")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO crusade (player_id) VALUES (?)", (pid,))
+    conn.execute("INSERT INTO crusade_teams (player_id, team_id) VALUES (?, 1)", (pid,))
+    team = conn.execute("SELECT * FROM crusade_teams").fetchone()
+    assert (team["units"], team["road"], team["dead"], team["crystal_times"],
+            team["point_times"], team["angel_times"], team["buys"]) == (
+        "[0,0,0,0,0,0,0]", 0, 0, 0, 0, "[0,0,0]", "[0,0,0,0,0]")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO crusade_teams (player_id, team_id) VALUES (?, 1)", (pid,))
+    conn.execute("INSERT INTO crusade_teams (player_id, team_id) VALUES (?, 2)", (pid,))
+    conn.close()
+
+
+def test_crusade_point_column_through_added_columns(tmp_path) -> None:
+    """Settled 11: players.crusade_point (category 74) comes through
+    ADDED_COLUMNS only, INTEGER NOT NULL DEFAULT 0, and reaches a world whose
+    players table predates it."""
+    assert ("players", "crusade_point") in {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    assert " crusade_point " not in server_db.SCHEMA.split(
+        "CREATE TABLE IF NOT EXISTS players (", 1)[1].split(");", 1)[0]
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "players")["crusade_point"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    assert conn.execute(
+        "SELECT crusade_point FROM players WHERE id = ?", (pid,)).fetchone()[0] == 0
+    conn.close()
+
+    path = tmp_path / "old.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(server_db.PLAN_A_SCHEMA_PROBE)
+    raw.execute("INSERT INTO players (username, nickname, created_at)"
+                " VALUES ('stefan', 'stefan', '2026-10-01')")
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    assert tuple(conn.execute("SELECT username, crusade_point FROM players").fetchone()) == (
+        "stefan", 0)
+    conn.close()
+
+
+def test_wave13_world_migrates_without_loss(tmp_path) -> None:
+    """The world kept before run 28 opens in a COPY, keeps every row of every
+    table (players and mails among them; sparda where the world has it: the
+    kept file predates Wave 12), and gains the two crusade tables empty and
+    players.crusade_point at 0. The kept file is only read (mode=ro). Skips
+    where the file is not found."""
+    import shutil
+
+    src = _main_tree_data() / "player.db.pre-w13-acc"
+    if not src.exists():
+        pytest.skip("data/player.db.pre-w13-acc is not found")
+    copy = tmp_path / "player.db"
+    shutil.copy2(src, copy)
+    raw = sqlite3.connect(f"file:{src.resolve().as_posix()}?mode=ro", uri=True)
+    tables = [
+        r[0] for r in raw.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name != 'sqlite_sequence'"
+        )
+    ]
+    before = {t: sorted(raw.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
+    columns = {t: [r[1] for r in raw.execute(f"PRAGMA table_info({t})")] for t in tables}
+    raw.close()
+    assert before["players"], "the kept world has a character"
+    assert "mails" in tables
+    assert not {"crusade", "crusade_teams"} & set(tables)
+    assert "crusade_point" not in columns["players"]
+
+    conn = connect(copy)
+    for table, rows in before.items():
+        cols = columns[table]
+        after = sorted(
+            tuple(r) for r in conn.execute(f"SELECT {', '.join(cols)} FROM {table}")
+        )
+        assert after == rows, table
+    assert all(int(r[0]) == 0 for r in conn.execute("SELECT crusade_point FROM players"))
+    for table in ("crusade", "crusade_teams"):
+        assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
+    conn.close()
