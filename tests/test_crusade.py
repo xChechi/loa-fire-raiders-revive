@@ -157,6 +157,8 @@ def _joined_row(conn, cfg, pid, rnd=R, battle=None, **cols):
 @pytest.mark.parametrize("module", [
     "server.modules.crusade", "server.modules.gve", "server.modules.tournament",
     "server.modules.guild", "server.modules.player", "server.modules.shop", "server.__main__",
+    "server.modules.crusadefight", "server.modules.crusadeworld", "server.modules.crusadeteam",
+    "server.modules.crusadetrain", "server.modules.crusaderank",
 ])
 def test_modules_import_in_a_fresh_interpreter(module):
     proc = subprocess.run([sys.executable, "-c", f"import {module}"],

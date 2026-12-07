@@ -359,6 +359,22 @@ def test_main_not_founder(reg, hs, session, conn, pid):
     assert res.is_founder is False
 
 
+def test_main_and_point_list_a_dissolved_team_with_empty_units(reg, hs, session, conn, pid,
+                                                                cfg):
+    gid = guild30(conn, pid)
+    _call(reg, hs, session, (152, 2003))
+    dispatch(conn, cfg, pid, 1, 1)
+    dispatch(conn, cfg, pid, 2, 0)
+    crusade.team_state(conn, pid, 2, units=[0] * 7, road=0, dead=0)   # dissolved (2019)
+    conn.commit()
+    res = _call(reg, hs, session, (152, 2003))
+    assert session.reply_status == 0 and res.IsInitialized()
+    assert [(t.teamId, len(t.units)) for t in res.teams] == [(1, 6), (2, 0)]
+    res = _call(reg, hs, session, (152, 2005), point_idx=1, guild_id=u64(reg, gid))
+    assert session.reply_status == 0 and res.IsInitialized()
+    assert [(t.teamId, len(t.units)) for t in res.my_teams] == [(1, 6), (2, 0)]
+
+
 # -- 152_2005: points -----------------------------------------------------------------
 
 

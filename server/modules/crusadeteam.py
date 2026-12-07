@@ -45,8 +45,8 @@ field, so a refusal is a header status with an empty Res.
 - 152_2019: player below SIGNUP_LEVEL 338063. In Regist an entry with id 0
   takes the smallest free slot (not one taken earlier in the request); a
   non-zero id whose slot is empty or dissolved is created in that slot; all
-  zero units on a live team dissolve it (units, road, dead 0, the row kept);
-  else an edit. In Ready only edits with the same goddess and the same heroes
+  zero units on a live team dissolve it (units, road, dead 0, the row kept;
+  a dispatched one queues 152_2044 as 152_2021 does); else an edit. In Ready only edits with the same goddess and the same heroes
   (positions may change); anything else 338082. Other states: stage_status.
   Every new or edited team passes crusade.check_team against the player's
   other teams as they stand after the request. Creations go through
@@ -140,6 +140,15 @@ def handlers(
         fill_required(res)
         return res
 
+    def _queue_team_num(session: Session, pid: int, player) -> None:
+        """152_2044 with the dispatched team count per road, after the reply."""
+        counts = Counter(int(t["road"]) for t in crusade.dispatched(conn, pid))
+        push = M("CrusadePointTeamNumChangeNotify")(
+            point_1=counts[1], point_2=counts[2], point_3=counts[3])
+        push.guild_id.CopyFrom(crusade.uint64(registry, int(player["guild_id"])))
+        fill_required(push)
+        session.queue(152, 2044, push)
+
     # -- 152_2019 ---------------------------------------------------------------
 
     def set_team(session: Session, req):
@@ -207,6 +216,8 @@ def handlers(
                                   target=res.teams.add())
             log.info("152_2019 player %d: %s", pid,
                      ", ".join(f"{a} {t}" for t, a, _u in plan) or "nothing")
+            if any(a == "dissolve" and int(rows[t]["road"]) for t, a, _u in plan):
+                _queue_team_num(session, pid, player)
             return 0, ""
 
         return _run(session, "152_2019", "CrusadeSetTeamRes", body)
@@ -237,12 +248,7 @@ def handlers(
                 return crusade.STATUS_POINT_FULL, f"road {road} past {crusade.POINT_MAX_TEAMS}"
             for tid in ids:
                 crusade.team_state(conn, pid, tid, road=road)
-            counts = Counter(int(t["road"]) for t in crusade.dispatched(conn, pid))
-            push = M("CrusadePointTeamNumChangeNotify")(
-                point_1=counts[1], point_2=counts[2], point_3=counts[3])
-            push.guild_id.CopyFrom(crusade.uint64(registry, int(player["guild_id"])))
-            fill_required(push)
-            session.queue(152, 2044, push)
+            _queue_team_num(session, pid, player)
             log.info("152_2021 player %d: teams %s to road %d", pid, ids, road)
             return 0, ""
 

@@ -11,7 +11,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, grant_angel, grant_hero
-from server.modules import bots, crusade, crusadefight, fightreport, item
+from server.modules import bots, crusade, crusadefight, fightreport, item, notify
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -306,6 +306,20 @@ def test_challenge_bad_requests_338101(reg, hs, session, conn, cfg, pid, bot_row
         assert session.reply_status == 338101, fields
 
 
+def test_defender_from_another_district_338101(reg, hs, session, conn, cfg, pid, bot_rows):
+    _setup(conn, cfg, pid, bot_rows, battle=_dead_crystal(cfg))
+    other = reg.message_class("ClientUint64")(H32=crusade.DISTRICT + 1,
+                                              L32=bots.BOT_OBJ_BASE + 1801)
+    res = _call(reg, hs, session, (152, 2029), target=1, road=1, defender=other,
+                defender_team_id=1)
+    assert session.reply_status == 338101 and len(res.units) == 0
+    _call(reg, hs, session, (152, 2031), target=1, road=1, attacker_team_id=1,
+          units=team_units(cfg, 0), defender=other, defender_team_id=1)
+    assert session.reply_status == 338101
+    assert _team(conn, pid)["point_times"] == 2
+    assert _battle(conn, pid)["points"]["1"]["beaten"] == []
+
+
 def test_challenge_beaten_338086(reg, hs, session, conn, cfg, pid, bot_rows):
     battle = _break_roads(cfg, _dead_crystal(cfg), bot_rows, [1], but=1)
     _setup(conn, cfg, pid, bot_rows, battle=battle)
@@ -432,6 +446,44 @@ def test_crystal_times_spent_338076(reg, hs, session, conn, cfg, pid, bot_rows):
     _fight(reg, hs, session, cfg, 0)
     assert session.reply_status == 338076
     assert _battle(conn, pid)["fights"] == 2
+
+
+def test_two_fights_store_reports_with_different_urandom(reg, hs, session, conn, cfg, pid,
+                                                         bot_rows):
+    """fight_rng is seeded per fight (battle["fights"]), so two reports differ."""
+    _setup(conn, cfg, pid, bot_rows)
+    rids = []
+    for _ in range(2):
+        res = _fight(reg, hs, session, cfg, 0)
+        assert session.reply_status == 0
+        rids.append(int(res.reporter_id))
+    urandoms = []
+    for rid in rids:
+        body = conn.execute("SELECT body FROM fight_reports WHERE id = ?", (rid,)).fetchone()[0]
+        rep = reg.message_class("FightReporterRes")()
+        rep.ParseFromString(body)
+        assert len(rep.urandom) == 64
+        urandoms.append(list(rep.urandom))
+    assert urandoms[0] != urandoms[1]
+
+
+def test_break_with_an_overflow_mail_queues_mail_arrived_once(reg, hs, session, conn, cfg, pid,
+                                                              bot_rows, monkeypatch):
+    battle = crusade.new_battle(cfg, 10)
+    battle["crystal"]["hp"] = 1
+    _setup(conn, cfg, pid, bot_rows, battle=battle)
+    real = item.grant_prizes
+
+    def with_mail(*a, **k):
+        out = real(*a, **k)
+        out["mails"].append(999)              # as if an overflow mail went out too
+        return out
+
+    monkeypatch.setattr(item, "grant_prizes", with_mail)
+    res = _fight(reg, hs, session, cfg, 0)
+    assert session.reply_status == 0 and getattr(res, "break") is True
+    mails = [m for m in _push(session, (5, 2008)) if m.ident == notify.IDENT_MAIL]
+    assert len(mails) == 1
 
 
 # -- 152_2031: points ------------------------------------------------------------------

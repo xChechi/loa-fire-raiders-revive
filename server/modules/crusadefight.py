@@ -161,6 +161,8 @@ def handlers(
 
     def _defender(enemy: dict, road: int, guid, team_id: int) -> tuple[int, str, int]:
         """(status, why, rank) of the requested defender team on `road`."""
+        if int(guid.H32) != crusade.DISTRICT:
+            return crusade.STATUS_BAD, f"defender {guid.H32}/{guid.L32} not in this district", 0
         rank = int(guid.L32) - crusade.bots.BOT_OBJ_BASE
         try:
             t = crusade.team_of(enemy, rank, int(team_id))

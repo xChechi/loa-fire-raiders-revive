@@ -86,6 +86,11 @@ RANK_FIRST = 1                  # the list is the player alone (O-W14-12)
 ROAD_FIELDS = ("top", "mid", "bot")   # CrusadeClientAccountInfo road_*/angel_* by road 1-3
 
 
+def _dmy(iso: str) -> str:
+    y, m, d = str(iso).split("-")
+    return f"{d}-{m}-{y}"
+
+
 def previous_round(round_name: str) -> str:
     """The ISO Monday of the round before `round_name` (O-W14-1: weekly)."""
     return (date.fromisoformat(round_name) - timedelta(days=7)).isoformat()
@@ -198,7 +203,7 @@ def handlers(
             res.my_rank_value_1, res.my_rank_value_2 = exploit, kills
             res.my_rank_value_3 = res.my_rank_value_4 = 0
             log.info("152_2009 player %d: state %d, round %s, rank %d, 战功 %d, kills %d",
-                     pid, c.state, crusade._dmy(str(rnd.get("round", c.round))), res.my_rank,
+                     pid, c.state, _dmy(str(rnd.get("round", c.round))), res.my_rank,
                      exploit, kills)
             return 0, ""
         return _run(session, "152_2009", "CrusadeQueryRankRes", body)
@@ -232,7 +237,7 @@ def handlers(
             # untouched camp, whose goddess maxima are by road.
             _account(res.defence_account, crusade.scores(cfg, {}), not win, 0, rnd["enemy"])
             log.info("152_2013 player %d: state %d, round %s, guild point %d, %s", pid,
-                     c.state, crusade._dmy(str(rnd["round"])), int(rnd["guild_point"]),
+                     c.state, _dmy(str(rnd["round"])), int(rnd["guild_point"]),
                      "win" if win else "loss")
             return 0, ""
         return _run(session, "152_2013", "CrusadeQueryAccountRes", body)

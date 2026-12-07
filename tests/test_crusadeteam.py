@@ -267,6 +267,20 @@ def test_set_team_dissolve_echoes_empty_units(reg, hs, session, conn, cfg, pid):
     assert [(x.teamId, len(x.units)) for x in q.teams] == [(1, 6), (2, 0), (3, 6)]
 
 
+def test_dissolving_a_dispatched_team_pushes_2044(reg, hs, session, conn, cfg, pid):
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1, 2], 1)
+    session.outbox.clear()
+    _set(reg, hs, session, [(2, [0] * 7)])
+    assert session.reply_status == 0 and _ids(session) == [(152, 2044)]
+    push = session.outbox[0][2]
+    assert (push.guild_id.H32, push.guild_id.L32) == (1, _gid(conn, pid))
+    assert (push.point_1, push.point_2, push.point_3) == (1, 0, 0)
+    session.outbox.clear()
+    _set(reg, hs, session, [(3, [0] * 7)])                  # never dispatched: no push
+    assert session.reply_status == 0 and session.outbox == []
+
+
 def test_set_team_reuses_a_dissolved_id(reg, hs, session, conn, cfg, pid):
     _three(reg, hs, session, cfg)
     _set(reg, hs, session, [(2, [0] * 7)])
