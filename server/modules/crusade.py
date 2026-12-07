@@ -37,6 +37,22 @@ sparda._unit_rows, which is private; not refactored here). The crystal level
 (O-W14-5) is the highest crusade_npc_level_info level of npc 11000000 whose
 power <= the camp's power per member, 0 when none is.
 
+Battle (A3b, O-W14-6..10). `battle` holds the bot camp's building level,
+the own crystal's level at the roll, the crystal's hp and score, per road
+the beaten [rank, team_id] and the score, per goddess its hp (None = full at
+its order), activation order and score, and `fights`, the caller's fight
+counter for the stored-seed rng random.Random(f"{seed}:{round}:{fights}")
+(B3 adds 1 per fight). A point fight is decided by power, a tie to the
+attacker (Wave 5 amendment); the crystal and the goddesses take
+gve.estimate_damage of their HP. Bots never attack (O-R-3): the own camp is
+never damaged.
+
+Report and write helpers. gve._attacker/_defender are closures inside
+gve.handlers (server/modules/gve.py:617-654) and cannot be imported, so
+attacker_team and npc_report_team copy them (pre-flight 07-12-2026);
+crusadefight and crusadetrain write the crusade tables only through
+new_team, spend_time, team_state, save_battle and row_state.
+
 Imports (standing rule 14): only db, item, mail, bots, hero, gve
 (estimate_damage), shop (refresh_cost) and tournament of the server modules;
 no sparda*, login, arena, toparena, memory, magic*, tour* or crusade* handler
@@ -49,16 +65,19 @@ import base64
 import json
 import logging
 import math
+import random
 import sqlite3
 import time as _time
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from fractions import Fraction
+from types import SimpleNamespace
 
 from server import db
 from server.config import Config
-from server.modules import bots, item, mail, tournament
+from server.modules import bots, gve, hero, item, mail, shop, tournament
 from server.net.registry import Registry
+from server.net.server import fill_required
 
 log = logging.getLogger("loa.crusade")
 
@@ -715,3 +734,628 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             conn.rollback()
         raise
     return row_of(conn, pid), c, {"mails": mails}
+
+
+# -- the snapshot (A3b) -------------------------------------------------------------------------
+
+
+def member_of(enemy: dict, rank: int) -> dict:
+    """The snapshot member of arena rank `rank`."""
+    for m in enemy.get("members", []):
+        if int(m["rank"]) == int(rank):
+            return m
+    raise KeyError(f"crusade snapshot has no member of rank {rank}")
+
+
+def team_of(enemy: dict, rank: int, team_id: int) -> dict:
+    for t in member_of(enemy, rank)["teams"]:
+        if int(t["team_id"]) == int(team_id):
+            return t
+    raise KeyError(f"crusade snapshot member {rank} has no team {team_id}")
+
+
+def member_power(enemy: dict, rank: int, team_id: int) -> int:
+    """The stored power of a snapshot team (O-W14-6). Public: tests patch it."""
+    return int(team_of(enemy, rank, team_id)["power"])
+
+
+def defender_units(registry: Registry, enemy: dict, rank: int, team_id: int) -> list:
+    """The ClientFightUnits of a snapshot team, parsed from the stored fight
+    bytes (as sparda.defender_team; never bots.bot). Public: tests patch it."""
+    cls = registry.message_class("ClientFightUnit")
+    return [cls.FromString(base64.b64decode(u["fight"]))
+            for u in team_of(enemy, rank, team_id)["units"]]
+
+
+def road_teams(enemy: dict, road: int) -> list[tuple[int, int]]:
+    """[(rank, team_id)] of the defender teams on `road`, members in order."""
+    return [(int(m["rank"]), int(t["team_id"])) for m in enemy.get("members", [])
+            for t in m["teams"] if int(t["road"]) == int(road)]
+
+
+def beaten(battle: dict, road: int) -> set[tuple[int, int]]:
+    if not battle:
+        return set()
+    return {(int(a), int(b)) for a, b in battle["points"][str(int(road))]["beaten"]}
+
+
+def point_broken(battle: dict, enemy: dict, road: int) -> bool:
+    teams_on = road_teams(enemy, road)
+    return bool(teams_on) and set(teams_on) <= beaten(battle, road)
+
+
+def crystal_dead(battle: dict) -> bool:
+    return bool(battle) and int(battle["crystal"]["hp"]) <= 0
+
+
+def angel_hp(cfg: Config, battle: dict, road: int) -> tuple[int, int]:
+    """(hp, max_hp) of the bot goddess of `road` at its activation order."""
+    a = battle["angels"][str(int(road))]
+    top = building_hp(cfg, TARGET_ANGEL, int(battle["level"]), int(a["order"]))
+    return (top if a["hp"] is None else int(a["hp"])), top
+
+
+# -- decisions, damage and scores (O-W14-6..9) -------------------------------------------------
+
+
+def wins(attacker_power: int, defender_power: int) -> bool:
+    """The Wave 5 amendment's decided-by-power rule: a tie goes to the attacker."""
+    return int(attacker_power) >= int(defender_power)
+
+
+def kill_exploit(cfg: Config, power: int) -> int:
+    """战功 of one fight: floor(opponent power x CRUSADE_POINT_KILL_ARG) (O-W14-9)."""
+    return _scaled(power, _var(cfg, POINT_KILL_ARG_KEY))
+
+
+def point_kill(cfg: Config, battle: dict, enemy: dict, road: int, rank: int,
+               team_id: int) -> dict:
+    """Beat defender team (rank, team_id) of `road` (O-W14-6/8/9): its score
+    floor(KILL_SCORE / teams on the road) + floor(ABILITY_SCORE x its power /
+    the road's total power), the breaking kill topping the road up to 5500.
+    Mutates `battle`; returns {"score", "exploit", "broken"}."""
+    road, key = int(road), (int(rank), int(team_id))
+    teams_on = road_teams(enemy, road)
+    if key not in teams_on:
+        raise KeyError(f"no defender team {key} on road {road}")
+    if key in beaten(battle, road):
+        raise ValueError(f"defender team {key} on road {road} is already beaten")
+    powers = {k: member_power(enemy, *k) for k in teams_on}
+    total = sum(powers.values())
+    p = battle["points"][str(road)]
+    score = _int(cfg, POINT_KILL_SCORE_KEY) // len(teams_on)
+    if total > 0:
+        score += _int(cfg, POINT_ABILITY_SCORE_KEY) * powers[key] // total
+    p["beaten"].append(list(key))
+    broken = set(teams_on) <= beaten(battle, road)
+    if broken:
+        score = point_score_max(cfg) - int(p["score"])
+    p["score"] = int(p["score"]) + score
+    return {"score": score, "exploit": kill_exploit(cfg, powers[key]), "broken": broken}
+
+
+def building_hit(cfg: Config, battle: dict, target: int, road: int, attacker_power: int,
+                 rng: random.Random) -> dict:
+    """One fight on the crystal or an activated goddess (O-W14-7/8/9): damage
+    min(hp left, gve.estimate_damage(max_hp, power, npc power, rng)), score
+    floor(cap x damage / max_hp), the breaking hit topping it up to the cap.
+    Mutates `battle`; returns {"damage", "score", "exploit", "broken"}."""
+    level = int(battle["level"])
+    if int(target) == TARGET_CRYSTAL:
+        node, order = battle["crystal"], 0
+        left, top = int(node["hp"]), building_hp(cfg, TARGET_CRYSTAL, level, 0)
+    elif int(target) == TARGET_ANGEL:
+        node = battle["angels"][str(int(road))]
+        order = int(node["order"])
+        if not order:
+            raise ValueError(f"goddess {road} is not activated")
+        left, top = angel_hp(cfg, battle, road)
+    else:
+        raise ValueError(f"target {target} is not a building")
+    if left <= 0:
+        raise ValueError(f"target {target} road {road} is already broken")
+    cap = score_max(cfg, target, road, order)
+    power = npc_power(cfg, level, order)
+    damage = min(left, gve.estimate_damage(top, attacker_power, power, rng))
+    left -= damage
+    broken = left <= 0
+    score = cap - int(node["score"]) if broken else cap * damage // top
+    node["hp"] = left
+    node["score"] = int(node["score"]) + score
+    return {"damage": damage, "score": score, "exploit": kill_exploit(cfg, power),
+            "broken": broken}
+
+
+def activate_angel(battle: dict, road: int) -> int:
+    """The goddess behind a broken point wakes as the next of 1-3 (the
+    `order` the map draws, GVGMapBuild.lua:110-123), at full HP of that
+    order. Returns its order."""
+    a = battle["angels"][str(int(road))]
+    if not int(a["order"]):
+        a["order"] = 1 + sum(1 for x in battle["angels"].values() if int(x["order"]))
+        a["hp"] = None
+    return int(a["order"])
+
+
+def buy_price(cfg: Config, bought: int) -> int:
+    """Diamonds of the next fight time after `bought` buys (O-W14-13); 0 past
+    the last tier (CRUSADE_BUY_FIGHT_TIMES_COST through shop.refresh_cost).
+    crusadefight imports no shop, so the price comes from here."""
+    return shop.refresh_cost(_var(cfg, BUY_FIGHT_TIMES_COST_KEY), int(bought))
+
+
+def full_hp_cost(cfg: Config, loss_of_hp: int) -> int:
+    """Diamonds of a refill: loss_of_hp x CRUSADE_HP_FULL_PRICE (O-W14-14)."""
+    return int(loss_of_hp) * _int(cfg, HP_FULL_PRICE_KEY)
+
+
+# -- the break mail (O-W14-10) ------------------------------------------------------------------
+
+
+def break_gold(conn: sqlite3.Connection, pid: int, target: int) -> int:
+    """BREAK_GOLD[target] x the player's dispatched teams (与报名队伍数有关)."""
+    return BREAK_GOLD[int(target)] * len(dispatched(conn, pid))
+
+
+def treasure_count(cfg: Config, rng: random.Random) -> int:
+    """One draw of CRUSADE_FIGHT_TREASURE_DROP "count|probability" pairs."""
+    pairs = [(int(c), Fraction(p)) for c, p in
+             (x.split("|") for x in _var(cfg, FIGHT_TREASURE_DROP_KEY).split(","))]
+    draw, acc = Fraction(repr(rng.random())), Fraction(0)   # the decimal the rng shows
+    for count, p in pairs:
+        acc += p
+        if draw < acc:
+            return count
+    return pairs[-1][0]
+
+
+def break_mail(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, target: int,
+               road: int, now: float, commit: bool = False) -> int:
+    """Mail 101000 / 101010-101030 / 101040-101060 with the break gold and
+    n x CRUSADE_FIGHT_TREASURE, n drawn with
+    random.Random(f"{seed}:{round}:{target}:{road}"). Returns the mail id."""
+    road = 0 if int(target) == TARGET_CRYSTAL else int(road)
+    entry = MAIL_BREAK[(int(target), road)]
+    rng = random.Random(f"{int(row['seed'])}:{row['round']}:{int(target)}:{road}")
+    chest = _int(cfg, FIGHT_TREASURE_KEY)
+    n = treasure_count(cfg, rng)
+    return mail.deliver(conn, cfg, pid, entry,
+                        [(CATEGORY_GOLD, 0, break_gold(conn, pid, target)),
+                         (CATEGORY_ITEM, chest, n)], int(now), commit=commit)
+
+
+# -- report and write helpers (B3, B4) ----------------------------------------------------------
+
+AVATAR_TYPE_PLAYER = 0          # as gve.AVATAR_TYPE_PLAYER (team.py:257)
+AVATAR_TYPE_HERO = 2            # as gve.AVATAR_TYPE_HERO (ClientPlayer.lua:265-277)
+
+
+def attacker_team(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+                  units) -> tuple:
+    """(ClientFightTeamBase, power) of the fielded 7 ints from owned rows:
+    heroes by team.build_fight_unit at slot + 1, the goddess by
+    fightreport.angel_unit (both through tournament.own_units); a copy of
+    gve's _attacker closure."""
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
+    fight = tournament.own_units(registry, cfg, conn, pid, lineup(units))
+    power = int(bots.power(fight))
+    base = registry.message_class("ClientFightTeamBase")(
+        id=int(pid), source=0, level=int(p["level"]), fightAbility=power, name=p["nickname"],
+        avatar=int(p["avatar"]), origin="", district=0, avatar_type=AVATAR_TYPE_PLAYER)
+    for u in fight:
+        base.units.add().CopyFrom(u)
+    return base, power
+
+
+def npc_group(cfg: Config, target: int, road: int) -> tuple[int, int, int]:
+    """(group, npc entry, position) of CRUSADE_CRYSTAL_NPC_GROUP or the
+    road's CRUSADE_ANGEL_NPC_GROUP entry (npc slot k at position k + 1, as
+    gve.stage_npcs)."""
+    if int(target) == TARGET_CRYSTAL:
+        group = _int(cfg, CRYSTAL_NPC_GROUP_KEY)
+    else:
+        groups = _ints(cfg, ANGEL_NPC_GROUP_KEY)
+        if not 1 <= int(road) <= len(groups):
+            raise ValueError(f"road {road} has no goddess npc group")
+        group = groups[int(road) - 1]
+    row = cfg.conn("npc_group_info").execute(
+        "SELECT * FROM npc_group_info WHERE entry = ?", (group,)).fetchone()
+    if row is None:
+        raise KeyError(f"npc_group_info has no row {group}")
+    for k in range(tournament.HERO_SLOTS):
+        entry = int(row[f"npc{k}"] or 0)
+        if entry:
+            return group, entry, k + 1
+    raise KeyError(f"npc_group_info {group} has no npc")
+
+
+def npc_report_team(registry: Registry, cfg: Config, target: int, road: int, hp_left: int,
+                    level: int, order: int):
+    """The crystal's or a goddess's ClientFightTeamBase for a report: its npc
+    (hero.build_npc_fight_unit) with the HP left as max_hp; a copy of gve's
+    _defender closure."""
+    group, entry, position = npc_group(cfg, target, road)
+    npc = cfg.npc(entry)
+    if npc is None:
+        raise KeyError(f"npc_info {entry} is missing")
+    u = hero.build_npc_fight_unit(registry, cfg, entry, position)
+    u.unit.max_hp = int(hp_left)
+    base = registry.message_class("ClientFightTeamBase")(
+        id=group, source=0, level=int(npc["level"] or 1),
+        fightAbility=npc_power(cfg, level, order), name=str(npc["name"]),
+        avatar=int(npc["head_icon_id"] or 0), origin="", district=0,
+        avatar_type=AVATAR_TYPE_HERO)
+    base.units.add().CopyFrom(u)
+    return base
+
+
+def point_report_team(registry: Registry, defender_units: list, win: bool,
+                      member: dict | None = None):
+    """A defender team's ClientFightTeamBase for a report: its units routed
+    by ROUT_WIN (the attacker won) or ROUT_LOSS, as spardafight.py:272.
+    `member` (the snapshot member) fills the header when given."""
+    routed = bots.routed(SimpleNamespace(units=defender_units),
+                         bots.ROUT_WIN if win else bots.ROUT_LOSS)
+    m = member or {}
+    base = registry.message_class("ClientFightTeamBase")(
+        id=bots.BOT_OBJ_BASE + int(m.get("rank", 0)), source=0, level=int(m.get("level", 1)),
+        fightAbility=int(bots.power(defender_units)), name=str(m.get("name", "")),
+        avatar=int(m.get("avatar", 0)), origin="", district=0,
+        avatar_type=int(m.get("avatar_type", AVATAR_TYPE_HERO)))
+    for u in routed:
+        base.units.add().CopyFrom(u)
+    return base
+
+
+def save_battle(conn: sqlite3.Connection, pid: int, battle: dict) -> None:
+    """Store the battle state. Never commits."""
+    conn.execute("UPDATE crusade SET battle = ? WHERE player_id = ?",
+                 (json.dumps(battle), int(pid)))
+
+
+ROW_FIELDS = frozenset({"exploit", "kills", "last_fight", "angel_level", "angel_xp",
+                        "donate_day"})
+
+
+def row_state(conn: sqlite3.Connection, pid: int, **fields) -> None:
+    """Set crusade-row counters (exploit, kills, last_fight, angel_level,
+    angel_xp, donate_day) to absolute values. Never commits."""
+    bad = set(fields) - ROW_FIELDS
+    if bad or not fields:
+        raise ValueError(f"crusade row fields {sorted(bad) or 'none'}")
+    conn.execute("UPDATE crusade SET " + ", ".join(f"{k} = ?" for k in fields)
+                 + " WHERE player_id = ?", (*fields.values(), int(pid)))
+
+
+TEAM_FIELDS = frozenset({"units", "road", "dead", "crystal_times", "point_times",
+                         "angel_times", "buys"})
+
+
+def team_row(conn: sqlite3.Connection, pid: int, team_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM crusade_teams WHERE player_id = ? AND team_id = ?",
+                        (int(pid), int(team_id))).fetchone()
+
+
+def team_state(conn: sqlite3.Connection, pid: int, team_id: int, **fields) -> None:
+    """Set team columns; lists (units, angel_times, buys) are stored as JSON.
+    Raises KeyError for an unknown team. Never commits."""
+    bad = set(fields) - TEAM_FIELDS
+    if bad or not fields:
+        raise ValueError(f"crusade_teams fields {sorted(bad) or 'none'}")
+    if team_row(conn, pid, team_id) is None:
+        raise KeyError(f"player {pid} has no crusade team {team_id}")
+    values = [json.dumps([int(x) for x in v]) if isinstance(v, (list, tuple)) else int(v)
+              for v in fields.values()]
+    conn.execute("UPDATE crusade_teams SET " + ", ".join(f"{k} = ?" for k in fields)
+                 + " WHERE player_id = ? AND team_id = ?", (*values, int(pid), int(team_id)))
+
+
+def spend_time(conn: sqlite3.Connection, pid: int, team_id: int, kind: int,
+               road: int = 0) -> None:
+    """Take one fight time of `kind` (TARGET_CRYSTAL, TARGET_POINT, or
+    TARGET_ANGEL of `road`). Raises ValueError, writing nothing, when none
+    is left. Never commits."""
+    t = team_row(conn, pid, team_id)
+    if t is None:
+        raise KeyError(f"player {pid} has no crusade team {team_id}")
+    if int(kind) == TARGET_CRYSTAL:
+        left = int(t["crystal_times"])
+        if left <= 0:
+            raise ValueError(f"team {team_id} has no crystal fight time")
+        team_state(conn, pid, team_id, crystal_times=left - 1)
+    elif int(kind) == TARGET_POINT:
+        left = int(t["point_times"])
+        if left <= 0:
+            raise ValueError(f"team {team_id} has no point fight time")
+        team_state(conn, pid, team_id, point_times=left - 1)
+    elif int(kind) == TARGET_ANGEL:
+        times = json.loads(t["angel_times"])
+        if not 1 <= int(road) <= len(ROADS) or int(times[int(road) - 1]) <= 0:
+            raise ValueError(f"team {team_id} has no goddess {road} fight time")
+        times[int(road) - 1] = int(times[int(road) - 1]) - 1
+        team_state(conn, pid, team_id, angel_times=times)
+    else:
+        raise ValueError(f"fight time kind {kind}")
+
+
+# -- views (protobuf builders; they read only the rows and the snapshot) ------------------------
+
+SIDE_OWN, SIDE_ENEMY = 0, 1
+UNIT_HERO, UNIT_GODDESS = 1, 2  # ClientSimpleUnit.id.H32 (GVGDataHelp.lua:439, 445)
+HP_SHOWN = 100                  # unit_stats hp / max_hp are percents (GVGDataHelp.lua:558-573)
+ENERGY_SHOWN = 100
+
+
+def _m(registry: Registry, name: str):
+    return registry.message_class(name)
+
+
+def uint64(registry: Registry, low: int, high: int = DISTRICT):
+    return _m(registry, "ClientUint64")(H32=int(high), L32=int(low))
+
+
+def state_info(registry: Registry, c: Cycle):
+    msg = _m(registry, "CrusadeClientStateInfo")(state=c.state, start_time=c.start,
+                                                 end_time=c.end)
+    fill_required(msg)
+    return msg
+
+
+def _prize(target, category: int, refer: int, amount: int):
+    e = target.add(category=int(category), refer=int(refer), amount=int(amount))
+    fill_required(e)
+    return e
+
+
+def _unit_stat(target, position: int, died: bool):
+    return target.add(position=int(position), hp=0 if died else HP_SHOWN, energy=0,
+                      max_hp=HP_SHOWN, max_energy=ENERGY_SHOWN, died=bool(died))
+
+
+def _simple_unit(target, registry: Registry, kind: int, entry: int, level: int, star: int,
+                 quality: int, ability: int, position: int, model: int):
+    u = target.add(level=int(level), star=int(star), quality=int(quality),
+                   fightAbility=max(0, int(ability)), position=int(position), model=int(model))
+    u.id.CopyFrom(uint64(registry, entry, kind))
+    return u
+
+
+def _team_lists(msg, crystal: int, point: int, angel_times, buys, road: int, loss: int,
+                cost: int, defence_fail: bool, defence_name: str) -> None:
+    """Trap 2: every list length and optional number a CrusadeTeamInfo needs."""
+    angel_times, buys = [int(x) for x in angel_times], [int(x) for x in buys]
+    if len(angel_times) != len(ROADS) or len(buys) != 5:
+        raise ValueError(f"angel times {angel_times} / buys {buys}: want 3 / 5 entries")
+    msg.crystal_fight_times, msg.point_fight_times = int(crystal), int(point)
+    msg.angel_fight_times.extend(angel_times)
+    msg.buy_fight_times.extend(buys)
+    msg.road, msg.loss_of_hp, msg.full_hp_cost = int(road), int(loss), int(cost)
+    msg.defence_fail, msg.defence_name, msg.exploit = bool(defence_fail), str(defence_name), 0
+
+
+def team_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int,
+              team_row, target=None):
+    """CrusadeTeamInfo of one of the player's teams (traps 2-3): its owned
+    units, the goddess first at position 0, heroes at slot + 1; one
+    unit_stats entry per unit (all died, hp 0, when `dead`); loss_of_hp 100
+    and full_hp_cost = 100 x CRUSADE_HP_FULL_PRICE when dead. `target` is a
+    message to fill (a repeated field's add()), else a new one is built."""
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
+    msg = target if target is not None else _m(registry, "CrusadeTeamInfo")()
+    msg.teamId = int(team_row["team_id"])
+    msg.guid.CopyFrom(uint64(registry, pid))
+    msg.name, msg.avatar = str(p["nickname"]), int(p["avatar"])
+    msg.avatar_type, msg.level = int(p["avatar_type"]), int(p["level"])
+    dead = bool(int(team_row["dead"]))
+    fight = tournament.own_units(registry, cfg, conn, pid, lineup(units_of(team_row)))
+    ordered = sorted(fight, key=lambda u: (int(u.type) != bots.UNIT_TYPE_ANGEL, int(u.position)))
+    for u in ordered:
+        kind = UNIT_GODDESS if int(u.type) == bots.UNIT_TYPE_ANGEL else UNIT_HERO
+        _simple_unit(msg.units, registry, kind, int(u.refer), int(u.level), int(u.star),
+                     int(u.quality), int(u.ability), int(u.position), int(u.model))
+        _unit_stat(msg.unit_stats, int(u.position), dead)
+    loss = HP_SHOWN if dead else 0
+    _team_lists(msg, team_row["crystal_times"], team_row["point_times"],
+                json.loads(team_row["angel_times"]), json.loads(team_row["buys"]),
+                team_row["road"], loss, full_hp_cost(cfg, loss), False, "")
+    fill_required(msg)
+    return msg
+
+
+def bot_team_info(registry: Registry, enemy: dict, rank: int, team_id: int, is_beaten: bool,
+                  target=None):
+    """CrusadeTeamInfo of a snapshot defender team (trap 2): its stored units
+    at full HP, or all died with defence_fail when beaten; fight times 0."""
+    m, t = member_of(enemy, rank), team_of(enemy, rank, team_id)
+    msg = target if target is not None else _m(registry, "CrusadeTeamInfo")()
+    msg.teamId = int(team_id)
+    msg.guid.CopyFrom(uint64(registry, bots.BOT_OBJ_BASE + int(rank)))
+    msg.name, msg.avatar = str(m["name"]), int(m["avatar"])
+    msg.avatar_type, msg.level = int(m["avatar_type"]), int(m["level"])
+    for u in t["units"]:
+        kind = UNIT_GODDESS if int(u["type"]) == bots.UNIT_TYPE_ANGEL else UNIT_HERO
+        _simple_unit(msg.units, registry, kind, u["entry"], u["level"], u["star"],
+                     u["quality"], u["power"], u["position"], u["model"])
+        _unit_stat(msg.unit_stats, int(u["position"]), is_beaten)
+    _team_lists(msg, 0, 0, [0] * len(ROADS), [0] * 5, t["road"], 0, 0, is_beaten, "")
+    fill_required(msg)
+    return msg
+
+
+def player_owner(conn: sqlite3.Connection, pid: int) -> dict:
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (int(pid),)).fetchone()
+    return {"id": int(p["id"]), "name": str(p["nickname"]), "avatar": int(p["avatar"]),
+            "avatar_type": int(p["avatar_type"]), "level": int(p["level"])}
+
+
+def bot_owner(member: dict) -> dict:
+    return {"id": bots.BOT_OBJ_BASE + int(member["rank"]), "name": str(member["name"]),
+            "avatar": int(member["avatar"]), "avatar_type": int(member["avatar_type"]),
+            "level": int(member["level"])}
+
+
+def player_info(registry: Registry, owner: dict, team_num: int, target=None):
+    """CrusadePlayerInfo of an owner dict (player_owner / bot_owner)."""
+    msg = target if target is not None else _m(registry, "CrusadePlayerInfo")()
+    msg.guid.CopyFrom(uint64(registry, owner["id"]))
+    msg.name, msg.avatar = str(owner["name"]), int(owner["avatar"])
+    msg.avatar_type, msg.level = int(owner["avatar_type"]), int(owner["level"])
+    msg.team_num = int(team_num)
+    fill_required(msg)
+    return msg
+
+
+def matched_enemy(row) -> dict:
+    """The round's bot guild once matched and joined, else {} (unmatched)."""
+    if row is None or not int(row["joined"]):
+        return {}
+    return enemy_of(row)
+
+
+def camp(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, row,
+         side: int) -> dict:
+    """The facts a camp's views draw from (O-W14-3/5): guild id and name,
+    building levels, the snapshot and battle (enemy side), the own dispatched
+    team count (the break gold). The own crystal takes the level of the
+    player's dispatched power, frozen at the match roll; the own goddesses
+    the trained angel_level. The enemy before a match is the unmatched camp
+    {1, 0}: name "", level 0, full HP, no teams."""
+    sent = dispatched(conn, pid)
+    base = {"side": int(side), "dispatched": len(sent)}
+    if int(side) == SIDE_OWN:
+        g = own_guild(conn, pid)
+        battle = battle_of(row) if row is not None and int(row["joined"]) else {}
+        if battle:
+            level = int(battle["own_level"])
+        else:
+            level = crystal_level(cfg, sum(team_power(registry, cfg, conn, pid, units_of(t))
+                                           for t in sent))
+        return {**base, "guild_id": int(g["id"]) if g is not None else 0,
+                "guild_name": str(g["name"]) if g is not None else "",
+                "crystal_level": level,
+                "angel_level": int(row["angel_level"]) if row is not None else 0,
+                "enemy": {}, "battle": {}, "guild_point": guild_point(battle)}
+    enemy = matched_enemy(row)
+    if not enemy:
+        return {**base, "guild_id": 0, "guild_name": "", "crystal_level": 0,
+                "angel_level": 0, "enemy": {}, "battle": {}, "guild_point": 0}
+    level = int(enemy["crystal_level"])
+    return {**base, "guild_id": int(enemy["id"]), "guild_name": str(enemy["name"]),
+            "crystal_level": level, "angel_level": level, "enemy": enemy,
+            "battle": battle_of(row), "guild_point": 0}
+
+
+def monster_info(registry: Registry, cfg: Config, camp: dict, target: int, road: int = 0,
+                 msg=None):
+    """CrusadeMonsterInfo of the camp's crystal or goddess `road` (trap 1:
+    max_hp > 0 always): level, max_hp, hp, can_attack (enemy side, alive,
+    a goddess activated), prizes (the break gold line, O-W14-10), points (the
+    score cap), order; exp and buff 0."""
+    battle = camp["battle"]
+    msg = msg if msg is not None else _m(registry, "CrusadeMonsterInfo")()
+    order = 0
+    if int(target) == TARGET_CRYSTAL:
+        level = int(camp["crystal_level"])
+        top = building_hp(cfg, TARGET_CRYSTAL, level, 0)
+        hp = int(battle["crystal"]["hp"]) if battle else top
+        can = bool(battle) and hp > 0
+    else:
+        level = int(camp["angel_level"])
+        if battle:
+            order = int(battle["angels"][str(int(road))]["order"])
+            hp, top = angel_hp(cfg, battle, road)
+            can = order > 0 and hp > 0
+        else:
+            top = hp = building_hp(cfg, TARGET_ANGEL, level, 0)
+            can = False
+    msg.level, msg.max_hp, msg.hp = level, top, max(0, hp)
+    msg.buff, msg.exp, msg.order = 0, 0, order
+    msg.can_attack = can and int(camp["side"]) == SIDE_ENEMY
+    msg.points = score_max(cfg, target, road, order)
+    _prize(msg.prizes, CATEGORY_GOLD, 0, BREAK_GOLD[int(target)] * int(camp["dispatched"]))
+    fill_required(msg)
+    return msg
+
+
+def point_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, row,
+               camp: dict, road: int, msg=None):
+    """CrusadePointInfo of the camp's point `road`: own side the player's
+    teams on it (rest = alive); enemy side the road's defender teams (rest =
+    not beaten); the unmatched camp none. max_teams POINT_MAX_TEAMS."""
+    road = int(road)
+    msg = msg if msg is not None else _m(registry, "CrusadePointInfo")()
+    msg.point_idx, msg.max_teams = road, POINT_MAX_TEAMS
+    if int(camp["side"]) == SIDE_OWN:
+        mine = [t for t in dispatched(conn, pid) if int(t["road"]) == road]
+        for t in mine:
+            team_info(registry, cfg, conn, pid, t, target=msg.teams.add())
+        msg.total_teams = len(mine)
+        msg.rest_teams = sum(1 for t in mine if not int(t["dead"]))
+    elif camp["enemy"]:
+        done = beaten(camp["battle"], road)
+        keys = road_teams(camp["enemy"], road)
+        for rank, tid in keys:
+            bot_team_info(registry, camp["enemy"], rank, tid, (rank, tid) in done,
+                          target=msg.teams.add())
+        msg.total_teams = len(keys)
+        msg.rest_teams = len(keys) - len(done & set(keys))
+    else:
+        msg.total_teams = msg.rest_teams = 0
+    msg.points = score_max(cfg, TARGET_POINT, road)
+    _prize(msg.prizes, CATEGORY_GOLD, 0, BREAK_GOLD[TARGET_POINT] * int(camp["dispatched"]))
+    fill_required(msg)
+    return msg
+
+
+def camp_stats(camp: dict) -> dict:
+    """{"crystal_dead", "point": {road: stat}, "angel": {road: stat}} in the
+    pushes' encoding (GVGDataHelp.lua:124-174, 244-284; pre-flight
+    07-12-2026): an enemy point 0 while the crystal lives, 1 once it is dead,
+    2 when the road is broken; an enemy goddess 0, 1 when its point is
+    broken, 2 at hp 0; the own camp all 0."""
+    battle, enemy = camp["battle"], camp["enemy"]
+    out = {"crystal_dead": False, "point": {r: 0 for r in ROADS},
+           "angel": {r: 0 for r in ROADS}}
+    if int(camp["side"]) != SIDE_ENEMY or not battle:
+        return out
+    dead = crystal_dead(battle)
+    out["crystal_dead"] = dead
+    for r in ROADS:
+        broken = point_broken(battle, enemy, r)
+        out["point"][r] = 2 if broken else (1 if dead else 0)
+        a = battle["angels"][str(r)]
+        if a["hp"] is not None and int(a["hp"]) <= 0:
+            out["angel"][r] = 2
+        elif broken:
+            out["angel"][r] = 1
+    return out
+
+
+def camp_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, row,
+              c: Cycle, side: int, msg=None):
+    """CrusadeClientCampInfo of one side, every building in every state
+    (trap 1): the crystal, three goddesses, three points, guild id and name,
+    join_team_num, team_be_kill_num, guild_point, crystal_dead and the six
+    stats. `c` is the caller's cycle (the views are the same in every state;
+    the state only decides what the client draws)."""
+    k = camp(registry, cfg, conn, pid, row, side)
+    msg = msg if msg is not None else _m(registry, "CrusadeClientCampInfo")()
+    monster_info(registry, cfg, k, TARGET_CRYSTAL, 0, msg=msg.crystal)
+    for r in ROADS:
+        monster_info(registry, cfg, k, TARGET_ANGEL, r, msg=getattr(msg, f"angel_{r}"))
+        point_info(registry, cfg, conn, pid, row, k, r, msg=getattr(msg, f"point_{r}"))
+    msg.guild_id.CopyFrom(uint64(registry, k["guild_id"]))
+    msg.guild_name = k["guild_name"]
+    if int(side) == SIDE_OWN:
+        msg.join_team_num, msg.team_be_kill_num = k["dispatched"], 0
+    else:
+        msg.join_team_num = sum(len(road_teams(k["enemy"], r)) for r in ROADS)
+        msg.team_be_kill_num = sum(len(beaten(k["battle"], r)) for r in ROADS)
+    msg.guild_point = int(k["guild_point"])        # bots never score (O-W14-3)
+    stats = camp_stats(k)
+    msg.crystal_dead = stats["crystal_dead"]
+    for r in ROADS:
+        setattr(msg, f"point_{r}_stat", stats["point"][r])
+        setattr(msg, f"angel_{r}_stat", stats["angel"][r])
+    fill_required(msg)
+    return msg

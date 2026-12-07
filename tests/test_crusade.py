@@ -3,6 +3,7 @@ and match rolls, the round mails (A3a); battle state, decisions, damage,
 scores and the views (A3b)."""
 
 import json
+import math
 import subprocess
 import sys
 from datetime import datetime
@@ -10,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from server import db
 from server.config import Config
 from server.db import connect, create_player, grant_angel, grant_hero
 from server.modules import crusade, mail
@@ -567,3 +567,408 @@ def test_failed_settle_mail_rolls_back(reg, conn, cfg, pid, monkeypatch):
         calls.clear()
         crusade.settle(conn, cfg, pid, _row(conn, pid), at(14, 10))
     assert (_dump(conn, "crusade"), _dump(conn, "mails")) == before[0::2]
+
+
+# -- A3b: battle state, decisions, damage, scores ------------------------------------
+
+
+def _bot_rows(reg, cfg, conn, pid, rank=1801):
+    """Snapshot unit rows of one real bot (for views that parse units)."""
+    b = crusade.bots.bot(reg, cfg, conn, pid, rank)
+    return crusade._unit_rows(b.units), int(crusade.bots.power(b.units))
+
+
+def test_point_kill_scores_and_breaks(cfg):
+    enemy = _enemy(power=30000)
+    battle = crusade.new_battle(cfg, 10)
+    out = []
+    for m in enemy["members"]:
+        out.append(crusade.point_kill(cfg, battle, enemy, 1, m["rank"], 1))
+    assert [o["score"] for o in out[:5]] == [250 + 666] * 5
+    assert out[5]["score"] == 5500 - 5 * 916
+    assert [o["broken"] for o in out] == [False] * 5 + [True]
+    assert battle["points"]["1"]["score"] == 5500
+    assert all(o["exploit"] == 24 for o in out)            # floor(30000 x 0.0008)
+    assert crusade.point_broken(battle, enemy, 1)
+    assert not crusade.point_broken(battle, enemy, 2)
+    with pytest.raises(ValueError):
+        crusade.point_kill(cfg, battle, enemy, 1, 1801, 1)
+    with pytest.raises(KeyError):
+        crusade.point_kill(cfg, battle, enemy, 1, 1801, 2)  # team 2 stands on road 2
+
+
+def test_point_kill_reads_member_power(cfg, monkeypatch):
+    enemy = _enemy()
+    monkeypatch.setattr(crusade, "member_power",
+                        lambda e, rank, tid: 50000 if rank == 1801 else 10000)
+    battle = crusade.new_battle(cfg, 10)
+    first = crusade.point_kill(cfg, battle, enemy, 2, 1801, 2)
+    assert first["score"] == 250 + 4000 * 50000 // 100000
+    assert first["exploit"] == 40
+
+
+def test_point_decision_tie_goes_to_attacker():
+    assert crusade.wins(30000, 30000)
+    assert crusade.wins(30001, 30000)
+    assert not crusade.wins(29999, 30000)
+
+
+class _Fixed:
+    """An rng whose uniform() returns its fixed value."""
+
+    def __init__(self, u=1.0):
+        self.u = u
+
+    def uniform(self, a, b):
+        return self.u
+
+
+def test_crystal_hit_damage_clamped_and_scored(cfg):
+    battle = crusade.new_battle(cfg, 10)
+    top = crusade.building_hp(cfg, 0, 10, 0)
+    assert top == 5950000 and battle["crystal"]["hp"] == top
+    power = crusade.npc_power(cfg, 10, 0)                    # 67000
+    assert power == 67000
+    hit = crusade.building_hit(cfg, battle, 0, 0, power * 33 // 100, _Fixed())
+    assert hit["damage"] == pytest.approx(top * 0.33, rel=0.001)
+    assert hit["score"] == 1000 * hit["damage"] // top
+    assert hit["exploit"] == 53                              # floor(67000 x 0.0008)
+    assert not hit["broken"]
+    assert battle["crystal"] == {"hp": top - hit["damage"], "score": hit["score"]}
+    # the floor: a tiny attacker still deals 5 %
+    tiny = crusade.building_hit(cfg, battle, 0, 0, 1, _Fixed())
+    assert tiny["damage"] == math.ceil(top * 0.05)
+    # the breaking hit is capped by the hp left and tops the score up to 1000
+    last = None
+    while not crusade.crystal_dead(battle):
+        last = crusade.building_hit(cfg, battle, 0, 0, power, _Fixed())
+    assert last["broken"] and battle["crystal"]["hp"] == 0
+    assert battle["crystal"]["score"] == 1000
+    with pytest.raises(ValueError):
+        crusade.building_hit(cfg, battle, 0, 0, power, _Fixed())
+
+
+def test_angel_order_buffs_hp(cfg):
+    base = int(crusade.npc_row(cfg, 11000100, 10)["arg2"])
+    assert [crusade.building_hp(cfg, 2, 10, o) for o in (0, 1, 2, 3)] == [
+        base, base, base * 7 // 2, base * 10]
+    assert crusade.npc_power(cfg, 10, 2) == 67000 * 7 // 2
+    battle = crusade.new_battle(cfg, 10)
+    with pytest.raises(ValueError):                          # not activated yet
+        crusade.building_hit(cfg, battle, 2, 1, 1, _Fixed())
+    assert [crusade.activate_angel(battle, r) for r in (3, 1, 2)] == [1, 2, 3]
+    assert crusade.activate_angel(battle, 3) == 1            # already awake: unchanged
+    assert crusade.angel_hp(cfg, battle, 1) == (base * 7 // 2, base * 7 // 2)
+    assert crusade.angel_hp(cfg, battle, 2) == (base * 10, base * 10)
+    hit = crusade.building_hit(cfg, battle, 2, 1, crusade.npc_power(cfg, 10, 2), _Fixed())
+    assert hit["broken"] and hit["damage"] == base * 7 // 2     # power ratio 1, U = 1.0
+    assert battle["angels"]["1"]["score"] == 1000             # ANGEL_SCORE[order 2 - 1]
+    assert crusade.score_max(cfg, 2, 3, 0) == 2000            # road - 1 before activation
+    assert crusade.score_max(cfg, 2, 3, 1) == 500
+
+
+def test_same_seed_same_damage(cfg):
+    import random
+
+    def run(seed):
+        battle = crusade.new_battle(cfg, 10)
+        rng = random.Random(f"{seed}:{R}:0")
+        return crusade.building_hit(cfg, battle, 0, 0, 20000, rng)["damage"]
+
+    assert run(7) == run(7)
+    assert len({run(s) for s in range(8)}) > 1
+
+
+def test_buy_price_tiers_and_cap(cfg):
+    assert [crusade.buy_price(cfg, k) for k in range(9)] == [
+        300, 500, 1000, 2000, 2000, 5000, 5000, 10000, 10000]
+    assert crusade.buy_price(cfg, 7 + 999) == 0
+    assert crusade.full_hp_cost(cfg, 100) == 1000
+
+
+def test_break_mail_101010_gold_by_dispatched_teams_and_chests(conn, cfg, pid):
+    guild30(conn, pid)
+    row = _joined_row(conn, cfg, pid)
+    for k in range(2):
+        crusade.new_team(conn, cfg, pid, k + 1, team_units(cfg, k))
+        crusade.team_state(conn, pid, k + 1, road=k + 1)
+    crusade.new_team(conn, cfg, pid, 3, team_units(cfg, 2))       # idle: not counted
+    mid = crusade.break_mail(conn, cfg, pid, row, 1, 1, at(13, 12))
+    assert conn.in_transaction                                      # commit=False
+    m, = _mails(conn, pid)
+    assert (m["id"], m["entry"]) == (mid, 101010)
+    (gold, chest), = [_attachments(m)]
+    assert gold == (1, 0, 100000)
+    assert chest[:2] == (20, 1121000) and 1 <= chest[2] <= 3
+    again = crusade.break_mail(conn, cfg, pid, row, 1, 1, at(13, 13))
+    assert _attachments(_mails(conn, pid)[1]) == _attachments(m)    # same seed, same draw
+    assert again != mid
+    crusade.break_mail(conn, cfg, pid, row, 0, 2, at(13, 14))       # the crystal: road 0
+    crusade.break_mail(conn, cfg, pid, row, 2, 3, at(13, 15))
+    assert [x["entry"] for x in _mails(conn, pid)] == [101010, 101010, 101000, 101060]
+    assert _attachments(_mails(conn, pid)[2])[0] == (1, 0, 200000)
+    assert _attachments(_mails(conn, pid)[3])[0] == (1, 0, 160000)
+
+
+def test_treasure_count_follows_the_drop(cfg):
+    class R:
+        def __init__(self, v):
+            self.v = v
+
+        def random(self):
+            return self.v
+
+    assert [crusade.treasure_count(cfg, R(v)) for v in (0.0, 0.59, 0.6, 0.89, 0.9, 0.999)] == [
+        1, 1, 2, 2, 3, 3]
+
+
+# -- A3b: write helpers ---------------------------------------------------------------
+
+
+def test_spend_time_and_team_state(conn, cfg, pid):
+    crusade.new_team(conn, cfg, pid, 1, team_units(cfg, 0))
+    crusade.spend_time(conn, pid, 1, crusade.TARGET_CRYSTAL)
+    crusade.spend_time(conn, pid, 1, crusade.TARGET_POINT)
+    crusade.spend_time(conn, pid, 1, crusade.TARGET_ANGEL, 2)
+    t, = _teams(conn, pid)
+    assert (t["crystal_times"], t["point_times"], json.loads(t["angel_times"])) == (1, 1, [1, 0, 1])
+    with pytest.raises(ValueError):
+        crusade.spend_time(conn, pid, 1, crusade.TARGET_ANGEL, 2)
+    crusade.spend_time(conn, pid, 1, crusade.TARGET_CRYSTAL)
+    with pytest.raises(ValueError):
+        crusade.spend_time(conn, pid, 1, crusade.TARGET_CRYSTAL)
+    with pytest.raises(KeyError):
+        crusade.spend_time(conn, pid, 2, crusade.TARGET_CRYSTAL)
+    crusade.team_state(conn, pid, 1, dead=1, buys=[1, 0, 0, 0, 0], road=3)
+    t, = _teams(conn, pid)
+    assert (t["dead"], t["buys"], t["road"]) == (1, "[1, 0, 0, 0, 0]", 3)
+    with pytest.raises(ValueError):
+        crusade.team_state(conn, pid, 1, player_id=2)
+    with pytest.raises(KeyError):
+        crusade.team_state(conn, pid, 3, dead=0)
+    assert conn.in_transaction
+    conn.rollback()
+    assert _teams(conn, pid) == []
+
+
+def test_save_battle_and_row_state_never_commit(conn, cfg, pid):
+    guild30(conn, pid)
+    _joined_row(conn, cfg, pid)
+    before = _dump(conn, "crusade")
+    battle = crusade.new_battle(cfg, 3)
+    crusade.save_battle(conn, pid, battle)
+    crusade.row_state(conn, pid, exploit=31, kills=1, last_fight=at(13, 12), angel_level=2,
+                      angel_xp=700, donate_day="2026-12-13")
+    row = _row(conn, pid)
+    assert json.loads(row["battle"]) == battle
+    assert (row["exploit"], row["kills"], row["angel_level"], row["donate_day"]) == (
+        31, 1, 2, "2026-12-13")
+    with pytest.raises(ValueError):
+        crusade.row_state(conn, pid, joined=0)
+    conn.rollback()
+    assert _dump(conn, "crusade") == before
+
+
+# -- A3b: report teams --------------------------------------------------------------
+
+
+def test_report_teams_build_and_save(reg, conn, cfg, pid):
+    from server.modules import fightreport
+
+    attacker, power = crusade.attacker_team(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert power > 0 and attacker.fightAbility == power and attacker.id == pid
+    assert sorted(int(u.position) for u in attacker.units) == [0, 1, 2, 3, 4, 5]
+    assert [int(u.type) for u in attacker.units].count(2) == 1
+    npc = crusade.npc_report_team(reg, cfg, 0, 0, 1234, 10, 0)
+    (u,) = npc.units
+    assert (u.type, u.refer, u.position, u.unit.max_hp) == (3, 1994001, 5, 1234)
+    assert npc.fightAbility == 67000
+    angel = crusade.npc_report_team(reg, cfg, 2, 3, 99, 10, 2)
+    assert angel.units[0].refer == 1994004 and angel.fightAbility == 67000 * 7 // 2
+    rows, bot_power = _bot_rows(reg, cfg, conn, pid)
+    enemy = _enemy()
+    enemy["members"][0]["teams"][0]["units"] = rows
+    units = crusade.defender_units(reg, enemy, 1801, 1)
+    assert [int(x.position) for x in units] == [int(r["position"]) for r in rows]
+    won = crusade.point_report_team(reg, units, True, enemy["members"][0])
+    lost = crusade.point_report_team(reg, units, False, enemy["members"][0])
+    assert won.id == crusade.bots.BOT_OBJ_BASE + 1801 and won.name == "bot1"
+    assert won.fightAbility == bot_power
+    hero_won = [x for x in won.units if x.type == 1][0]
+    hero_lost = [x for x in lost.units if x.type == 1][0]
+    assert hero_won.unit.max_hp < hero_lost.unit.max_hp
+    rid = fightreport.save(reg, conn, pid, crusade.FIGHT_TYPE, attacker, [won], 1, 916,
+                           __import__("random").Random(1), at(13, 12))
+    body = conn.execute("SELECT body FROM fight_reports WHERE id = ?", (rid,)).fetchone()[0]
+    res = reg.message_class("FightReporterRes").FromString(body)
+    assert res.fight_type == 28 and len(res.teams) == 2
+
+
+# -- A3b: views ------------------------------------------------------------------------
+
+
+def test_team_info_sets_every_list_length(reg, conn, cfg, pid):
+    crusade.new_team(conn, cfg, pid, 2, team_units(cfg, 1))
+    t, = _teams(conn, pid)
+    msg = crusade.team_info(reg, cfg, conn, pid, t)
+    assert msg.teamId == 2 and msg.teamId >= 1
+    assert (msg.guid.H32, msg.guid.L32, msg.name, msg.level) == (1, pid, "stefan", 75)
+    assert list(msg.angel_fight_times) == [1, 1, 1]
+    assert list(msg.buy_fight_times) == [0, 0, 0, 0, 0]
+    assert (msg.crystal_fight_times, msg.point_fight_times, msg.road) == (2, 2, 0)
+    assert (msg.loss_of_hp, msg.full_hp_cost, msg.defence_fail, msg.defence_name) == (
+        0, 0, False, "")
+    assert msg.units[0].id.H32 == 2 and msg.units[0].id.L32 == ANGELS[1]
+    assert msg.units[0].position == 0
+    assert [u.position for u in msg.units] == [0, 1, 2, 3, 4, 5]
+    assert [u.id.L32 for u in msg.units[1:]] == team_units(cfg, 1)[1:6]
+    assert all(u.HasField(f) for u in msg.units
+               for f in ("id", "position", "fightAbility", "level", "star", "quality"))
+    assert [s.position for s in msg.unit_stats] == [0, 1, 2, 3, 4, 5]
+    assert all((s.hp, s.max_hp, s.died) == (100, 100, False) for s in msg.unit_stats)
+    for f in ("road", "crystal_fight_times", "point_fight_times", "loss_of_hp",
+              "full_hp_cost", "defence_fail", "defence_name"):
+        assert msg.HasField(f), f
+    msg.SerializeToString()
+    # a dead team: every unit died, loss 100, refill 1000
+    crusade.team_state(conn, pid, 2, dead=1)
+    msg = crusade.team_info(reg, cfg, conn, pid, _teams(conn, pid)[0])
+    assert all((s.hp, s.died) == (0, True) for s in msg.unit_stats)
+    assert (msg.loss_of_hp, msg.full_hp_cost) == (100, 1000)
+    # a dissolved team: its id with empty units
+    crusade.team_state(conn, pid, 2, units=[0] * 7, dead=0)
+    msg = crusade.team_info(reg, cfg, conn, pid, _teams(conn, pid)[0])
+    assert msg.teamId == 2 and list(msg.units) == [] and len(msg.buy_fight_times) == 5
+
+
+def test_bot_team_info_lists_and_beaten(reg, conn, cfg, pid):
+    rows, _p = _bot_rows(reg, cfg, conn, pid)
+    enemy = _enemy()
+    enemy["members"][2]["teams"][1]["units"] = rows
+    msg = crusade.bot_team_info(reg, enemy, 1803, 2, False)
+    assert (msg.teamId, msg.guid.L32, msg.name, msg.road) == (
+        2, crusade.bots.BOT_OBJ_BASE + 1803, "bot3", 2)
+    assert list(msg.angel_fight_times) == [0, 0, 0] and len(msg.buy_fight_times) == 5
+    assert msg.units[0].id.H32 == 2 and msg.units[0].position == 0
+    assert len(msg.unit_stats) == len(msg.units) and not msg.defence_fail
+    hit = crusade.bot_team_info(reg, enemy, 1803, 2, True)
+    assert hit.defence_fail and all(s.died for s in hit.unit_stats)
+
+
+def _camp_ok(msg):
+    """Trap 1 on one CrusadeClientCampInfo."""
+    for name in ("crystal", "angel_1", "angel_2", "angel_3"):
+        b = getattr(msg, name)
+        assert msg.HasField(name), name
+        assert b.HasField("hp") and b.max_hp > 0, name
+        assert b.HasField("order") and b.HasField("level"), name
+    for r in (1, 2, 3):
+        p = getattr(msg, f"point_{r}")
+        assert msg.HasField(f"point_{r}")
+        assert p.point_idx == r and p.max_teams == 30
+        assert p.HasField("total_teams") and p.HasField("rest_teams")
+    for f in ("guild_id", "guild_name", "join_team_num", "guild_point", "crystal_dead",
+              "angel_1_stat", "angel_2_stat", "angel_3_stat",
+              "point_1_stat", "point_2_stat", "point_3_stat"):
+        assert msg.HasField(f), f
+    msg.SerializeToString()
+
+
+def test_camp_info_full_in_every_state(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    stamps = [at(8, 10), at(10, 10), at(12, 4), at(12, 10), at(13, 12), at(13, 23, 30)]
+    for when in stamps:
+        row, c, _out = crusade.load(reg, conn, cfg, pid, when)
+        if c.state == crusade.REGIST and not crusade.teams(conn, pid):
+            crusade.new_team(conn, cfg, pid, 1, team_units(cfg, 0))
+            crusade.team_state(conn, pid, 1, road=1)
+            conn.commit()
+        for side in (crusade.SIDE_OWN, crusade.SIDE_ENEMY):
+            msg = crusade.camp_info(reg, cfg, conn, pid, row, c, side)
+            _camp_ok(msg)
+        if c.state >= crusade.MATCH:
+            enemy = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_ENEMY)
+            assert enemy.guild_id.L32 == crusade.ENEMY_GUILD_ID
+            assert [enemy.point_1.total_teams, enemy.point_1.rest_teams] == [6, 6]
+            assert len(enemy.point_1.teams) == 6
+    own = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_OWN)
+    assert own.join_team_num == 1 and own.point_1.total_teams == 1
+    assert own.point_1.teams[0].teamId == 1
+
+
+def test_unmatched_enemy_camp_is_level_0_full_hp(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    row, c, _out = crusade.load(reg, conn, cfg, pid, at(10, 10))
+    msg = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_ENEMY)
+    _camp_ok(msg)
+    assert (msg.guild_id.H32, msg.guild_id.L32, msg.guild_name) == (1, 0, "")
+    assert (msg.crystal.level, msg.crystal.hp, msg.crystal.max_hp) == (0, 560000, 560000)
+    for r in (1, 2, 3):
+        a = getattr(msg, f"angel_{r}")
+        assert (a.level, a.hp, a.max_hp, a.can_attack) == (0, 3000000, 3000000, False)
+        p = getattr(msg, f"point_{r}")
+        assert (p.total_teams, p.rest_teams, len(p.teams)) == (0, 0, 0)
+    assert not msg.crystal.can_attack
+    k = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_ENEMY)
+    single = crusade.monster_info(reg, cfg, k, 0)
+    assert (single.level, single.hp, single.max_hp) == (0, 560000, 560000)
+    p = crusade.point_info(reg, cfg, conn, pid, row, k, 2)
+    assert (p.point_idx, p.max_teams, p.total_teams, p.rest_teams) == (2, 30, 0, 0)
+    # own camp: the trained goddesses, the own guild
+    own = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_OWN)
+    assert own.guild_id.L32 == conn.execute(
+        "SELECT guild_id FROM players WHERE id = ?", (pid,)).fetchone()[0]
+    assert own.guild_name == f"g{pid}" and own.angel_1.level == 0
+
+
+def test_camp_stats_follow_the_pushes(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    battle = crusade.new_battle(cfg, 10)
+    row = _joined_row(conn, cfg, pid, battle=battle)
+    c = crusade.cycle(cfg, at(13, 12))
+
+    def view():
+        return crusade.camp_info(reg, cfg, conn, pid, _row(conn, pid), c, crusade.SIDE_ENEMY)
+
+    msg = view()
+    assert not msg.crystal_dead
+    assert [msg.point_1_stat, msg.point_2_stat, msg.point_3_stat] == [0, 0, 0]
+    assert [msg.angel_1_stat, msg.angel_2_stat, msg.angel_3_stat] == [0, 0, 0]
+    assert msg.crystal.can_attack and not msg.angel_1.can_attack
+    battle["crystal"]["hp"] = 0
+    crusade.save_battle(conn, pid, battle)
+    msg = view()
+    assert msg.crystal_dead and msg.crystal.hp == 0 and not msg.crystal.can_attack
+    assert [msg.point_1_stat, msg.point_2_stat, msg.point_3_stat] == [1, 1, 1]
+    enemy = crusade.enemy_of(row)
+    for m in enemy["members"]:
+        crusade.point_kill(cfg, battle, enemy, 1, m["rank"], 1)
+    crusade.activate_angel(battle, 1)
+    crusade.save_battle(conn, pid, battle)
+    msg = view()
+    assert [msg.point_1_stat, msg.point_2_stat, msg.point_3_stat] == [2, 1, 1]
+    assert [msg.angel_1_stat, msg.angel_2_stat, msg.angel_3_stat] == [1, 0, 0]
+    assert (msg.point_1.total_teams, msg.point_1.rest_teams) == (6, 0)
+    assert all(t.defence_fail for t in msg.point_1.teams)
+    assert msg.team_be_kill_num == 6
+    assert msg.angel_1.order == 1 and msg.angel_1.can_attack
+    battle["angels"]["1"]["hp"] = 0
+    crusade.save_battle(conn, pid, battle)
+    msg = view()
+    assert [msg.angel_1_stat, msg.angel_2_stat, msg.angel_3_stat] == [2, 0, 0]
+    assert msg.angel_1.hp == 0 and msg.angel_1.max_hp > 0
+    own = crusade.camp_info(reg, cfg, conn, pid, _row(conn, pid), c, crusade.SIDE_OWN)
+    assert not own.crystal_dead
+    assert [own.point_1_stat, own.angel_1_stat, own.angel_2_stat] == [0, 0, 0]
+    assert own.guild_point == 5500 and msg.guild_point == 0
+
+
+def test_state_and_player_info(reg, conn, cfg, pid):
+    c = crusade.cycle(cfg, at(10, 10))
+    s = crusade.state_info(reg, c)
+    assert (s.state, s.start_time, s.end_time) == (1, at(9, 5), at(12, 3))
+    p = crusade.player_info(reg, crusade.player_owner(conn, pid), 2)
+    assert (p.guid.H32, p.guid.L32, p.name, p.level, p.team_num) == (1, pid, "stefan", 75, 2)
+    b = crusade.player_info(reg, crusade.bot_owner(_enemy()["members"][0]), 1)
+    assert (b.guid.L32, b.name, b.team_num) == (crusade.bots.BOT_OBJ_BASE + 1801, "bot1", 1)
+    b.SerializeToString()
