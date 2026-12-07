@@ -707,6 +707,33 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] Cosmetic (run 28): the 334108 float prints a literal `\n`; boss-fight merit does not count to
             the day's rank merit (by design, `sparda.py:43-44`); one grant can jump two nobility levels in
             one `5_2468` (Commoner 0 → Knight 2★).
+      **Wave 14 status 07-12-2026 (run 29 = ACC-W14 with the A1 probe rows folded in, `docs/dev-loop.md`
+      §7; export of `567b7bf` = Wave 14 A2-C1, 378 handlers; APK run 23's; clock-offset launcher, every row
+      on a copy, `data/player.db` SHA-1 unchanged; `data/player.db.pre-w14-acc` made):** 13 of 16 ACC rows
+      PASS as written, rows 6, 8 and 9 PASS with a deviation (bot `152_2023` client-unreachable, shown by
+      `fake_client`; the point and goddess on 下路). The map draws in all six states with both camps; the
+      timetable, the goddess donation (0 → 1 → 2 over two days, 1200 exp a day), teams (create, edit,
+      disband, dispatch, move: 2/30 → 1/30 + 1/30), the match roll (bots 1803-1808, crystal 14), the
+      crystal break (one level-300 fight, or three level-72 fights) with replay of type 28 and the return
+      to the map, a whole point with buys at 300 and 500, a goddess, the lost fight with refill 1000 and
+      327938 when short, the ranking of one, 统计 in End and from `last` in Rest, mails 101070 + 101080
+      once (1200 + 300000, 1875), store 19 for 战功 (5000 → 4620), and the not-joined copy (gvg001014,
+      338085). Server greps 0, all 17 ids answered, no new unanswered id; logcat `LUA ERROR` 78, all from
+      the first item below. Ready for Stefan's emulator pass, not shipped. **New from that run:**
+      - [ ] **Bot team ids 1-3 collide with the player's team ids** (run 29 finding 1): `crusade.py:561`
+            (`"team_id": k + 1`) → `teamId` (`:1183`); the client takes a defender team whose `teamId`
+            equals one of the player's teams as the player's own (`GVGDataHelp.lua:1001-1016, 1107-1115`)
+            and raises at `:1436` on the bot's goddess (inverted nil check `:1433`). In the fight phase
+            `GVGFightPanel` of such a road draws no defender: a player with three teams can fight no point.
+            Needs bot `teamId`s outside the player's 1-3, with `_defender`/`beaten` keyed the same way.
+      - [ ] Cosmetic (run 29): every own team reads Power 5000 (`crusade.py:1167` sends the stock flat
+            ability 1000, `hero.py:252`); defender cards read "Win to Get X0" and an empty "Finisher:"
+            (`crusade.py:1176-1194` sets no `prizes`, `defence_name ""`; `GVGFightMemberRender.lua:30,
+            105-107`); the timetable shows "Round 0" before the first joined round; the donation's 体力 is
+            capped at 200/152 (O-W14-15, as run 28's boss stamina).
+      - [ ] **Owner decisions to revisit (Wave 14):** O-W14-3 bots never attack (any score wins, risk 1);
+            O-W14-12 the ranking holds the player alone (1875 战功 a week); O-W14-15 the goddess training
+            mirrors 40 seats (1200 / 4000 exp a day).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -805,3 +832,18 @@ because `git worktree remove` deletes through them. Tests:
   spent, run 28 row 10).
 - The boss award badge reads the old 12-row table (`RoleData.lua:860`) and may disagree with the 15-row
   award UI above tier 12 (cosmetic, Wave 13 risk 7).
+- Crusade (`152_*`, run 29): both camps must be complete in every `152_2004` (a missing building
+  compares a nil `hp` at `GVGMapBuild.lua:78/91`; `max_hp` 0 divides at `CrossGVGBuildInfoPanel.lua:66`),
+  and every `CrusadeTeamInfo` carries `angel_fight_times` with 3 entries and `buy_fight_times` with 5
+  (Wave 14 traps 1-2). `CrusadeFightRes.break` is a Python keyword: `setattr(res, "break", …)`.
+- A refused `152_2032` leaves the compare screen without its back button
+  (`GVGCompareLine.lua:211-216, 306`), so `152_2031` refuses only real misuse; a `152_2024` for another
+  guid in the fight phase overwrites the player's own teams (`GVGMapUI.lua:637, 652`).
+- In 报名/匹配 the crusade map is locked to the own half (`GVGMapUI.lua:917-921`); a bot row on a point
+  sends `152_2023` only from the player's own point (`CrossGVGLineUpPanel.lua:271, 43`); the first 挑战
+  after a result left through the replay opens nothing, because `openChoosePanel` swallows one
+  `152_2024` while `fight_result` is set (`GVGMapUI.lua:661-664, 785-786`); a defender whose `teamId`
+  equals one of the player's teams is treated as the player's own (`GVGDataHelp.lua:1001-1016`, run 29
+  finding 1).
+- The stock bodies of mails 101010 and 101040 say 下路 for the top road (copy errors in `mail_info`,
+  sent verbatim); store 20 本周热点商店 has no `store_info` row and no tab is drawn (run 29 row 14).

@@ -3409,6 +3409,143 @@ Copies (all in `C:/tmp/loa-run28/`, never served from `data/`): `prep-{k,kb,kq,k
 `evsched.py`, `fight.sh`, `scan.sh`, `fc15.py` and `srv/acc_28.py`. Frames: `C:/tmp/loa-run28/frames/`
 (88 frames, JPEG q85; not copied into `docs/screens/`).
 
+### Run 29 (07-12-2026): Wave 14 crusade map, teams, fights, training, ranks and store 19 (ACC-W14, with the A1 probe rows)
+
+Server: **`567b7bf`** (`master` HEAD: Wave 14 A2-A3b, B1-B6, C1 merged; 378 handlers), exported with
+`git archive 567b7bf` into `C:/tmp/loa-run29/srv/` (`settings.toml` copied from run 28's export; no reparse
+point under `C:/tmp/loa-run29`). Launcher `srv/acc_29.py` (run 28's `acc_28.py`, guard moved to
+`C:/tmp/loa-run29/`; `QA-DELETE-ME-acc_29.txt`); `time.time`/`time.time_ns` shifted before `server` is
+imported. No repo code changed. **No APK build**: `bg.stefan.loa` 1.0.0.5, `firstInstallTime =
+lastUpdateTime = 2026-12-03 11:00:13` (`apk-dates.txt`). AVD `LOA_API30` (emulator pid 23604) was running and
+is left running, the app force-stopped between servers and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `07-12-2026 12:13` and the same at `07-12-2026 13:22:27`;
+`data/player.db.pre-w14-acc` copied first (same SHA-1); `find .stock data -name "*.db" -size 0` prints
+nothing; `.stock` 12296 files. Every adb, start and stop call ran under `timeout`; every listener was killed
+by pid (`stop.sh`), nothing listens on 8112 at the end. The emulator rows ran 12:15-13:20.
+
+**The A1 probe (run 29a) was not run on its own**: the B handlers were already built, so every A1 row
+(a)-(h) was checked against the real handlers inside this run and is listed as its own line below.
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the export's
+`db.connect`, which adds `crusade`, `crusade_teams` and `players.crusade_point`; `guilds.level = 30` on every
+copy; `mkprep.log`): `prep-w.db` (level 72, VIP 0, `19e887e5...`), `prep-wq.db` (every hero level 300,
+`diamond` 20000, `c59470ae...`), `prep-ws.db` (`crusade_point` 5000, `d8a5b23a...`). Derived throwaways:
+`throwaway-w10.db` = `throwaway-w` at D with `crusade_teams` team 3 deleted (stands for a Regist disband,
+finding 1), `throwaway-w10s.db` = `throwaway-w10` after the lost fight with `diamond` 500. One
+`QA-DELETE-ME-*.txt` each (10). The account holds 14 heroes of quality 53 and 3 goddesses, so no quality
+raise was needed (ACC limit 5).
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-wr` | `throwaway-w` | R Tue 08-12 10:00 | 8756 / 30864 | 2, 3, A1 a (state 0) |
+| `server-wa` | `throwaway-w` | A Wed 09-12 10:00 | 8156 / 40620 | 4, A1 a (1), b, c; `fc29a` |
+| `server-wb` | `throwaway-w` | B Sat 12-12 04:00 | 36296 / 20672 | 5, A1 a (2) |
+| `server-wc` | `throwaway-w` | C Sat 12-12 10:00 | 36008 / 21992 | 6, A1 a (3), d; `fc29d` |
+| `server-wd` | `throwaway-w` | D Sun 13-12 12:00 | 34096 / 39996 | 10 (crystal), 11, A1 a (4) |
+| `server-w10` | `throwaway-w10` | Sun 13-12 12:15 | 30272 / 21200 | 10 (loss, refill), A1 g |
+| `server-w10s` | `throwaway-w10s` | Sun 13-12 12:25 | 8648 / 37412 | 10 (327938) |
+| `server-wqa` | `throwaway-wq` (`prep-wq`) | A | 20260 / 10612 | 4 on `wq` (two teams, disband) |
+| `server-wqb` | `throwaway-wq` | B | 10352 / 12152 | 5 on `wq` |
+| `server-wqd` | `throwaway-wq` | D | 36564 / 42972 | 7, 8, 9, A1 e, f, g |
+| `server-wqe` | `throwaway-wq` | E Sun 13-12 23:30 | 38524 / 26004 | 12 (E), A1 a (5), h |
+| `server-wqf` | `throwaway-wq` | F Mon 14-12 10:00 | 28880 / 24840 | 12 (F), 13, A1 h |
+| `server-wqf2` | `throwaway-wq` (restart) | Mon 14-12 10:10 | 13272 / 8172 | 13 (second relaunch), 16 |
+| `server-wfc` / `-wfe` / `-wff` | `throwaway-wf` (`prep-w`) | C / E / F | 30348 / 12996, 34520 / 20696, 26712 / 41204 | 15 |
+| `server-wsa` | `throwaway-ws` (`prep-ws`) | A | 35892 / 42020 | 14 |
+| `server-wf2` | `throwaway-w` | F | 36992 / 22144 | 3 (second day) |
+
+**Outcome: 16 ACC rows and 8 A1 rows. 13 ACC rows PASS, rows 8 and 9 PASS on the bottom road (deviation
+2), row 6 PASS with its bot step shown by `fake_client` (client-unreachable); A1 (a)-(h) PASS except the
+pre-flight enemy taps in Regist (client-unreachable, server answer shown by `fake_client`) and A1 (f) on a
+road where the player owns a team of the same id (finding 1). Server `Traceback|ERROR` 0 in all 36 logs;
+logcat `LUA ERROR` 78 in 2 of 93 captures, all `GVGDataHelp.lua:1436` from finding 1, `FATAL` 0; all 17 Wave
+14 ids sent and answered; the unanswered ids are run 28's two.**
+
+A1 rows (checked against the real handlers):
+
+| A1 | Result | What I saw | Evidence |
+|---|---|---|---|
+| (a) map in states 0-5 | **PASS** | 0 休赛 "Off-season ends in 18 h 57" + cloud + 统计 emblem; 1 报名 "Sign-up Ends In 2 Days 16 h", points 0/30, "Teams Signed Up: 0"; 2 匹配 gvg001010; 3 准备 VS bar QADELETE vs Skeleton Archer 1803, enemy points 6/30; 4 战斗 enemy side, points 6/6, arrow on the crystal; 5 结算 gvg001008 + 统计. No `GVGMapBuild.lua:78/91` error, `LUA ERROR` 0 in every map capture. | `r2-02-map-8s`, `a-w-2-8s`, `r5-2-8s`, `r6-2-8s`, `wd-2-8s`, `r12e-2-8s`, `logcat-r2-map.txt`, `logcat-a-w.txt` |
+| (a) pre-flight: enemy crystal and enemy 上路据点 in Regist | **UNREACHABLE in the client; server PASS** | In state 1 the client locks the camera to the own half (`GVGMapUI.lua:917-921` `sceneWidth=1200; focusAt(600,0)`); two slow swipes do not scroll. `fc29a.py` (fake_client, app stopped) sent the two requests: `152_2025 {guild_id (1,0)}` → status 0, crystal level 0, `max_hp 560000 hp 560000`, prize gold 200000; `152_2005 {1, (1,0)}` → status 0, `point_info {1, max_teams 30, total 0, rest 0, prizes gold 100000, points 5500}`. No refusal. | `a1a-03-scrolled`, `fc29a.log` |
+| (b) timetable, ranking, store, training | **PASS** (store 20 tab not drawn) | `2008` six rows, sign-up current "0/3 teams set" (state 1); `2010` empty → b00055 "No ranking data yet", ranked at D (row 11); store 19 lists in 战功 (row 14); `2037`/`2038` → donation (row 3). No store-20 tab is drawn in the Guild Clash shop (`AllShopUI.lua:375` right tab group not visible); nothing sent. | `a1b-01-timetable-s1`, `a1b-02-rank-empty`, `r14-05-tabs`, `r14-08-tab2` |
+| (c) teams in Regist | **PASS** | `2023`/`2024(0)` → stand-by 0/3; Add All → `2019` → "create 1, create 2, create 3", three teams `[g, h×5, 0]`; Adjust → move a hero → Confirm → "edit 1", stored `[502000, 315000, 0, …]`; own top point → `2005`/`2006` → Add Team → `2021` "teams [1, 2] to road 1" → `2044` → 2/30; own goddess → `2027`/`2028` Lv.1 3.5M HP (an accidental tap, the info panel draws). On `wq` a Regist disband → `2019` "dissolve 3", row kept as 7 zeros, the client drops it from the choose list. | `r4-02-addall` to `r4-13-map-1-1`, `a1a-01-enemy-side`, `wqa-03-disbanded`, `dbdiff-r4.txt` |
+| (d) enemy point in Ready, a bot → `2023` | **PASS for the panel; bot step UNREACHABLE in the client** | `2005`/`2006(2957)` → Garrison Team (6 Total), six bot rows; a bot row tap sends nothing: `CrossGVGLineUpPanel.lua:271` needs `self.owner`, `owner = data.isOurs` (`:43`). `fc29d.py`: `152_2023 {guid (1, 2000001803)}` → status 0, 3 teams on roads 1-3, 6 units, goddess position 0, `angel_fight_times` 3, `buy_fight_times` 5. | `r6-04-enemy-point`, `r6-05-bot-teams`, `fc29d-c.log` |
+| (e) crystal fight, replay, return | **PASS** | Row 7. `2031` target 0 → result 战功 82 / 积分 1000 → 查看战报 → `211_2251` → `211_2252`, `fight_type 28`, Round Damage 7350000, Merit +82, Guild Points +1000 → arrow → `152_2001`/`2003` → map with the crystal broken and `2036`/`2042` applied. | `r7-04-result` to `r7-09-back`, `logcat-r7-replay.txt` |
+| (f) point fight with `2029`, `2040` | **PASS on the bottom road; FAIL on a road whose bot team id the player owns** | Row 8. Top/mid on `throwaway-w` (teams 1-3): 72 `LUA ERROR` `GVGDataHelp.lua:1436`, the panel draws no defender (finding 1). Bottom road with own teams 1-2: six defenders, `2029` → compare with the bot's units and HP → `2031` → 胜, `2040` + `2042`; the defender reads 已击败. | `r10-08-mid-fightpanel`, `logcat-r10-mid.txt`, `r8-04-result`, `r8-08-after-win` |
+| (g) buy and refill | **PASS** | Buy: "Spend 300 Diamonds…" → `2017`/`2018` → (1 left); second buy of team 1 "Spend 500" (tier 2). Refill: "Team HP Lost 100%, ×1000" → `2045`/`2046` → 50389 → 49389. | `r8-10-buy-confirm`, `r8-15-buy2-confirm`, `r10-16-supply-confirm`, `r10-17-refilled` |
+| (h) 统计 in End and Rest | **PASS** | Row 12. | `r12-01-account-e`, `r12-02-account-f` |
+
+ACC rows:
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 378 handlers | **PASS** | Export `567b7bf5980297a061fd7173df06b95b45317507`. `hcount.py` (scratch copy of `prep-w`, removed after the process exited): `build_handlers -> 378`, the assert holds; 17 `152_*` ids: `2001/2003/2005/2007/2025/2027` `crusadeworld`, `2009/2013` `crusaderank`, `2011/2037` `crusadetrain`, `2017/2029/2031/2045` `crusadefight`, `2019/2021/2023` `crusadeteam`. | `hcount.log`, `apk-dates.txt`, `export-sha.txt` |
+| 2 | (B1) Map and timetable at R | **PASS** | Guild → Guild Clash → `152_2001` (`round 07-12-2026 state 0`), `152_2002(16)`, `152_2003`, `152_2004(488)`: both camps drawn (0/0), "Off-season ends in 18 Hour 57" = Wed 05:00, `LUA ERROR` 0. 赛程 → `2008(125)`: Truce current, Sign-up 12/9 05:00, Matchmaking 12/12 03:00, Prep 12/12 05:00, Match 12/13 11:00, Results 12/13 23:00. | `r2-02-map-8s`, `r2-03-timetable`, `r2-04-timetable-scrolled`, `logcat-r2-*.txt` |
+| 3 | (B4) Donation at R and F | **PASS** (energy capped, finding 5) | 培养 → `2037` "goddess level 0 xp 0" → Contribute → Gold 80000 → OK → `2011`/`2012(5)`: `donated type 2: 80000 gold, +1200 exp (30 x 40 seats), goddess level 0 -> 1 xp 700, energy 200`; Lv.1 700/1000, Daily 1/1. Second tap: client float "You've already donated today" (f00459), nothing sent. `dbdiff`: `gold` −80000, `crusade.angel_level/xp/donate_day` (1, 700, 2026-12-08). F: level 1 → 2, xp 900 (Lv.2 900/1500). | `r3-01-train` to `r3-06-second-1s`, `r3f-02-donated`, `dbdiff-r3.txt` |
+| 4 | (B2) Teams at A | **PASS** | See A1 (c); Switch Channel → Mid Lane → `2021` "teams [2] to road 2" → `2044` → top 1/30, mid 1/30. `dbdiff`: `crusade_teams` 0 → 3 rows, roads 1, 2, 0. | `r4-09-dispatched`, `r4-13-map-1-1`, `dbdiff-r4.txt` |
+| 5 | (B1) Match at B | **PASS** | Map in 匹配, gvg001010 "Finding a suitable opponent", 58 min. `crusade 07-12-2026 for player 1 matched: bot ranks 1803-1808, crystal level 14, 784 ms`. `dbdiff`: `joined` 1, `number` 1, `matched` 1, `seed` 197742452, `enemy` "Skeleton Archer 1803", 6 members × 3 teams (team k on road k), crystal hp 7350000. | `r5-2-8s`, `dbdiff-r5.txt`, `r5-crusade-row.txt` |
+| 6 | (B1/B2) Ready at C | **PASS** (bot step by `fake_client`) | VS bar; enemy top point → six bot rows; bot `2023` as A1 (d); 阵容 → Disband → "Cannot disband teams during the Prep Phase" (gvg000059), nothing sent. | `r6-2-8s`, `r6-04-enemy-point`, `r6-07-disband-1s`, `fc29d-c.log` |
+| 7 | (B3) Crystal on `prep-wq` at D | **PASS** | Attack → `2023`/`2024` (two teams, the dissolved third left out) → compare (防御塔, power 1000) → `2031`: `team 1 hits target 0 road 0: 7350000 damage, score 1000, broken`, mail 101000 `[[1, 0, 200000], [20, 1121000, 3]]`, `2036` + `2042` after `2032`; replay and return as A1 (e). The level-72 copy broke it too in three fights (2938172 / 2636966 / 1774862, scores 399 + 358 + 243 = 1000). `dbdiff`: `battle.crystal {hp 0, score 1000}`, `exploit`/`crusade_point` +82 (`w`: 246), `fight_reports` type 28. | `r7-*`, `r10-04-result-3s` to `r10-f3-panel`, `dbdiff-r7-r9.txt`, `dbdiff-r10-crystal.txt` |
+| 8 | (B3) A whole point on `prep-wq` | **PASS on 下路** (deviation 2) | Bottom point → six defenders → five wins with two teams of two times plus buys of 300 and 500 (`buys 1`, `buys 2` of team 1): `power 128435 vs 28072 … 90290 … 56935, win`, each `2040` + `2042`, 战功 22/22/22/22/72/45; the sixth `2036`, mail **101030** `[[1, 0, 100000], [20, 1121000, 1]]`, Remaining 0/6, the bottom goddess gets the arrow. `battle.points.3.beaten` 6 entries, score 5500, `kills` 6. | `r8-01-panel` to `r8-17-map-broken`, `dbdiff-r7-r9.txt` |
+| 9 | (B3) Goddess | **PASS on 下路** (one fight breaks it) | Bottom goddess Lv.14 1120万 HP, ×160000 → Attack → `team 1 hits target 2 road 3: 11200000 damage, score 500, broken`, mail 101060 `[[1, 0, 160000], [20, 1121000, 2]]`, 战功 82. The "one time, then 购买" step is moot: the target is gone after one fight. `angels.3 {hp 0, order 1, score 500}`. | `r9-01-goddess-info`, `r9-f1-result`, `r9-f1-panel` |
+| 10 | (B3) Lost fight, refill, short diamonds | **PASS** (on `throwaway-w10`, deviation 3) | Bottom point → Daenerys 1807 (90289) → `152_2031 … power 39084 vs 90290, loss` → 败 → Keep Challenging → `2023`: team 1 skulls, (1 left) → Supplies → "Team HP Lost 100%, ×1000" → `152_2045 … refills team 1 for 1000 diamonds`, 50389 → 49389, usable. `throwaway-w10s` (500 diamonds): **`152_2045 for player 1 refused 327938: 500 diamonds, 1000 needed`**, "Not enough Diamonds", the team stays dead. | `r10-09-*` to `r10-17-refilled`, `r10s-03-float-1s`, `dbdiff-r10-loss-refill.txt` |
+| 11 | (B5) Ranking at D | **PASS** | `152_2009 player 1: state 4, …, rank 1, 战功 246, kills 0` → Leaderboard **1 stefan QADELETE 0 246**. | `r11-01-rank` |
+| 12 | (B5) 统计 at E and F | **PASS** | E: 结算 "Tallying battle results…", 统计 → `2014(125)`: 胜利, Golem 1000/1000, Bottom Stronghold 5500/5500, Bottom Goddess 500/500, others 0/5500, 0/500, 0/1000; last hit 2026.12.13 12:10:56; 7000; enemy column 0. F (new round rolled): the same view from `last` (`state 0, round 07-12-2026, guild point 7000, win`). | `r12-01-account-e`, `r12-02-account-f` |
+| 13 | (A3a/C1) Settlement at F | **PASS** | Login: `mail 9 (template 101070) … [[74, 0, 1200], [1, 0, 300000]]`, `mail 10 (template 101080) … [[74, 0, 1875]]`, `settled: guild point 7000, win, 2 mails`. Claims: "Your Guild won…" 1200 + 300000; "You placed No.1…" 1875; `dbdiff`: `crusade_point` 369 → 3444, `gold` +300000. Second relaunch after a restart: 0 `loa.mail` lines. Timetable: Round 1, Past Matches, Victory, 12/13 12:10, Opponent Skeleton Arch…. | `r13-01-timetable` to `r13-10-claimed2`, `dbdiff-r13-claim.txt` |
+| 14 | (B6) Store 19 at A | **PASS** (store 20: no tab drawn) | 战功兑换 → `5_2129`/`5_2130(135)`: rows priced in 战功, header 5,000; Heavy Iron Shield 380 → Confirm → `5_2135`: `bought merchandise 1900090 (store 19 slot 3) for 380 in 74`, 4,620, Sold. `dbdiff`: `crusade_point` 5000 → 4620, `items`, `stores`. | `r14-01-store19` to `r14-08-tab2`, `dbdiff-r14.txt` |
+| 15 | Fresh copy not signed up | **PASS** | C: `matched: not joined`, cloud + "Your Guild isn't taking part…" (gvg001014), no 统计; E: same, no 统计; F: 统计 drawn → `152_2013 … refused 338085: no last round to show` → float "Your Guild is not taking part in this round…". | `r15c-2-8s`, `r15e-2-8s`, `r15-04-tap-1s` |
+| 16 | Restart, greps, unanswered ids | **PASS** | `throwaway-wq` restarted at Mon 10:10: `dbdiff.py` → only `players.energy_at` and the hero-training timer; `crusade`, `crusade_teams`, `mails` identical; the round roll had reset roads, times and buys (O-W14-16) and kept `last`/`history`. `grep -cE "Traceback\|ERROR"` = **0** in all 36 logs; "undecodable" 0, "no handler" 0; WARNINGs: 5 post-fight `5_2041` guide refusals. `unans.py`: 42 ids sent; without an answer key **`150_2059`, `5_2039`** (run 28's list); every `152_*` request answered (`2002`…`2046`). | `dbdiff-r16.txt`, `unans-29.txt`, the logs |
+
+Findings (no repo code was changed):
+
+1. **Bot team ids collide with the player's team ids, so the fight panel of a point raises**:
+   `crusade.py:561` gives every bot member's teams `"team_id": k + 1` (1-3) and `bot_team_info` sends it as
+   `teamId` (`crusade.py:1183`). The client's `GVGDataHelp:getMyFightAbilityByHeroInfo` treats a defender
+   team as the player's own when its `teamId` equals one of `getValidMyTeams()` (`GVGDataHelp.lua:1001-1016,
+   1107-1115`; every team with units counts) and then looks the bot's goddess up among the player's angels;
+   `getAngelFightAbilityByEntry` has an inverted nil check (`:1433`) and raises at `:1436` `attempt to index
+   field 'serverInfo'`. In state 4 `GVGFightPanel` then draws no defender (72 `LUA ERROR` on the mid point
+   of `throwaway-w`, `logcat-r10-mid.txt`; 6 trailing in `logcat-r11-rank.txt`). A player who owns teams 1-3
+   can fight no point at all from the client; the server answered `152_2006` status 0 (no server line).
+   Workaround used: copies owning teams 1-2 only (bottom road, bot team id 3). Fix direction: bot `teamId`s
+   that never equal a player team id (e.g. 4-6) with `_defender`/`beaten` keyed the same way.
+2. Every own team reads **Power 5000**: `team_info` sends `u.ability` (`crusade.py:1167`), which is
+   `ClientHero.ability` = the stock npc row's flat 1000 (`hero.py:252`, `team.py:89`), goddess 0. The fight
+   uses `bots.power` (128435 / 126488 level 300, 39084 level 72). Cosmetic; the client sorts by it.
+3. Defender cards read **"Win to Get X0"** and an empty **"Finisher:"**: `bot_team_info`
+   (`crusade.py:1176-1194`) sets no `prizes` and `defence_name ""`, while `GVGFightMemberRender.lua:30,
+   105-107` draws `prizes[1].amount`. The 战功 paid is right (22, 72, 45 = `floor(power × 0.0008)`).
+4. Cosmetic: the timetable shows "Round 0" before the first joined round (O-W14-19 expected no label).
+5. The donation's 体力 (60) is capped at 200/152 (`crusadetrain.py:38, 219`, O-W14-15 "capped as
+   everywhere"), as run 28 finding 1.
+6. Client behaviour: in Regist the map is locked to the own half (`GVGMapUI.lua:917-921`); a bot row on
+   a point sends no `152_2023` (`CrossGVGLineUpPanel.lua:271`, owner only); `openChoosePanel` swallows one
+   `152_2024` while `fight_result` is left set from a result left through the replay (`GVGMapUI.lua:661-664,
+   785-786`), so the first 挑战 after a replay opens nothing and a second tap does; no store-20 tab is drawn.
+
+Deviations: (1) A1 was folded into this run (B already built), not run as 29a with canned answers.
+(2) Rows 8 and 9 ran on 下路, not 上路: with finding 1 only a road whose bot team id the player does not own
+draws; `throwaway-wq` disbanded team 3 in Regist through the client for that. (3) Row 10 ran on
+`throwaway-w10` (team 3 deleted in the DB, standing for that disband) and `throwaway-w10s` (`diamond` 500);
+the level-72 copy first broke the crystal itself (three fights) because points need it dead
+(`crusadefight.py:227`). (4) The pre-flight enemy taps in Regist and row 6's bot `2023` are
+client-unreachable; `fc29a.py` / `fc29d.py` (fake_client, app stopped) show the server's answers, which
+are not refusals. (5) Row 7's crystal fell in one level-300 fight, so "repeat until it breaks" was one
+fight; row 9's goddess likewise, so its "then 购买" did not apply (buys shown in row 8). (6) Row 11 ran on
+`throwaway-w` (246 战功). (7) Row 16's restart ran at F on `throwaway-wq`, combined with row 13's second
+relaunch. (8) A swipe on the map in Regist landed as a tap on the own mid goddess (`152_2027`, A1 c);
+another opened Mercenary Camp at R (no request of interest). (9) A store tap meant for tab 2 opened a
+merchandise confirm (Necronomicon 1000), cancelled, nothing bought.
+
+Copies (all in `C:/tmp/loa-run29/`, never served from `data/`): `prep-{w,wq,ws}.db` (`mkprep.log`),
+`throwaway-{w,w10,w10s,wq,wf,ws}.db`, `db-before-*.db`, `db-after-*.db`; `QA-DELETE-ME-*.txt` (10). Logs:
+`server-*.{err,out}.log` (18 servers), `logcat-*.txt` (93), `dbdiff-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`, `startpid-*.txt`, `apk-dates.txt`, `hcount.log`, `unans-29.txt`, `fc29a.log`,
+`fc29d-c.log`, `r5-crusade-row.txt`. Helpers as run 28 with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`enter.sh`, `snap.py`, `dbdiff.py`, `pair.py`, `unans.py`, `start.sh`, `stop.sh`), plus `go.sh` (log in →
+Guild → Guild Clash), `crys.sh`, `pf.sh`, `mkprep.py`, `hcount.py`, `fc29a.py`, `fc29d.py` and
+`srv/acc_29.py`. Frames: `C:/tmp/loa-run29/frames/` (133 frames, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
