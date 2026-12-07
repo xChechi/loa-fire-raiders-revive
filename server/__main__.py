@@ -16,7 +16,8 @@ from server.modules import (
     hero, herodevelop, herotrial, level, login, magicgroup, magicko, magicmorale,
     mail, memory, mercenary, mojun,
     otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet,
-    spardadefence, spardafight, spardamine, spardaworld, starsoul,
+    spardaboss, spardadefence, spardaevent, spardafight, spardamine, spardarank,
+    spardaworld, starsoul,
     team, toparena, tourboard, tourmaster, tourpoint, train, upgradesoul,
 )
 from server.net.registry import Registry
@@ -134,6 +135,10 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(spardamine.handlers(registry, settings, conn, cfg))
     handlers.update(spardadefence.handlers(registry, settings, conn, cfg))
     handlers.update(spardafight.handlers(registry, settings, conn, cfg))
+    # Wave 13 (plan 2026-12-04, C1).
+    handlers.update(spardaevent.handlers(registry, settings, conn, cfg))
+    handlers.update(spardaboss.handlers(registry, settings, conn, cfg))
+    handlers.update(spardarank.handlers(registry, settings, conn, cfg))
     return handlers
 
 

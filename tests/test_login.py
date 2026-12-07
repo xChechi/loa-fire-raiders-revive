@@ -706,13 +706,13 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
     tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
     magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
-    island-war ids: 352."""
+    island-war ids: 352; Wave 13 C1 registers 9 island-war ids: 361."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 352
+    assert len(handlers) == 361
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -757,8 +757,9 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # out of the 222 (player) into tourpoint and registers 16 tournament ids
     # (WAVE9_IDS); Wave 11 C1 moves 153_2001 out of the 222 (player) into
     # magicgroup and registers 9 peak ids (WAVE11_IDS); Wave 12 C1 registers
-    # 18 island-war ids (WAVE12_IDS).
-    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 + 18 == 352
+    # 18 island-war ids (WAVE12_IDS); Wave 13 C1 registers 9 island-war ids
+    # (WAVE13_IDS).
+    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 + 18 + 9 == 361
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -800,8 +801,8 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     # Wave 9 C1 moves 151_2041 from player to tourpoint and registers 16
     # tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
     # magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
-    # island-war ids: 352.
-    assert len(handlers) == 352
+    # island-war ids: 352; Wave 13 C1 registers 9 island-war ids: 361.
+    assert len(handlers) == 361
 
 
 # Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
@@ -826,7 +827,7 @@ def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
     for key in ids:
         assert key not in closed
         assert handlers[key].__module__ == "server.modules.carnival"
-    assert len(handlers) == 352
+    assert len(handlers) == 361
 
 
 # Every id the three Wave 9 tournament modules register (plan 2026-12-02,
@@ -857,7 +858,7 @@ def test_build_handlers_covers_wave9_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (151, 2041) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(151, 2041)].__module__ == "server.modules.tourpoint"
-    assert len(handlers) == 352
+    assert len(handlers) == 361
 
 
 # Every id the three Wave 11 peak PvP modules register (plan 2026-12-03, C1):
@@ -887,7 +888,7 @@ def test_build_handlers_covers_wave11_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (153, 2001) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(153, 2001)].__module__ == "server.modules.magicgroup"
-    assert len(handlers) == 352
+    assert len(handlers) == 361
 
 
 # Every id the four Wave 12 island-war modules register (plan 2026-12-03, C1):
@@ -916,7 +917,66 @@ def test_build_handlers_covers_wave12_ids(reg, settings, cfg) -> None:
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
         for key in keys:
             assert handlers[key].__module__ == f"server.modules.{name}"
-    assert len(handlers) == 352
+    assert len(handlers) == 361
+
+
+# Every id the three Wave 13 island-war modules register (plan 2026-12-04, C1):
+# B1 spardaevent, B2 spardaboss, B3 spardarank.
+WAVE13_IDS = {
+    "spardaevent": [(150, 2037), (150, 2039)],
+    "spardaboss": [(150, 2043), (150, 2045), (150, 2047), (150, 2049), (150, 2051)],
+    "spardarank": [(150, 2053), (150, 2055)],
+}
+
+
+def test_build_handlers_covers_wave13_ids(reg, settings, cfg) -> None:
+    import importlib
+
+    from server.__main__ import build_handlers
+
+    ids = [k for keys in WAVE13_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 9
+    handlers = build_handlers(reg, settings)
+    assert [k for k in ids if k not in handlers] == []
+    conn = connect(settings.db_path)
+    for name, keys in WAVE13_IDS.items():
+        module = importlib.import_module(f"server.modules.{name}")
+        assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}"
+    assert len(handlers) == 361
+
+
+def test_login_pays_the_bank_and_mails_yesterdays_ranks(reg, settings, cfg) -> None:
+    from datetime import datetime
+
+    from server.modules import sparda
+
+    clock = [datetime(2026, 12, 8, 10, 0).timestamp()]     # Tue, season 2026-12-07
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg, clock=lambda: clock[0])
+    body = reg.message_class("LoginReq")(
+        username="stefan", token="local", datetime=1, device="", IMEI="x", args=["1"]
+    )
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+    pid = int(find_player(conn, "stefan")["id"])
+    sparda.load(reg, conn, cfg, pid, clock[0])        # the season snapshot (S2)
+    conn.execute("UPDATE sparda SET exploit = 500, merit_day = ?, merit_today = 70"
+                 " WHERE player_id = ?", ("2026-12-08", pid))
+    conn.commit()
+
+    clock[0] = datetime(2026, 12, 9, 6, 0).timestamp()      # Wed after 05:00
+    handlers[(3, 2001)](Session(writer=None, peer="t", bound_port=0), body)
+
+    def mails(entry):
+        return conn.execute("SELECT COUNT(*) FROM mails WHERE player_id = ? AND entry = ?",
+                            (pid, entry)).fetchone()[0]
+
+    r = conn.execute("SELECT nobility_level, nobility_exp FROM players WHERE id = ?",
+                     (pid,)).fetchone()
+    assert (int(r["nobility_level"]), int(r["nobility_exp"])) == (1, 200)
+    assert mails(sparda.MAIL_RANK_PLAYER) == 1
+    assert mails(sparda.MAIL_RANK_GUILD) == 1
 
 
 def test_login_settles_a_due_island_mine(reg, settings, cfg) -> None:
