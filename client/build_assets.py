@@ -842,6 +842,18 @@ PATCHES: tuple[Patch, ...] = (
           "ui.TEXT_ALIGN_CENTER); "
           "txt1:setVerticalAlignment(kCCVerticalTextAlignmentCenter); "
           "txt1:setScale(0.9);\n"),
+    # 42. REPORT_SERVER_ERR (GameGlobal.lua:180-201), the Lua error upload
+    #     134_2001 sent when function 40020 is blacklisted (game.lua:177-182,
+    #     server/modules/activity.py): param.attachments was "" for
+    #     `repeated string attachments = 14`, so protobuf.encode raised
+    #     "protobuf.lua:291: bad argument #1 to 'ipairs' (table expected, got
+    #     string)" and nothing was sent (run 22a, TODO 476-481). Run 32a row
+    #     (l): with attachments = {} only, the request encoded (1410 bytes)
+    #     and reached the server; category, environment and reported_on
+    #     encoded as they are, so they stay stock.
+    Patch("scripts/app/GameGlobal.lua",
+          '    param.attachments =attachments or "";\n',
+          '    param.attachments = (type(attachments) == "table" and attachments) or {};\n'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

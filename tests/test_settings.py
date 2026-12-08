@@ -61,3 +61,17 @@ def test_english_dir_defaults_to_none(tmp_path: Path) -> None:
     cfg = tmp_path / "settings.toml"
     cfg.write_text(SAMPLE, encoding="utf-8")
     assert load(cfg).english_dir is None
+
+
+def test_client_log_defaults_next_to_the_player_db(tmp_path: Path) -> None:
+    """O-W17-11: the client error log goes under the gitignored data/."""
+    cfg = tmp_path / "settings.toml"
+    cfg.write_text(SAMPLE, encoding="utf-8")
+    assert load(cfg).client_log == Path("data/client-errors.log")
+
+
+def test_client_log_is_read_when_present(tmp_path: Path) -> None:
+    cfg = tmp_path / "settings.toml"
+    cfg.write_text(SAMPLE.replace('apk = "C:/x.apk"', 'apk = "C:/x.apk"\nclient_log = "logs/c.log"'),
+                   encoding="utf-8")
+    assert load(cfg).client_log == Path("logs/c.log")

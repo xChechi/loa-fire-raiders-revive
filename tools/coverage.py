@@ -74,7 +74,6 @@ REASONS: dict[Key, str] = {
         2033, 2063, 2095, 2027, 2029, 2073, 2075, 2077, 2085, 2055, 2059, 2061,
         2065, 2067, 2069, 2071, 2079, 2039, 2045, 2043, 2047, 2049, 2051, 2081,
         2083)},
-    (134, 2001): "out of scope: O-R-8 (client error upload, O-W16-2 default off)",
     (211, 2253): "unreachable: needs reporterId, which no Lua sets",
     (211, 2255): "unreachable: debug battle tester (^testFight cheat)",
     (211, 2261): "unreachable: debug battle tester (^testFight cheat)",

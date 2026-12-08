@@ -138,14 +138,17 @@ def test_blacklist_entries_exist_in_functions_table(reg, cfg) -> None:
     assert [e for e, _ in entries] == [
         10100, 10101, 10102, 10103, 10220, 60010, 70010, 70020, 90010, 90050,
         90060, 90090, 90200, 90230, 90250, 90270, 90290, 90310, 90320, 90330,
-        90340, 90360, 90370, 90380, 90390, 90400,
+        90340, 90360, 90370, 90380, 90390, 90400, 40020,
     ]
     assert all(disabled == 1 for _, disabled in entries)
     known = {
         int(row["entry"])
         for row in cfg.conn("functions").execute("SELECT entry FROM [function]")
     }
-    assert {e for e, _ in entries} <= known
+    # 40020 (FUN_ERROR_UPLOAD, FunctionType.lua:184) has no functions.db row:
+    # blacklisting it turns the client's Lua error upload on (game.lua:177-182).
+    assert 40020 not in known
+    assert {e for e, _ in entries} - {activity.ERROR_UPLOAD_FUNCTION} <= known
     # The pair fits LoginRes.blacklist (ClientFunctionBlackList{entry, disabled}).
     res = reg.message_class("LoginRes")()
     for entry, disabled in entries:

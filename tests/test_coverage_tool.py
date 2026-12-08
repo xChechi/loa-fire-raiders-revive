@@ -45,8 +45,12 @@ def test_every_unregistered_sent_id_has_a_reason(capsys):
 
 def test_real_stock_counts(inv):
     c = inv.counts()
-    assert (c["sent"], c["registered"], c["unregistered"]) == (443, 372, 71)
+    assert (c["sent"], c["registered"], c["unregistered"]) == (443, 373, 70)
     assert len(inv.unsent) == 6
+    # Wave 17 B7: 134_2001 is registered (clientlog), so it has no reason left.
+    assert {r.key: r.status for r in inv.rows}[(134, 2001)] == "handled"
+    assert (134, 2001) not in coverage.REASONS
+    assert inv.stale_reasons == []
 
 
 def test_registered_but_not_sent_listed(inv, capsys):
