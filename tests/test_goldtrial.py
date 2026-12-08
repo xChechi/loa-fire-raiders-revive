@@ -353,6 +353,25 @@ def test_fight_tick_plus_600_at_vip10(reg, world) -> None:
     assert _info(reg, handlers, session).fight_tick == 1800 + 600
 
 
+def test_failed_result_bump_rolls_back_the_pay(reg, world, monkeypatch) -> None:
+    """Rule 9: 5_2215 pays and counts in one transaction; a raise in the task
+    bump after the grant leaves the gold, the run counters and the outbox."""
+    from server.modules import events
+
+    conn, pid, handlers, session, _ = world
+    before = dict(_row(conn, pid))
+    mark = len(session.outbox)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("forced failure in the task bump")
+
+    monkeypatch.setattr(events, "bump", boom)
+    with pytest.raises(RuntimeError):
+        _result(reg, handlers, session, 50000)
+    assert dict(_row(conn, pid)) == before
+    assert len(session.outbox) == mark
+
+
 def test_failed_prize_claim_rolls_back(reg, world, monkeypatch) -> None:
     """Rule 9: a raise inside the gold payment leaves the gold, the claimed
     flags and the outbox as they were."""

@@ -163,11 +163,6 @@ def handlers(
                 stars += int(angel_row["star"])
         return stars
 
-    def _pay_gold(session: Session, pid: int, gold: int) -> None:
-        # grant_prizes commits, so the caller's counter UPDATE lands with it.
-        changed = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_GOLD, 0, gold)])
-        notify.player_changed(registry, session, {"gold": changed["gold"]})
-
     def info(session: Session, req):
         name = "GoldTrailsInfoRes"
         row = _player(session)
@@ -228,16 +223,27 @@ def handlers(
         addition = math.floor(gold * float(_variable(STAR_RATE_KEY)) * stars)
         times, total, flags = _today_state(row, today)
         times, total = times + 1, total + damage
-        conn.execute(
-            "UPDATE players SET gold_trails_times = ?, gold_trails_best = ?,"
-            " gold_trails_prize = ?, gold_trails_day = ?, gold_trails_top = ? WHERE id = ?",
-            (times, total, flags, today, top, pid),
-        )
-        if gold + addition > 0:
-            _pay_gold(session, pid, gold + addition)
-        else:
+        # One transaction (rule 9): the counters, the gold and the task bump
+        # commit together; a failure rolls all back and drops the queued pushes.
+        mark = len(session.outbox)
+        try:
+            conn.execute(
+                "UPDATE players SET gold_trails_times = ?, gold_trails_best = ?,"
+                " gold_trails_prize = ?, gold_trails_day = ?, gold_trails_top = ? WHERE id = ?",
+                (times, total, flags, today, top, pid),
+            )
+            if gold + addition > 0:
+                changed = item.grant_prizes(
+                    conn, cfg, pid, [(item.CATEGORY_GOLD, 0, gold + addition)], commit=False
+                )
+                notify.player_changed(registry, session, {"gold": changed["gold"]})
+            events.bump(conn, cfg, registry, session, pid, events.KIND_FIGHT,
+                        events.FIGHT_GOLD_TRIAL, commit=False)
             conn.commit()
-        events.bump(conn, cfg, registry, session, pid, events.KIND_FIGHT, events.FIGHT_GOLD_TRIAL)
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         log.info(
             "5_2215 player %d run %d: damage %d (today %d), gold %d + %d for %d stars",
             pid, times, damage, total, gold, addition, stars,
