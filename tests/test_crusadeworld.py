@@ -621,3 +621,95 @@ def test_load_mails_queue_mail_arrived(reg, hs, session, conn, pid, cfg, clock):
     res = _call(reg, hs, session, (152, 2001))
     assert session.reply_status == 0 and res.state_info.state == 0
     assert len(session.outbox) == 1 and len(_mails(conn, pid)) == 2
+
+
+# -- Wave 17 B6a: the bot guild attacks (O-W17-8) ----------------------------------------------
+
+FIGHT_END = at(13, 23)
+
+
+def _own_row(conn, cfg, pid, power=10**9, battle=None, **cols):
+    """A joined row whose battle carries the own camp (the match roll's)."""
+    battle = battle if battle is not None else crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    enemy = _enemy(power=power)
+    return _joined_row(conn, cfg, pid, battle=battle, enemy=json.dumps(enemy), **cols)
+
+
+def _own(conn, pid):
+    return json.loads(_row(conn, pid)["battle"])["own"]
+
+
+def _pushes(session):
+    return [(a, b) for a, b, _m in session.outbox]
+
+
+def test_defence_guild_point_from_bots(reg, hs, session, conn, pid, cfg, clock):
+    gid = guild30(conn, pid)
+    dispatch(conn, cfg, pid, 1, 1)
+    _own_row(conn, cfg, pid)
+    clock.t = FIGHT_END                             # End: every event is due
+    _call(reg, hs, session, (152, 2001))
+    own = _own(conn, pid)
+    bot_point = crusade.guild_point(own)
+    assert own["applied"] == 18 and bot_point > 0
+    # applied during 152_2001: pushed after the reply, one kill, the breaks, the score
+    keys = _pushes(session)
+    assert keys.count((152, 2040)) == 1 and keys[-1] == (152, 2042)
+    kill, = [m for a, b, m in session.outbox if (a, b) == (152, 2040)]
+    assert (kill.guild_id.L32, kill.guid.L32, kill.team_id, kill.road) == (gid, pid, 1, 1)
+    breaks = [(m.target, m.road) for a, b, m in session.outbox if (a, b) == (152, 2036)]
+    assert breaks[0] == (crusade.TARGET_CRYSTAL, 0) and (crusade.TARGET_POINT, 1) in breaks
+    assert all(m.guild_id.L32 == gid for a, b, m in session.outbox if (a, b) == (152, 2036))
+    score = session.outbox[-1][2]
+    assert (score.guild.L32, score.point) == (crusade.ENEMY_GUILD_ID, bot_point)
+    # the map draws the same state and pushes nothing (run 32a caveat)
+    session.outbox.clear()
+    res = _call(reg, hs, session, (152, 2003))
+    assert session.outbox == []
+    assert res.defender_camp.guild_point == bot_point
+    assert res.my_camp.team_be_kill_num == 1 and res.my_camp.crystal_dead is True
+    assert (res.my_camp.point_1.total_teams, res.my_camp.point_1.rest_teams) == (1, 0)
+    assert res.my_camp.crystal.hp == 0
+    res = _call(reg, hs, session, (152, 2007))
+    assert (res.guild_point, res.defence_guild_point, res.fight_result) == (0, bot_point, False)
+    assert session.outbox == []                     # nothing new applied
+
+
+def test_main_applies_bot_events_without_pushes(reg, hs, session, conn, pid, cfg, clock):
+    guild30(conn, pid)
+    dispatch(conn, cfg, pid, 1, 1)
+    _own_row(conn, cfg, pid)
+    clock.t = FIGHT_END
+    res = _call(reg, hs, session, (152, 2003))
+    assert session.reply_status == 0 and session.outbox == []
+    assert _own(conn, pid)["applied"] == 18
+    assert (res.my_camp.point_1.total_teams, res.my_camp.point_1.rest_teams) == (1, 0)
+    assert res.defender_camp.guild_point == crusade.guild_point(_own(conn, pid))
+
+
+def test_login_settle_applies_bot_events_first(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    battle = crusade.new_battle(cfg, 10)
+    battle["points"]["1"]["score"] = 916
+    _own_row(conn, cfg, pid, battle=battle, exploit=31)
+    assert crusadeworld.settle_at_login(reg, conn, cfg, pid, at(14, 10)) >= 1
+    own = _own(conn, pid)
+    assert own["applied"] == 18 and crusade.guild_point(own) > 916
+    assert _mails(conn, pid)[0]["entry"] == crusade.MAIL_LOSS
+    assert _row(conn, pid)["settled"] == 1 and not conn.in_transaction
+    # a battle matched before Wave 17 (no own camp) still settles as before
+    battle.pop("own")
+    _joined_row(conn, cfg, pid, battle=battle, exploit=31, settled=0)
+    crusadeworld.settle_at_login(reg, conn, cfg, pid, at(14, 10))
+    assert _mails(conn, pid, crusade.MAIL_WIN)
+
+
+def test_failed_login_settle_rolls_back_bot_events(reg, conn, cfg, pid, monkeypatch):
+    guild30(conn, pid)
+    _own_row(conn, cfg, pid)
+    before = tuple(_row(conn, pid))
+    monkeypatch.setattr(crusade.mail, "deliver", _boom)
+    with pytest.raises(RuntimeError):
+        crusadeworld.settle_at_login(reg, conn, cfg, pid, at(14, 10))
+    assert tuple(_row(conn, pid)) == before and not conn.in_transaction

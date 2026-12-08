@@ -587,3 +587,36 @@ def test_load_mails_are_announced_on_success(reg, hs, session, conn, cfg, pid):
     _set(reg, hs, session, [(0, team_units(cfg, 0))])
     assert session.reply_status == 0 and _ids(session) == [(5, 2008)]
     assert len(_mails(conn, pid)) == 2 and _row(conn, pid)["round"] == R
+
+
+# -- Wave 17 B6a: defence deaths are a record apart (O-W17-8) ---------------------------------
+
+
+def test_dispatch_after_bot_events_sees_dead_defence_teams(reg, hs, session, conn, cfg, pid,
+                                                           clock):
+    """A team killed in defence by a bot stays dead to that point's defence
+    (rest_teams 0, no re-dispatch in the fight phase) but is free to attack:
+    crusade_teams.dead stays 0 and its fight times are untouched."""
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    before = [tuple(t) for t in _teams(conn, pid)]
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    _joined_row(conn, cfg, pid, battle=battle)
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    conn.commit()
+    clock.t = at(13, 23)                            # End: every bot event is due
+    session.outbox.clear()
+    _dispatch(reg, hs, session, pid, [1], 1)
+    assert session.reply_status == crusade.stage_status(crusade.END)
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    assert own["applied"] == 18 and own["points"]["1"]["dead"] == [1]
+    assert [tuple(t) for t in _teams(conn, pid)] == before      # dead 0, road 1, times kept
+    row = _row(conn, pid)
+    k = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_OWN)
+    p = crusade.point_info(reg, cfg, conn, pid, row, k, 1)
+    assert (p.total_teams, p.rest_teams) == (1, 0)
+    # the attack side reads only crusade_teams: team 1 may still attack
+    t = crusade.team_row(conn, pid, 1)
+    assert int(t["dead"]) == 0 and int(t["road"]) == 1 and int(t["crystal_times"]) > 0
