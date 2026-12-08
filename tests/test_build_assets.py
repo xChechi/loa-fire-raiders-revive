@@ -38,6 +38,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/guildBattle/IslandsChallengeUI.lua",
     "scripts/app/game/manager/DataManager.lua",
     "scripts/app/game/view/ui/sociaty/sociatyRentLine/SociatyRentLineRenderBox.lua",
+    "scripts/app/GameGlobal.lua",
 )
 
 
@@ -780,3 +781,19 @@ def test_patch41_rent_line_fits_its_card(assets: Path) -> None:
     # the name and Power lines stay as stock
     assert "createMMLabel(self.heroVO.name, 24, ccp(110,235));" in box
     assert 'createMMLabel(g_lan:getTxt("c00309").. self.data.hero_ability , 24, ccp(110,40));' in box
+
+
+def test_patch42_error_report_encodes(assets: Path) -> None:
+    rel = "scripts/app/GameGlobal.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # repeated string attachments = 14 needs a table: the stock "" made
+    # protobuf.encode raise in ipairs (run 32a row l, variant 0); the
+    # attachments-only variant encoded (1410 bytes) and reached the server
+    assert '    param.attachments = (type(attachments) == "table" and attachments) or {};\n' in text
+    assert 'param.attachments =attachments or "";' not in text
+    # run 32a row l: every other field encoded as stock, so they stay stock
+    assert "    param.category=category or 0;\n" in text
+    assert ("    param.environment = tostring(CCApplication:sharedApplication()"
+            ':getTargetPlatform() or "");\n') in text
+    assert "    param.reported_on = g_timeManager:getTime();\n" in text

@@ -11,7 +11,8 @@ from server import db
 from server.config import Config
 from server.modules import (
     activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
-    bag, bless, breakthrough, buy, carnival, chat, checkin, crusadefight, crusaderank,
+    bag, bless, breakthrough, buy, carnival, chat, checkin, clientlog, crusadefight,
+    crusaderank,
     crusadeteam, crusadetrain, crusadeworld, devilpalace, events, fightreport,
     friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
     hero, herodevelop, herotrial, level, login, magicgroup, magicko, magicmorale,
@@ -146,6 +147,8 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(crusadefight.handlers(registry, settings, conn, cfg))
     handlers.update(crusadetrain.handlers(registry, settings, conn, cfg))
     handlers.update(crusaderank.handlers(registry, settings, conn, cfg))
+    # Wave 17 (plan 2026-12-08, B7): the client Lua error upload.
+    handlers.update(clientlog.handlers(registry, settings, conn, cfg))
     return handlers
 
 

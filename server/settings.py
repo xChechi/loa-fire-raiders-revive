@@ -20,6 +20,10 @@ class Settings:
     # config tables from here and client.build_assets ships the English
     # language files and tables; None keeps the stock Chinese everywhere.
     english_dir: Path | None = None
+    # The client Lua error log (server/modules/clientlog.py, O-W17-11).
+    # load() fills it ([paths] client_log, else next to db_path); a Settings
+    # built without it logs next to db_path as well.
+    client_log: Path | None = None
 
 
 def load(path: Path = Path("settings.toml")) -> Settings:
@@ -35,4 +39,6 @@ def load(path: Path = Path("settings.toml")) -> Settings:
         username=cfg["account"]["username"],
         guide_id=int(cfg["player"]["guide_id"]),
         english_dir=Path(cfg["paths"]["english_dir"]) if "english_dir" in cfg["paths"] else None,
+        client_log=Path(cfg["paths"]["client_log"]) if "client_log" in cfg["paths"]
+        else Path(cfg["paths"]["db_path"]).parent / "client-errors.log",
     )
