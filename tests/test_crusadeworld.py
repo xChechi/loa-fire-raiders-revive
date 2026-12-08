@@ -722,24 +722,29 @@ def _bot_keys(session):
     return [k for k in _pushes(session) if k in BOT_KEYS]
 
 
-# (handler, guild side of the request, does the reply draw the own camp)
+# (handler, guild side of the request, the own road whose point the reply draws)
 NEVER_BOTH = [
-    ((152, 2001), None, False), ((152, 2003), None, True),
-    ((152, 2005), "own", True), ((152, 2005), "enemy", False),
-    ((152, 2007), None, False),
-    ((152, 2025), "own", True), ((152, 2025), "enemy", False),
-    ((152, 2027), "own", True), ((152, 2027), "enemy", False),
+    ((152, 2001), None, None), ((152, 2003), None, "all"),
+    ((152, 2005), "own", 1), ((152, 2005), "enemy", None),
+    ((152, 2007), None, None),
+    ((152, 2025), "own", None), ((152, 2025), "enemy", None),
+    ((152, 2027), "own", None), ((152, 2027), "enemy", None),
 ]
 
 
-@pytest.mark.parametrize("key, side, draws_own", NEVER_BOTH)
+@pytest.mark.parametrize("key, side, drawn", NEVER_BOTH)
 def test_bot_event_never_in_both_reply_and_push(reg, hs, session, conn, pid, cfg, clock, key,
-                                                side, draws_own):
-    """B6a review 1: a bot event is either drawn by the reply (the own camp:
-    152_2003, and 152_2005 / 2025 / 2027 on the own guild) or pushed after it
-    (GVGDataHelp:onTeamDie takes 152_2040 as a delta), never both."""
+                                                side, drawn):
+    """B6a review 1 and follow-up: 152_2040 is a delta on the client
+    (GVGDataHelp:onTeamDie: rest_teams - 1 and team_be_kill_num + 1), so a
+    kill the reply draws is never pushed too. 152_2003 draws the whole camp
+    and pushes nothing; 152_2005 on the own guild draws only that point, so
+    only that road's kills are held back and every other kill reaches the
+    camp-level counter. 152_2036 / 2042 are idempotent and always pushed
+    (except by 152_2003)."""
     gid = guild30(conn, pid)
     dispatch(conn, cfg, pid, 1, 1)
+    dispatch(conn, cfg, pid, 2, 2)
     _own_row(conn, cfg, pid)
     clock.t = FIGHT_END
     fields = {}
@@ -748,15 +753,24 @@ def test_bot_event_never_in_both_reply_and_push(reg, hs, session, conn, pid, cfg
     if key in ((152, 2005), (152, 2027)):
         fields["point_idx" if key == (152, 2005) else "road"] = 1
     res = _call(reg, hs, session, key, **fields)
-    assert session.reply_status == 0 and _own(conn, pid)["applied"] == 18
-    if draws_own:
-        assert _bot_keys(session) == []
-        if key == (152, 2005):
-            assert (res.point_info.total_teams, res.point_info.rest_teams) == (1, 0)
-        elif key == (152, 2025):
-            assert res.crystal.hp == 0
-    else:
-        keys = _bot_keys(session)
-        assert keys.count((152, 2040)) == 1 and keys[-1] == (152, 2042)
-        if key == (152, 2005):          # the enemy point: no own team in the reply
-            assert res.point_info.total_teams == crusade.BOT_MEMBERS
+    own = _own(conn, pid)
+    assert session.reply_status == 0 and own["applied"] == 18
+    kills = {1: len(own["points"]["1"]["dead"]), 2: len(own["points"]["2"]["dead"])}
+    assert kills == {1: 1, 2: 1}
+    pushed = [m.road for a, b, m in session.outbox if (a, b) == (152, 2040)]
+    keys = _bot_keys(session)
+    if drawn == "all":
+        assert keys == []
+        assert res.my_camp.team_be_kill_num == 2
+        return
+    held = [r for r in (1, 2) if r == drawn]
+    assert sorted(pushed) == [r for r in (1, 2) if r not in held]   # each kill: once
+    # the camp-level counter the client keeps: one + per pushed kill; a held
+    # kill is shown only by the queried point's rest_teams (accepted undercount)
+    assert len(pushed) == sum(kills.values()) - len(held)
+    assert (152, 2036) in keys and keys[-1] == (152, 2042)
+    assert session.outbox[-1][2].point == crusade.guild_point(own)
+    if key == (152, 2005) and side == "own":
+        assert (res.point_info.total_teams, res.point_info.rest_teams) == (1, 0)
+    elif key == (152, 2005):            # the enemy point: no own team in the reply
+        assert res.point_info.total_teams == crusade.BOT_MEMBERS

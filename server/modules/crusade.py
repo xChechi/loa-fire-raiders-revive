@@ -920,14 +920,17 @@ def apply_bots(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
 
 
 def queue_bot_pushes(registry: Registry, conn: sqlite3.Connection, pid: int, session,
-                     row, events: list[dict]) -> None:
+                     row, events: list[dict], held_road: int | None = None) -> None:
     """The pushes of bot events applied during a request (run 32a row (i),
     outcome rule 8), queued so they leave after the reply: 152_2040 per own
     defence team killed, 152_2036 per own building broken, one 152_2042 with
-    the bot guild's point. A request whose reply draws the own camp (152_2003;
-    152_2005 / 2025 / 2027 on the own guild) never calls this: the client
-    applies 152_2040 as a delta (rest_teams - 1, GVGDataHelp.lua:227-241), so
-    pushing too would count a kill twice."""
+    the bot guild's point. The client applies 152_2040 as a delta
+    (rest_teams - 1, team_be_kill_num + 1; GVGDataHelp.lua:227-241), so a
+    kill the reply draws is held back: 152_2003 (the whole camp) never calls
+    this, and `held_road` skips the 152_2040 of that road's kills (152_2005 on
+    the own point: its reply carries that point's rest_teams; the
+    camp-level kill count then misses them until the next 152_2003, accepted).
+    152_2036 and 152_2042 are idempotent and always queued."""
     if not events:
         return
     g = own_guild(conn, pid)
@@ -935,7 +938,7 @@ def queue_bot_pushes(registry: Registry, conn: sqlite3.Connection, pid: int, ses
         return
     M = registry.message_class
     for e in events:
-        if e["kill"] is not None:
+        if e["kill"] is not None and int(e["road"]) != held_road:
             push = M("CrusadeBreakPointTeamNotify")(team_id=int(e["kill"]), road=int(e["road"]))
             push.guild_id.CopyFrom(uint64(registry, int(g["id"])))
             push.guid.CopyFrom(uint64(registry, int(pid)))

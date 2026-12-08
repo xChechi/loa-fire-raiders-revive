@@ -133,15 +133,16 @@ def handlers(
             ).fetchone()
         return db.find_player(conn, settings.username)
 
-    def _run(session: Session, what: str, res_name: str, body, bot_pushes=True):
+    def _run(session: Session, what: str, res_name: str, body, bot_pushes: bool = True,
+             held=None):
         """The crusade gate, then one transaction around load and
         `body(pid, now, player, row, c, res)`, which returns (status, why) to
         refuse; the load's own writes are kept on a refusal. The bot events
-        load applied are pushed after the reply unless the reply draws the
-        own camp: `bot_pushes` is False (152_2003) or a callable of (player,
-        row) that says False (152_2005 / 2025 / 2027 on the own guild). An
-        event is drawn or pushed, never both (GVGDataHelp:onTeamDie takes
-        152_2040 as a delta; B6a review)."""
+        load applied are pushed after the reply (crusade.queue_bot_pushes),
+        except all of them when `bot_pushes` is False (152_2003 draws the
+        whole own camp) and the 152_2040 kills of the road `held(player,
+        row)` names (152_2005 on the own point draws its rest_teams). A kill
+        is drawn or pushed, never both (GVGDataHelp:onTeamDie is a delta)."""
         player = _player(session)
         pid, now = int(player["id"]), int(now_of())
         res = M(res_name)()
@@ -156,8 +157,9 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
-            if bot_pushes(player, row) if callable(bot_pushes) else bot_pushes:
-                crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"])
+            if bot_pushes:
+                crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"],
+                                         held(player, row) if held else None)
             status, why = body(pid, now, player, row, c, res)
             conn.commit()
         except Exception:
@@ -193,10 +195,11 @@ def handlers(
             return crusade.camp(registry, cfg, conn, pid, None, crusade.SIDE_ENEMY)
         return crusade.camp(registry, cfg, conn, pid, row, side)
 
-    def _not_own(guild_id):
-        """bot_pushes of a request on `guild_id`: push unless it is the own
-        camp, which the reply draws."""
-        return lambda player, row: _side(player, row, guild_id) != crusade.SIDE_OWN
+    def _drawn_road(guild_id, road):
+        """`held` of 152_2005: the queried road when it is the own point (its
+        reply draws that point's rest_teams), else None."""
+        return lambda player, row: (int(road) if _side(player, row, guild_id)
+                                    == crusade.SIDE_OWN else None)
 
     def _teams(pid, target):
         for t in crusade.teams(conn, pid):
@@ -267,7 +270,7 @@ def handlers(
             return 0, ""
 
         return _run(session, "152_2005", "CrusadeQueryPointRes", body,
-                    bot_pushes=_not_own(req.guild_id))
+                    held=_drawn_road(req.guild_id, req.point_idx))
 
     # -- 152_2007 ----------------------------------------------------------
 
@@ -313,8 +316,7 @@ def handlers(
                                  0, msg=res.crystal)
             return 0, ""
 
-        return _run(session, "152_2025", "CrusadeQueryCrystalRes", body,
-                    bot_pushes=_not_own(req.guild_id))
+        return _run(session, "152_2025", "CrusadeQueryCrystalRes", body)
 
     def query_angel(session: Session, req):
         def body(pid, now, player, row, c, res):
@@ -329,8 +331,7 @@ def handlers(
                                  road, msg=res.angel)
             return 0, ""
 
-        return _run(session, "152_2027", "CrusadeQueryAngelRes", body,
-                    bot_pushes=_not_own(req.guild_id))
+        return _run(session, "152_2027", "CrusadeQueryAngelRes", body)
 
     return {
         (152, 2001): season_state,
