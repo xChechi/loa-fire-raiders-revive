@@ -3878,6 +3878,122 @@ Copies (all in `C:/tmp/loa-run31/`, never served from `data/`): `prep-{w,q,qm,qm
 `mkprep.py`, plus `login.sh`, `fc31.py` and `srv/acc_31.py`. Frames: `C:/tmp/loa-run31/frames/` (59 kept, JPEG
 q85; not copied into `docs/screens/`).
 
+### Run 32a (08-12-2026): nobility displays, power, shop, training, gift bag, crusade pushes, Peak Shop, robbing alert and the error-upload encode (Plan B2 Wave 17 A1)
+
+Server: **`2a79fb2`** (Wave 16 closure merge; 378 handlers), exported with `git archive 2a79fb2` into
+`C:/tmp/loa-run32a/srv/` (`export-sha.txt`); `.stock` copied with `robocopy /E` into the export (12296 files,
+`stock_dir` pointed at the copy; no reparse point under `C:/tmp/loa-run32a`). Launcher `srv/probe_32a.py` (run
+31's `acc_31.py`, guard moved to `C:/tmp/loa-run32a/`, optional argv[2] clock, plus run 28a's canned-answer
+pattern **in the export only**; every hook behind a flag, listed in `QA-DELETE-ME-probe_32a.txt`): `hp` (b),
+`pow` (c), `shop10` (d), `train11` (e), `gift` (f), `tick2100` (g), `crusade` (i), `rob400` (k), `bug` (l). With
+the probe's `134_2001` logger the launcher reports 379 handlers. No repo code changed. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `08-12-2026 11:49:08` (= run 31's end value) and the same at
+`08-12-2026 14:46:24`; `find .stock data -name "*.db" -size 0` prints nothing. Every adb, start and stop call ran
+under `timeout`; every listener was killed by pid (`stop.sh`), nothing listens on 8112 at the end. AVD
+`LOA_API30` (emulator pid 23604) was running and is left running. Rows ran 11:57-14:46.
+
+APKs: run 31's build (`bg.stefan.loa` 1.0.0.5, `lastUpdateTime 2026-12-07 17:43:53`, pulled from the device
+as `run31-installed.apk`, SHA-1 `3acb3785...`, the same bytes as `Downloads/LOA-private-release.apk`) for rows
+(b)-(k). **Probe APK** (rule 17's exception) for rows (l) and (a): built in the export (`buildprobe.log`,
+`build_assets` 52 `patched` = 51 + the probe patch, gradle `BUILD SUCCESSFUL in 14m 57s`, `probe-32a.apk` SHA-1
+`4b804029...`), installed `lastUpdateTime 2026-12-08 13:56:13`, never committed. Afterwards run 31's APK was
+reinstalled with `adb install -r -d`: **`lastUpdateTime 2026-12-08 14:46:07`** (`apk-dates-end.txt`).
+
+Copies (`mkprep.py`, `mkprep.log`; sources only read: run 31's `prep-w.db` `19e887e5...`, `prep-f.db`
+`16769924...`, run 29's `db-before-w-d.db` `95b9ec84...`, all unchanged): `n4`, `n8`, `n12`, `n20`, `n28`,
+`n28v12`, `n19`, `n25`, `n26`, `n27` = `prep-w` with `players.nobility_level` set (VIP 0; `n28v12` VIP 12);
+`base` = `prep-f` (`rob0` at VIP 0, no store-1 row); `pj` = `prep-w` + a `magic` row of edition 2026-12-12,
+joined, run 26a's line-up (`check_lineup` `(0, '')`); `wd` = run 29's crusade copy at the start of its Fight
+phase (round 2026-12-07, joined, three teams; deviation 2); `l` = `prep-w`. One `QA-DELETE-ME-*.txt` each (16
+with the launcher's and `en-probe`'s).
+
+| Log | Copy | Clock | Flags | Rows |
+|---|---|---|---|---|
+| `server-base` | `base` | real, Tue 08-12 11:57 | hp, pow, shop10, rob400 | (b), (c), (d), (j) no edition, (k) |
+| `server-wd` | `wd` | Sun 13-12 12:00 (Fight) | pow, crusade | (c) crusade team, (i) |
+| `server-we` | `wd` | Sun 13-12 23:30 (End) | crusade (inactive outside Fight) | (i) 统计 panel |
+| `server-pj0` / `-pj5` | `pj` | real (state 0) / Sat 12-12 21:10 (state 5) | none | (j) |
+| `server-n19` | `n19` | real | train11 | (e) |
+| `server-n27` | `n27` | real | gift | (f) |
+| `server-n25` / `-n26` | `n25` / `n26` | real | tick2100 | (g) |
+| `server-l` | `l` | real | bug | (l), probe APK |
+| `server-n4`, `-n4b`, `-n8`, `-n12`, `-n12b`, `-n12c`, `-n20`, `-n20b`, `-n28`, `-n28b`, `-n28v12`, `-n28v12b` | `n*` | real | none | (a); `n4` first on run 31's APK, the rest on the probe APK |
+
+**Outcome: every row answers its outcome rule; all 11 rules give "as written" except that (a) needed the probe
+APK to be drawn at all (finding 1). Server `Traceback|ERROR` 0 in all 44 logs, no "no handler", no
+"undecodable"; logcat `FATAL` 0 in 76 captures, `LUA ERROR` 4 in 3 captures: 3 × `BanneretItemTip.lua:75`
+on run 31's APK (finding 1) and 1 × `FriendsMsgManager.lua:101`, the trigger row (l) aims at. 48 ids sent;
+without an answer key `134_2001` (by design, no Res), `150_2059`, `5_2039` (run 31's two).**
+
+| Row | Result | What I saw | Evidence |
+|---|---|---|---|
+| (a) Hall of Merit tips | **matches the tip rule** | On run 31's APK the tip panel **does not open**: `BanneretLevelPanel` builds a tip for every level (`BanneretLevelPanel.lua:51-57`) and level 4's English `des1` `'Discount: Pay %d0%'` makes `string.format` raise `bad argument #3 to 'format' (no value)` at `BanneretItemTip.lua:75` (finding 1). On the probe APK (level 4 `des1` → `'%d0%%'`, deviation 3): at nobility 4 levels 1-4 show line 0 green (Slots +2; Pay 90 %, "Pay 80 % (Requires VIP6)" grey) and every level from 5 on is grey with "(Incomplete)"; at 8 levels 1-8 line 0 green, 9+ grey; at 12 levels 1-10 green (11-12 not captured, deviation 5), 13+ grey; at 20 levels 11, 12, 13, 14, 17-20 line 0 green (19 "+1 Training Slots", 20 "EXP+5%"), 21+ grey; at 28 VIP 0 every line 0 green up to 28 (23 Gold +15 %, 24 Tokens +10 %, 25 Gold +20 %, 26 "Duration +9 sec", 27 Stamina claimed +15, 28 Attempts +1), 29+ grey; at 28 VIP 12 the green line is the last one with `vip<k> ≤ 12`: 3 "+4 (VIP5)", 4 "Pay 80 % (VIP6)", 7 "20 % (VIP4)", 8 "40 % (VIP5)", 11 line 1 (VIP4), 12 "First 4 times (VIP8)", 19 "+2 (VIP6)", 20 "15 % (VIP11)", 23 "30 % (VIP10)", 24 "30 % (VIP12)", 25 "50 % (VIP12)", 26 "+19 sec (VIP10)", 27 "+30 (VIP11)", 28 "+3 (VIP12)". The panel opens at the player's row and is paged with swipes. | `a-n4-L3`, `a-n4-tip1`, `a-n4-p2`, `sheet-*`, `sheetb-*`, `n12c.jpg`, `logcat-a-n4-row1-error.txt`, `logcat-a-n4-row2.txt`, `logcat-a-*-tips*.txt` |
+| (b) Hero stats | **panel and battle use `unit`** | Astral Hunter (209000) Attributes: **HP 13475 +5828, Agility 1264 +57**; the export's stock build (`herostat.py`) gives base 13475 and bonus 5628 / 7.0, so +200 / +50 reach the panel's green bonus. Stage 10022 (Death Mine): `5_2328 QuerySelfTeamRes` carries 209000's fight unit with **`max_hp` = 19303** (19103 + 200), the bars start full (`b-09-fight`); won 3 stars. | `b-03-attr`, `b-09-fight`, `logcat-b-fight.txt`, `server-base.err.log` |
+| (c) Power | **all five screens read the hook** | Hero panel **Power 7979** (= `bots.power` of 209000 with the hp hook); formation total **40922** = 8654 + 8420 + 7932 + 7979 + 7937 (100000, 104000, 210000, 209000, 309000; the only 5-subset with that sum); arena header **40644** = the stored defence 202000, 100000, 209000, 210000, 104000; arena opponents 28091 / 29040 / 53871 / 32063 (server `bots.power`, unchanged); crusade road-2 own team **Power 39214** = 7734 + 7614 + 7656 + 7835 + 8375 (team 2's heroes on `wd`'s clock). Stock is 1000 per hero. | `c-02-lineup-auto`, `c-04-arena`, `c-06-own-point`, `logcat-c-arena.txt`, `logcat-c-own-point.txt` |
+| (d) Shop | **10 cells and the discounted price** | `PROBE shop10: store 1 drew 10 slots`, discounts `[90 ×5, 100 ×5]`. Ten cells in five columns (scrolled); slots 0-4 carry **9.0折** and 9720 / 252 / 8100 / 252 / 252 (= price × 0.9, `d-slots.txt`), slots 5-9 280 / 280 / 9900 / 280 / 280; buy panel of a discounted soul stone reads **252**. Buy slot 9 (Hela) → `5_2135`, **`bought merchandise 100470 (store 1 slot 9) for 280`**, "Sold" stamp; `dbdiff-d.txt`: diamond 50389 → 50109, item 303000 +1. | `d-02-store1`, `d-03-scrolled`, `d-04-buypanel`, `d-07-after`, `logcat-d-buy9.txt`, `dbdiff-d.txt` |
+| (e) Training | **slot 11 opens** | `5_2140` slots `[(1,1,104000), (2,1,500000), (3,1,209000), (11,1,0)]`: the first card is "White Training Slot, EXP Granted 8280/hour" with 添加; slots 4-6 "Activate", 7-10 "Locked", slot 12 "Requires VIP 6 / Requires Marquis 3-Star". 添加 → Select Hero → Rose Knight → `5_2119`, **`player 1 places hero 100000 on train slot 11`**. | `e-01-train`, `e-02-scroll1..3`, `e-04-placed`, `logcat-e-place.txt` |
+| (f) Gift bag and lunch | **Go button and `5_2241 {20070}`** | Quests: "Warlord Daily Pack … Claimable" (720 diamonds, 720000 gold, x18) and **"Deluxe Lunch … Reward 80 +15(Title Bonus)"** (nobility 0 on `base`: "80" alone, `f-00`). Hall → 每日礼包一览: lower tiers 已达成, the 督军 tier shows **Go**; Go opens the Quests window (sends nothing); its Claimable → **`5_2241`**, `claimed event 20070: [(9,0,720), (1,0,720000), (20,1250,18)]`, `dbdiff-f.txt`. | `f-01-quests`, `f-04-giftbag-warlord`, `f-06-go-4s`, `logcat-f-claim.txt`, `dbdiff-f.txt` |
+| (g) Gold trial | **timer follows `fight_tick`** | `n25` and `n26`: Reward List "**Title Bonus: +20%**" and +6000 / +8400 / +10800 under 30000 / 42000 / 54000. `PROBE tick2100: 5_2214 fight_tick 1800 -> 2100`; the timer reads 01:09-01:10 at the start (both copies). On `n25` the fight ran to the end (`5_2215` at 13:50:16, `damage 117132`); its `ops` carry ticks up to **2097** (8 of 62 past 1800). | `g-04-n25-rewardlist`, `g-08-n25-fight-a`, `g-14-n25-fight-g`, `g-20-n26-rewardlist`, `g-21-n26-fight-a`, `logcat-g-n25-fight.txt` |
+| (h) Goddess and hero trials | by reading | No probe (plan): the client shows the Res prizes as sent. | plan |
+| (i) Crusade bot pushes | **no error, own side drawn as hooked** | `PROBE crusade`: own crystal 6300000 → 3150000, own point_1 rest 1 → 0, own kills 1, enemy point 3; `152_2040`, `152_2036`, `152_2042` after `152_2004`. Map: own road-1 stronghold reads **"-1/1"** (the hook's −1 plus the push's −1), enemy **"Points Earned: 6"** (3 → 6), own road-1 goddess drawn in a different (eyes-closed) pose in every frame; the crystal has no bar on the map and its info panel re-queries `152_2025` (6300000/6300000). `LUA ERROR` 0. 统计 panel (End state, Sun 23:30): `152_2013` → both columns 0 / max on every line, totals 0 / 0. | `i-01-map`, `i-02-map-left`, `i-03-tap-crystal`, `i-06-stats`, `logcat-i-map.txt`, `logcat-i-stats.txt` |
+| (j) Peak Shop | **opens store 22 in all three states** | Ancient Arena → 商店 → Select → "Peak Shop": `5_2129` → `5_2130(587)` status 0, `"store" = 22`, 44 slots, discount 100; the grid draws (prices in red, 0 peak coins) and a tap opens the buy panel with Confirm Purchase. Same on `base` (no edition), `pj` at state 0 ("Sign-up Phase") and `pj` at state 5 ("Finals Prep Phase", `formed: 128 entrants`, final rank 0). Confirm with 0 coins sends no `5_2135`. | `j-08`, `j-09`, `j-10`, `j-23`, `j-30`, `j-32`, `j-33`, `logcat-j-peak-*.txt` |
+| (k) Robbing alert | **reads 400, OK refused** | `base` (0/4): alerts "Spend 200 … 0/3", "Spend 400 … 1/3", "Spend 400 … 2/3"; `PROBE rob400: third buy, 150_2028 buy_rob_cost 0 -> 400`; Plunder → **"Spend 400 Diamonds … Purchases Today: 3/3"** → OK → `150_2027`, **`refused 334101: 3 of 3 bought`**, float "Daily limit for buying Plunder attempts reached"; `dbdiff-k4.txt`: no `players` change (diamonds 49109 unchanged). | `k-11-alert3`, `k-12-alert4`, `k-16-ok5-a`, `logcat-k-buy*.txt`, `dbdiff-k.txt`, `dbdiff-k4.txt` |
+| (l) Error-upload encode | **variant 1 encodes; the frame arrives** | Probe APK, `bug`: `LoginRes.blacklist` carries 40020. Friends → `5_2611` → `5_2458` → `FriendsMsgManager.lua:101` → `REPORT_SERVER_ERR`. Field types: `attachments` string `""`, `category` number 3, `environment` string "3", `reported_on` number **1796731112** (integral), `severity` nil. **Variant 0 (as is): `protobuf.lua:291: bad argument #1 to 'ipairs' (table expected, got string)`; variant 1 (`attachments = {}`): ok, 1410 bytes**; variants 2-4 ok, 1410 bytes. Variant 4 sent: `PROBE 134_2001 player 1: 1410 bytes`, `category '3'`, `environment 3`, `reported_on 1796731112`, `attachments []`, no answer. | `l-01-friends`, `logcat-l-login.txt`, `logcat-l-friends.txt`, `server-l.err.log` |
+
+Outcome rules for Phase B (plan A1):
+
+1. **(a) matches the tip rule → A2 as written** (no other green line was drawn in any copy).
+2. **(b) panel and battle use `unit` → B1 as written.**
+3. **(c) the screens read the hook → B1 power as written.**
+4. **(d) 10 cells and the discounted price → B2 as written** (no cap needed).
+5. **(e) slot 11 opens → B4 slots as written.**
+6. **(f) Go button and `5_2241 {20070}` → B4 gift bag as written.** The Go button navigates to Quests; the claim is
+   that list's Claimable.
+7. **(g) timer follows `fight_tick` → B3 duration as written.**
+8. **(i) no error and the own side drawn as hooked → B6a pushes allowed.** A push applies on top of the last
+   `152_2004` (the client decrements its own copy), so B6a must not also pre-subtract in `152_2004` what it pushes.
+9. **(j) the Peak Shop tab opens store 22 → O-W17-13: TODO 668 closes with that path** (any state, also with no
+   edition).
+10. **(k) alert reads 400 and OK refused → B5 as written.**
+11. **(l) the first variant that encodes is variant 1 → patch 42 sets `attachments` to a table only**;
+    `reported_on` was integral in that variant, so no `math.floor` (pbc also accepted the number `category` and
+    the string `environment`).
+
+Findings (no repo code was changed):
+
+1. **The Hall of Merit tip panel never opens in the English client.** `data/en` level 4 `des1` is
+   `'Discount: Pay %d0%'` (stock `'折扣:%d折'`); the trailing `%` makes `BanneretItemTip.lua:75` raise for every
+   row, because `BanneretLevelPanel` builds all 40 tips. `'Discount: Pay %d0%%'` draws "Pay 90%". A localisation
+   fix (`data/en`), not in Wave 17's file sets.
+2. Level 26's tip reads "Duration +9 sec" / "+19 sec" (`300 × 0.0333333` truncated by `%d`), while the effect is
+   10 / 20 s. Stock data; cosmetic.
+3. The emulator ran the battles at a small fraction of real time while the probe APK was built (a "System UI
+   isn't responding" dialog had to be cleared by restarting SystemUI with `am crash com.android.systemui`).
+
+Deviations: (1) Rows (b), (c) (four screens), (d), (j) no-edition and (k) ran in one session on `base` (`prep-f`)
+at the real clock, the same day as its Sparda roll. (2) Row (i) and the crusade half of (c) used run 29's
+`db-before-w-d.db` (the same account after its crusade join and team set-up) instead of preparing `prep-w`
+through four phases; the 统计 panel exists only in End / Rest (`GVGMapUI.lua:882-897`), so it was read on the same
+copy at Sun 23:30 with stock data. (3) Row (a) could not be probed on run 31's APK (finding 1): the probe APK
+also carries level 4 `des1` `'%d0%%'` from a copy of `data/en` (`C:/tmp/loa-run32a/en-probe`, which the export's
+`settings.toml` also served the server from); row (a) ran on the probe APK (`n4` once on each APK). (4) `train11`
+inserts a `trains` row 11 on the copy before the stock answer (so the placement is accepted), rather than adding
+the slot to the answer only. (5) At nobility 12 the panel paging did not capture levels 11-12 (three tries);
+they are covered by `n20` (line 0 green) and `n28v12`. (6) Row (g)'s full 70 s was watched on `n25` only; `n26`
+shows the 01:09 start and was stopped. (7) Row (l)'s `134_2001` was received by the probe's logger (run 22a's,
+returns nothing) instead of "no handler"; the client got no answer either way. (8) The probe build ran in the
+background during rows (e)-(f).
+
+Files (all in `C:/tmp/loa-run32a/`, never served from `data/`): copies listed above, `db-before-*`,
+`db-after-*`, `QA-DELETE-ME-*.txt` (16); `server-*.{err,out}.log` (44), `logcat-*.txt` (76), `startpid-*.txt`,
+`sha1-before.txt`, `sha1-after.txt`, `apk-dates-{start,probe,end}.txt`, `export-sha.txt`, `mkprep.log`,
+`buildprobe.log`, `probe-apk-sha.txt`, `d-slots.txt`, `dbdiff-{d,f,k,k4}.txt`, `unans-32a.txt`; APKs
+`run31-installed.apk`, `probe-32a.apk`. Helpers as run 31 with paths changed (`h.sh`, `c.sh`, `save.sh`,
+`snap.py`, `stop.sh`, `login.sh`, `dbdiff.py`, `unans.py`, `measure.py`), a new `start.sh` (clock and flags),
+`mkprep.py`, `herostat.py`, `buildprobe.sh`, `tips.sh`, `tipsback.sh`, `arow.sh`, `arowback.sh`, `n12c.sh`,
+`srv/probe_32a.py`, and the export-only probe patch in `srv/client/build_assets.py`. Frames:
+`C:/tmp/loa-run32a/frames/` (61 kept, JPEG q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

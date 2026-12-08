@@ -855,6 +855,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       client's own w03019 float (`IslandsChallengeUI.lua:296-298`, `mine_rob` 0) before the server's 334114,
       which stays as a backstop (shown by `fake_client`); long hero names on the hire cards
       (`SociatyRentLineRenderBox.lua:49`, stock) run past the card edge. Box closures wait for C3.
+      **Wave 17 A1 status 08-12-2026 (plan `2026-12-08-plan-b2-wave17.md`; run 32a, `docs/dev-loop.md` §7;
+      export of `2a79fb2`, run 31's APK plus a throwaway probe APK for rows (a) and (l), run 31's reinstalled
+      after; `data/player.db` SHA-1 unchanged):** all 11 outcome rules give "as written": tips follow the tip rule
+      (A2); `unit` stats reach the panel and the fight (B1); five power screens read `ClientHero.ability` (B1);
+      10 store-1 cells and 9.0折 (B2); slot 11 opens and takes a hero (B4); Go + `5_2241 {20070}` and "+15(Title
+      Bonus)" (B4); the gold-trial timer follows `fight_tick` 2100 (B3); crusade pushes draw with no error (B6a);
+      the "Peak Shop" tab opens store 22 in every state (TODO 668 closes by that path, O-W17-13); "Spend 400 … 3/3"
+      then 334101 (B5); `BugReportReq` encodes once `attachments` is a table, and the frame reaches the server
+      (patch 42 = that one fix). **New:** the Hall of Merit tip panel never opens in the English client (level 4
+      `des1` `'Discount: Pay %d0%'` raises `BanneretItemTip.lua:75`), a `data/en` fix outside Wave 17's file sets.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
