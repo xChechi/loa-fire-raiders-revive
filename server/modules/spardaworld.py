@@ -200,7 +200,8 @@ def handlers(
             res.renter_times, res.max_renter_times = 0, 0       # O-W12-9
             c = sparda.counters(cfg, row, int(player["vip"]), now)
             res.rob_times, res.rob_amount = c["rob_times"], c["rob_amount"]
-            res.buy_rob_cost, res.buy_rob_times = c["next_cost"], c["buy_times"]
+            res.buy_rob_cost = c["next_cost"] if c["buy_times"] < c["total_buy"] else 0
+            res.buy_rob_times = c["buy_times"]
             res.total_buy = c["total_buy"]
             return 0, ""
 

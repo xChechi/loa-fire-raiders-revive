@@ -3,6 +3,9 @@
 py -3.14 tools/fake_client.py            # uses settings.toml
 py -3.14 tools/fake_client.py --port 8112
 py -3.14 tools/fake_client.py --stage 10000 --star 3   # and fight stage 1-1
+
+Importable: the ACC scripts (fc*.py) take ``Conn`` from here, ``await Conn.open(host,
+port, district)``, then ``await conn.call(service, cmd, body, expect=...)`` and ``close()``.
 """
 
 from __future__ import annotations

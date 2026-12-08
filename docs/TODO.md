@@ -1,6 +1,6 @@
 # LOA private server — status and roadmap
 
-Updated 27-11-2026.
+Updated 08-12-2026.
 
 ## Done — Plan B1 "tutorial + hero summon + campaign chapter 1" (master, 32 commits `673e300..HEAD`, 257 tests)
 
@@ -63,6 +63,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       run": move `data/player.db` aside (never delete it), win stage 1-1 with the support hero —
       tap the cards while they glow — then the relaunch and server-restart persistence pass, and
       both greps at zero. The APK installed on `LOA_API30` is already the patch-11 build.
+      **Open (Wave 16 C3):** O-W16-9, out of every wave; the box stays for the owner.
 - [x] **Plan B2: heroes.** Level, star-up, gear, awaken, angels. Modules `hero`, `angel`, `item` per spec 3.1.
       **Historical (ACC-W9, run 24, 03-12-2026):** this was the umbrella for Plan B2 Waves 1-9; the
       status lines below are the record, and the open sub-items keep their own boxes.
@@ -171,12 +172,15 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             notify before `5_2738`, the hero notify after it). Not yet seen in the emulator.
       - [x] The same for a signet decompose (`5_2739`/`5_2740`, found while fixing the level-up):
             fixed in `dbd0e26`. Not yet seen in the emulator.
-      - [ ] Demon Onslaught and the Divine Ruins second team were won only at protocol level (the
+      - [x] Demon Onslaught and the Divine Ruins second team were won only at protocol level (the
             client lost to Pandora twice; a one-angel account cannot field team 2, a game rule).
             Floor 1 has no chest, by the rules; its reward is the card draw, which works.
-      - [ ] Logcat: `battleSce...:61` 'role' nil once mid-fight; `newtask/TaskB...:211` 'btn' nil
+            **Closed (Wave 16 C3):** won't fix: O-R-9, accepted as a game rule.
+      - [x] Logcat: `battleSce...:61` 'role' nil once mid-fight; `newtask/TaskB...:211` 'btn' nil
             (×20 via `MMTaskListView.lua:29`) and `TrainCe...:557` 'qualityVO' nil, both in a
             session driven by stray input.
+            **Closed (Wave 16 C3):** won't fix: not reproduced; none of the three in the logcat of the
+            17 later runs (Wave 16 Triage scan, runs 14-30a).
       Ready for your emulator pass.
       **Status 27-11-2026, afternoon (run 14 in `docs/dev-loop.md` section 7, server `9a84450`
       from a fixed export, every row on a copy, `data/player.db` SHA-1 unchanged):** the run-13
@@ -194,13 +198,16 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] **"Send away" leaves the stall standing** until the next `5_2129` is refused: `5_2589`
             should queue `5_2022 {store 7}`. Fixed in `06f4c69`; seen in run 15 (she walks off at
             once, one leave line).
-      - [ ] Logcat: `MainScene...:1040` `setDisplayFrame` got a string when the city switched to
+      - [x] Logcat: `MainScene...:1040` `setDisplayFrame` got a string when the city switched to
             its evening background at 15:00 (client side; maybe a regenerated `data/en` image).
-      - [ ] **Demon Onslaught is a roster problem, not a server bug:** Pandora1 (81,811 HP,
+            **Closed (Wave 16 C3):** patch 37 (B4 `9702bd3`); run 31 row 2: the 15:00 switch with no
+            `MainScene.lua:1040`.
+      - [x] **Demon Onslaught is a roster problem, not a server bug:** Pandora1 (81,811 HP,
             ATK 1,630) takes 60 % less from female heroes, and three of this account's five are
             women (effective attack −37 %). A two-man line-up lost faster (42 s). The units carry
             their Wave 3 bonuses; winning needs the recommended male heroes, which the account
             lacks. Design decision for you; no fix proposed.
+            **Closed (Wave 16 C3):** won't fix: O-R-9, accepted (roster, a game rule).
       **Status 27-11-2026, evening (run 15 in `docs/dev-loop.md` section 7, server `662342e`
       from a fixed export, every row on a copy, `data/player.db` SHA-1 unchanged):** the Wave 4
       systems run in the client. Pass: store 7 (sell, send away, quiet relaunch, the `5_2020`
@@ -213,7 +220,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       relaunch plus server restart. Catacombs partial (fight 1 won in the client, fight 2 lost,
       the rest at protocol level, then a real sweep). Server greps 0; `5_2169` is the only
       unanswered id. **Open from that run:**
-      - [ ] **A refused purchase shows "Purchase successful" and a Sold stamp** (stores 3 and 11):
+      - [x] **A refused purchase shows "Purchase successful" and a Sold stamp** (stores 3 and 11):
             `shop.py:355-360` refuses price types 51 (arena coins) and 61 (artifact smelt currency)
             with 327681, but the `5_2136` listener (`AllShopUI.lua:911-960`) never reads a status.
             Store 11: the shop now charges type 61 from `players.artifact_smelt` (short answers
@@ -226,6 +233,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             **Run 24 (03-12-2026), store 15 short buy:** with 0 coins the client floats "Qualifier
             Tokens Insufficient" and sends no `5_2135` (row 8), as run 16 saw for store 11; no
             refused purchase reached the "Purchase successful" path.
+            **Closed (Wave 16 C3):** stale: header refusals since Wave 6; store 3 sells (Wave 8); run 24
+            row 8 short buy refused by the client.
       - [x] **Chronicles: `serverGetAlertAry` nil** (`RecallLevelListUI.lua:272`,
             `RecallAwardList…:79`, 5 `LUA ERROR`). The client creates the array only on a
             `5_2008` red-point notify (ident 10, `RoleData.lua:273-277`), which the server never
@@ -240,35 +249,42 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             empty list: the list holds the timed special heads (imgType 4,
             `GruopInfoCtr.lua:162-181`), which the server has no source of. Seen in run 16: the
             panel opens on the `len=0` answer, 0 Lua errors, no "no handler" line.
-      - [ ] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
+      - [x] Catacombs: each fight rests its angel, so a one-angel account clears one stage per
             floor (as Divine Ruins). The sweep pays at once and its 20 s-per-floor cooldown is
             never shown, so the early-finish price could not be checked in the client.
             **Price checked in run 17 (30-11-2026)** on a copy with the cooling state prepared
             (a floor cannot be won by hand inside the 40 s of a 2-floor sweep): the dialog says
             40 diamonds and the server charges 40 (A2 holds).
+            **Closed (Wave 16 C3):** won't fix: a game rule; the price was checked in run 17.
       - [x] Guide 14301 is never saved (64 saves 14302, then 14304); the guided path itself ran.
             By design, no code change: the level-up panel saves function 10460's
             `new_player_guide_id` 14302 directly (`MMPlayerUpgradePanel.lua:172-176`), and row
             14301 has `is_save` 0 (`NewGuideManager.lua:402, 723`). Written up in `memory.py`.
-      - [ ] Logcat: `GameSceneOtherPanel.lua:471` 'chatTxt1' nil when the merchant is sent away
+      - [x] Logcat: `GameSceneOtherPanel.lua:471` 'chatTxt1' nil when the merchant is sent away
             during her speech bubble (client timer race).
-      - [ ] Divinity values are shown and applied flat (HP +1); whether the stock game meant a
+            **Closed (Wave 16 C3):** patch 38 (B4 `9702bd3`); run 31 row 3: dismissed inside the
+            bubble, no `GameSceneOtherPanel.lua:471` at +15 s.
+      - [x] Divinity values are shown and applied flat (HP +1); whether the stock game meant a
             percentage cannot be told from the client.
+            **Closed (Wave 16 C3):** won't fix: O-R-9, accepted as is.
       **Status 27-11-2026, late evening (run 16 in `docs/dev-loop.md` section 7, servers
       `a8f516e` and `8c7a8ac` from fixed exports, every row on a copy, `data/player.db` SHA-1
       unchanged):** the three run-15 fixes pass in the client. Server greps 0, no unanswered id,
       logcat `LUA ERROR` 0. **New from that run:**
-      - [ ] **The red-point notify removes Card Master from the city** (slot 24 = 0 →
+      - [x] **The red-point notify removes Card Master from the city** (slot 24 = 0 →
             `removeBtn2(90010)`, `GameToolsBtnPanel.lua:868-876`). 90010 is blacklisted and its
             ids are closed (`activity.py:42, 55-59`), so this matches the server's intent; your
             call whether it should come back. GM Store, Resource Store and Super Discount stay
             hidden only because 90380-90400 are blacklisted (`GameActivityBtnPanel.lua:764-767`).
+            **Closed (Wave 16 C3):** won't fix: O-R-5, Card Master stays hidden (90010 blacklisted).
       - [x] Slot 19 is the only red-point slot the server sends; any later feature that should
             light a city button (slots 1-48) has to be added to the `5_2039` answer.
             Closed by ACC-W10 (run 25, 03-12-2026): Wave 10 B5 sends slot 14 (Launch Carnival) next
             to 19; the city dot shows while a task is claimable and clears after the last claim.
-      - [ ] A chronicles chapter whose `hero_req` hero you lack (Vampires, 204000) does nothing
+      - [x] A chronicles chapter whose `hero_req` hero you lack (Vampires, 204000) does nothing
             on Challenge, without a message (client gate).
+            **Closed (Wave 16 C3):** won't fix: not reproduced; run 31a row (c) shows the x12024 float for
+            about 2.4 s after `onEnterFight`'s dump, so patch 42 was not built (run 31 row 9 skipped).
       **Status 30-11-2026 (run 17a, Wave 5 A1, in `docs/dev-loop.md` section 7; export of
       `88990fc` with temporary arena handlers, every fight on a copy, `data/player.db` SHA-1
       unchanged):** the client **replays a server-built arena report** (first attempt, `LUA
@@ -318,6 +334,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             Wave 12 (run 27) banks the island-war merit in `sparda.exploit` for that Wave 13 work.
             ACC-W13 (run 28): the **Hall of Merit part is closed**: a gold donation reads 骑士 1★ 0/1500
             (row 13), the Wave 12 bank of 500 pays 骑士 1★ 200/1500 (row 2). The other cosmetics stay.
+            **Open (Wave 16 C3):** the coin header is closed stale (run 31a row e, run 31 row 12: 460 → 840
+            at the first open after the win); the GVE replay counter is won't fix (the replay counts its
+            own replay, the end screen shows the server's figure); Power 5000 stays open as O-W16-4,
+            default no change (the client reads `ClientHero.ability`).
       - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
             (run 24) commit: both sections now name the JDK 21 path.
@@ -406,9 +426,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             run 22 row 8 (Common banquet, treasure and `picnic_daily` +1) unchanged in the client.
       - [x] **The `5_2130` merchant-timer float is UNSURE**: needs an emulator check (`mystery.py:130`).
             Closed by run 22a row (c): 329986 in the header, the merchant walks out, no float, no Lua error.
-      - [ ] **`5_2140` is safe only while the client's unlock matches `function_unlock(10040)`**; a
+      - [x] **`5_2140` is safe only while the client's unlock matches `function_unlock(10040)`**; a
             change on either side reopens it.
-      - [ ] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
+            **Closed (Wave 16 C3):** accepted note, moved to "Known client behaviour".
+      - [x] **A `5_2204` refusal shows the client's 6 s retry dialog.** Accepted.
+            **Closed (Wave 16 C3):** won't fix: accepted.
       - [x] **The guild-hall research lines (building 21000, effects 7 and 8) are not applied at guild
             level 18+** (O-W6-9 keeps the discount and the cook extra at 0; `picnic.py` docstring "Tech").
             Confirmed closed by ACC-W10 (run 25): at guild level 18 the stock client shows 970 / 4850,
@@ -440,14 +462,19 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             through `_reader:message_repeated` (:122-135) and is `{}` for zero entries. No wire content
             can reach the float, so the stock game showed the same empty selector. The
             `mercenary.py` docstring said the opposite and is corrected.
-      - [ ] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still
+      - [x] **`5_2140` never floated in run 20** (82 answers, all `status` 0); the `5_2130` check is still
             open: no merchant appeared on any copy (run 20 row 15). The `5_2130` half is closed by run
             22a row (c).
-      - [ ] **Small run-20 notes**: ~~a friend's detail reads "Rank: None"~~ (closed: the client's own
+            **Closed (Wave 16 C3):** stale: the `5_2140` half is an accepted note (moved to "Known client
+            behaviour" with the unlock coupling); `5_2130` closed by run 22a row (c).
+      - [x] **Small run-20 notes**: ~~a friend's detail reads "Rank: None"~~ (closed: the client's own
             literal, the friends row opens the panel with `rank = "无"`, `FriendsChatUI.lua:207-209`; not
             server-fixable, Wave 7 Triage); the banquet chest float comes
             with the treasure's contents instead of a chest item; ~~`mercenary.py` logs as
             `server.modules.mercenary`~~ (closed: Wave 9 B5 `2716d5a`, it logs as `loa.mercenary`).
+            **Closed (Wave 16 C3):** won't fix: the float is the client's fixed text c00298 ('chest sent to
+            the bag'), stock gives the chest item 1100000/1101000, but this server opens no class-99 items;
+            granting the contents directly is the playable equivalent (O-W16-3).
       **Status 01-12-2026 (run 22a = Wave 7 A1 in `docs/dev-loop.md` section 7; export of `e69b5c6`,
       `data/player.db` SHA-1 unchanged):** B2 and B5 are dropped. With 40020 blacklisted the client
       starts the `134_2001` upload after a Lua error but `protobuf.encode` raises inside the error
@@ -470,9 +497,10 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             ("Internal system error", spaces-only content, `5cbfbde`) showed in no frame at about 0 s,
             1 s and 3 s. Nothing is stored. Needs a client patch if it matters. Closed by patch 36
             (O-W8-8); run 23 row 7: a spaces-only mail floats "Internal system error" only.
-      - [ ] **A mass mail containing `|` shows only its part before the first `|`**: `MMTools:getResultTxt`
+      - [x] **A mass mail containing `|` shows only its part before the first `|`**: `MMTools:getResultTxt`
             (`utils/MMTools.lua:2437-2470`) splits template and fill on `|` (the body template has one
             slot). Client behaviour, no fix (Wave 7 B1 render note).
+            **Closed (Wave 16 C3):** won't fix: the client's template (`MMTools.lua:2437-2470`).
       - [x] **The Add Friend field still reads "Up to 6 characters"** after patch 34 (field placeholder,
             not the check); a bot name of up to 27 is accepted. Cosmetic; a text patch if wanted.
             Closed by patch 35 (O-W8-7); run 23 row 8.
@@ -499,27 +527,34 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       reachable from the level-72 city (as run 23a), so the B4 header float was not seen in the
       client. Server `Traceback|ERROR` 0, `LUA ERROR` 0, no unanswered id. Ready for Stefan's
       emulator pass. **Open from Wave 8 (review notes and run 23):**
-      - [ ] **A carnival failure inside `player.build_query_myself_res`** (e.g. bad data in
+      - [x] **A carnival failure inside `player.build_query_myself_res`** (e.g. bad data in
             `settle_end`) propagates and blocks QueryMyself, so login, for that player. Fail-loud by
             plan; no stock trigger found.
-      - [ ] **A corrupt goddess-trial config** (no rank award 1, or no `ANGELTRIALS_GOLD_PER_STAR`)
+            **Closed (Wave 16 C3):** won't fix: fail-loud by standing rule 1; no stock trigger.
+      - [x] **A corrupt goddess-trial config** (no rank award 1, or no `ANGELTRIALS_GOLD_PER_STAR`)
             makes the day reset raise on every `load_state`, which locks the trial for that day.
+            **Closed (Wave 16 C3):** won't fix: fail-loud by standing rule 1; no stock trigger.
       - [x] **`buy.buy_energy` still spends the diamonds and adds the energy in two commits**
             (`db.spend` commits, then `conn.commit()`); not one transaction. Closed by Wave 9 B5
             (`9c3df38`, energy and gold); run 24 row 10 bought energy on VIP 3 with the right totals.
       - [ ] **O-W8-2 kind 4, owner decision pending:** a player who returns after the carnival's end
             gets every unclaimed daily-login reward mailed (100340), including days not logged in,
             because kind 4 counts as done once its day is open.
+            **Open (Wave 16 C3):** O-W16-6, default keep as built.
       - [x] **`server/modules/guild.py:160-162` docstring is stale after patch 36** ("Nothing listens
             to 5_2818 ... the 'sent' one"): the client now registers a one-shot 5_2818 listener and
             floats h12042 only on success. Outside every Wave 8 file set; a docstring fix. Closed by
             Wave 9 B5 (`a032fb2`).
-      - [ ] Cosmetic (run 23): the Add Friend hint "Enter the nickname of the friend to add" is wider
+      - [x] Cosmetic (run 23): the Add Friend hint "Enter the nickname of the friend to add" is wider
             than the field and runs past its right edge (row 8); a bot rent's "From <name> <rank>" line
             overlaps the next card's in the hire selector (row 9); the carnival end mail says "Yesterday
             you completed" (stock 100340 wording).
-      - [ ] Energy purchases (carnival kind 10) need VIP ≥ 1: at VIP 0 the Buy Stamina dialog reads
+            **Closed (Wave 16 C3):** the hint by patch 35 at font 17 (B4 `9702bd3`, run 31 row 7); the
+            rent line by patch 41 (B4 `9702bd3`, run 31 row 8); the mail wording won't fix: a faithful
+            translation of the stock 100340 text.
+      - [x] Energy purchases (carnival kind 10) need VIP ≥ 1: at VIP 0 the Buy Stamina dialog reads
             "Daily use limit reached (0/0)" (client data); run 23 checked the progress on a VIP 3 copy.
+            **Closed (Wave 16 C3):** won't fix: O-R-7 (no VIP progression).
       **Status 02-12-2026 (run 24a = Wave 9 A1 in `docs/dev-loop.md` section 7; export of `6f64a6b`,
       `data/player.db` SHA-1 unchanged):** B1, B2, B3 (with reports) and B4 are built. Score window,
       relay fight (four rounds, award float, replay to Victory), ladder (clock right, `defender_rank`
@@ -544,22 +579,30 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             phase is over (score vs master tier mismatch). Closed by `5cff7f0` (338057 in state 4,
             338054 off season); run 26 row 12: a hand-made `151_2011` at Fri 09:00 (state 4) got
             338057 in the header, no diamonds spent.
-      - [ ] **After a master win the hour coins are already accrued**, so the next `151_2029` reports
+      - [x] **After a master win the hour coins are already accrued**, so the next `151_2029` reports
             `hour_award` 0 and the talk popup is skipped (no coins are lost).
-      - [ ] Cosmetic: a point-board bot that is also among the six stored enemies shows as a point
+            **Closed (Wave 16 C3):** won't fix: no coins are lost; only the talk popup is skipped.
+      - [x] Cosmetic: a point-board bot that is also among the six stored enemies shows as a point
             enemy (rank 0) in `151_2017`.
-      - [ ] **A `tournament_records.defender_id` naming no bot raises in `151_2019`**; only B1 writes
+            **Closed (Wave 16 C3):** won't fix: a rare cosmetic; no data is wrong.
+      - [x] **A `tournament_records.defender_id` naming no bot raises in `151_2019`**; only B1 writes
             those rows (always a bot), so it is unreachable today.
-      - [ ] **`151_2035` at master rank 1 refuses 335093** (nobody above to offer); not seen in the
+            **Closed (Wave 16 C3):** won't fix: unreachable (only B1 writes those rows, always a bot).
+      - [x] **`151_2035` at master rank 1 refuses 335093** (nobody above to offer); not seen in the
             client.
-      - [ ] **`tournament.load` treats a row from a newer season as old** (clock moved back, e.g. a
+            **Closed (Wave 16 C3):** won't fix: correct, nobody above to offer.
+      - [x] **`tournament.load` treats a row from a newer season as old** (clock moved back, e.g. a
             later ACC offset then an earlier one on the same copy) and resets it.
-      - [ ] **A master win needs a stronger test account:** run 24's level-75 copy loses every master
+            **Closed (Wave 16 C3):** won't fix: clocks never move back outside tests (ACC limit 3).
+      - [x] **A master win needs a stronger test account:** run 24's level-75 copy loses every master
             fight (plan risk 4); a later run needs a stronger line-up or a lower master ladder to see
             the rank change in the client.
-      - [ ] Cosmetic (run 24): "Points: Rank: Unranked" at 0 points (no 0 drawn); after a buy the
+            **Closed (Wave 16 C3):** run 31 row 13: a level-300 copy at player level 75 wins master rank
+            142, "My Rank" 150 → 142 in the client, kept over a relaunch.
+      - [x] Cosmetic (run 24): "Points: Rank: Unranked" at 0 points (no 0 drawn); after a buy the
             attempt counter keeps the denominator 10 until the window reopens ("6/10", then "6/11");
             "Unlocks at final rank" overflows its shop cell.
+            **Closed (Wave 16 C3):** won't fix: client strings and layout; no server field involved.
       **Status 03-12-2026 (run 25a = Wave 10 A1 in `docs/dev-loop.md` §7; export of `a224a04`,
       `data/player.db` SHA-1 unchanged):** (a) guild levels 15/22/30 harmless (Docks waits silently on
       the `150_2001` stub, Guild Clash opens an empty crusade map) → no `MIRROR_LEVEL_CAP`; (b) box 1
@@ -588,10 +631,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       shows while a task is claimable and clears after the last claim. Server greps 0, logcat `LUA
       ERROR` 0, no new unanswered id. C2/B4 were not built (A1 d1), the B5 ident-18 commit was dropped
       (A1 e). **New from that run:**
-      - [ ] **Ident 18 (carnival progress in the open window) is not built**: `5_2039` does not poll
+      - [x] **Ident 18 (carnival progress in the open window) is not built**: `5_2039` does not poll
             while the window is open (run 25a e), so a task done with the window open reads its old
             progress until the window is reopened (run 25 row 10: "4/5" until reopened, then
             Claimable). Only a push from the progress sources themselves could reach it.
+            **Closed (Wave 16 C3):** won't fix: the client does not poll while the window is open; a push
+            from every progress source is a feature, not closure.
       - [x] **An energy prize granted above the level's cap lowers energy to the cap**:
             `db.add_energy` stores `MIN(cap, energy + amount)` (`server/db.py:1107-1115`), so
             claiming carnival 40100 (+100 energy) at 350/152 left 152 (run 25 row 10). Not a Wave 10
@@ -615,15 +660,24 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             rank 78 (the bots spread over the whole ladder), so Cheer and Formation never show; run
             26 rows 5-8 and 11 used a copy with every hero at level 300. A later run needs a
             stronger account, or the bot spread is a design question for the owner.
-      - [ ] **The `5_2039` poll does not run while the peak window is open**: a knock-out round due
+            **Open (Wave 16 C3):** O-W16-7, default keep the bot spread.
+      - [x] **The `5_2039` poll does not run while the peak window is open**: a knock-out round due
             while the bracket is on screen resolves only when the window is re-entered (run 26 row
             5: round 2 at 20:30, resolved at 20:31:40 on re-entry).
+            **Closed (Wave 16 C3):** won't fix: client behaviour, moved to "Known client behaviour".
       - [ ] **Store 22 has no entry outside the peak window**: the city Shop lists no Peak Shop tab,
             and the state-0 sign-up panel of a player with no previous edition has no Shop button
             (run 26 row 9, run 26a finding 4).
-      - [ ] Cosmetic (run 26): in state 5 the finals tab shows the player's own catalog-1 packets
+            **Open (Wave 16 C3), needs a re-check:** the Triage's "the client has no Peak Shop tab" is
+            contradicted by run 31a finding 2: the Ancient Arena shop's Select list draws a "Peak Shop"
+            tab on its first open (`e-03`, not tapped, nothing sent). Whether that tab reaches store 22
+            outside the window is not checked.
+      - [x] Cosmetic (run 26): in state 5 the finals tab shows the player's own catalog-1 packets
             (10/10) in the finals cell (`magic._packets_total` ignores the catalog for the player);
             the clash panel draws no morale; an opened, unclaimed mail stays under Unread.
+            **Closed (Wave 16 C3):** won't fix: the packets would need the inspire's catalog stored
+            (`magic.py:909-915`, a schema change for a cosmetic, nothing grabbable); the client draws no
+            morale; stock keeps a mail with attachments unread (`EmailUI.lua:145, 203`, `mail.py:100`).
       **Status 04-12-2026 (run 27a = Wave 12 A1 in `docs/dev-loop.md` §7; export of `4b95432`, run-23 APK,
       `data/player.db` SHA-1 unchanged):** (a) pass → **B1 built**; (b) pass → **B2 built**; (c) passes
       only with the **fallback: at `ROUT_WIN` 0.3 the client's own manual fight is lost** (`150_2023
@@ -646,23 +700,27 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       refused 334101, the defence log refuses 333840, and the mine mails 100280 arrive once at login.
       Server greps 0, logcat `LUA ERROR` 0, the 18 Wave 12 ids answered, no new unanswered id. Ready for
       Stefan's emulator pass. **New from that run:**
-      - [ ] **States 3, 4 and 1 never reach the client**: the client floats x05085 "Island War not open
+      - [x] **States 3, 4 and 1 never reach the client**: the client floats x05085 "Island War not open
             yet. Opens Monday at 9:00" and sends nothing on Monday from 05:00 to 09:00
             (`FunctionType.lua:1495-1507`, `sparda_schedule` 1002 start, 1000 end), which is the whole
             of O-W12-1's last four hours (run 27 row 13). x05047, x05046 and the missing `x05049` are
             unreachable at real times; the rank window is still reachable through 战况 in state 2.
-      - [ ] **The robbing buy alert always reads 200** while buys 2 and 3 are charged 400 (run 27
+            **Closed (Wave 16 C3):** won't fix: the client closes the Docks Monday 05:00-09:00; already
+            in "Known client behaviour".
+      - [x] **The robbing buy alert always reads 200** while buys 2 and 3 are charged 400 (run 27
             row 10; `150_2028` carries `buy_rob_cost` 400). The charge is right; the alert's price is
             not refreshed. Not traced in the Lua.
-      - [ ] **O-W12-7 robbing floor (owner ruling 03-12-2026, "sloji bezplatni opiti da")**: built as
+            **Closed (Wave 16 C3):** patch 39 (B4 `9702bd3`); run 31 row 4: the alert reads 200, 400, 400.
+      - [x] **O-W12-7 robbing floor (owner ruling 03-12-2026, "sloji bezplatni opiti da")**: built as
             `sparda.ROB_FLOOR_FREE` 4 and `ROB_FLOOR_BUY` 3, so VIP 0 robs 4 times a day and buys 3
             more (200/400/400); VIP 5 shows the same 4/3 and VIP 6+ keeps its higher stock values.
             Seen in run 27 rows 6 and 10. Recorded here so it is not re-opened as a stock-data bug.
+            **Closed (Wave 16 C3):** owner ruling recorded (O-W12-7); nothing to do.
       - [x] **Merit is banked, not paid (Wave 13)**: mine output and robs add their merit to
             `sparda.exploit` (run 27: 44 for a rob, 186 for two mines); paying it as category 60 and
             nobility exp is Wave 13 (the Hall of Merit and category 60 items above). Closed by ACC-W13
             (run 28 rows 2, 4, 5): the bank pays once at login, mine mail 100280 and a rob pay merit.
-      - [ ] Wave 12 nits (low priority):
+      - [x] Wave 12 nits (low priority):
             - B2 `150_2015` shows the full loot for a mine already robbed (run 27 row 8: x38340);
             - `150_2005` `buy_rob_cost` is non-zero when no buys are left;
             - `150_2029`'s gate, `_max_points` and `_player` sit outside the fail-soft try;
@@ -672,6 +730,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             - the `login.py` docstring should list `settle_at_login`;
             - the unexplained 03-12-2026 17:41:28 `data/player.db` write (another process; restored
               from `data/player.db.pre-w11-acc`, run 27a deviation 1).
+            **Closed (Wave 16 C3):** the first three by B1 `70b75bb` (run 31 rows 4-5: x0 / x0 for a robbed
+            mine, `150_2006.buy_rob_cost` 0 after the third buy; `sparda.gate` inside the try, `_player` and
+            `_max_points` stay outside by standing rule 1); `own_power` stale: `_check_units` refuses
+            327941 / 328457 first (`spardafight.py:209-229`) and `tournament.own_units` skips unowned rows
+            (`tournament.py:615-621`); `ROUT_LOSS` won't fix: the one loss seen agreed (run 27 finding 3),
+            and run 31 met no loss; the `login.py` docstring by B3 `5a15563`; the `data/player.db` write
+            won't fix: a one-off, every launcher since run 27a exits outside its run folder.
       **Wave 13 A1 status 04-12-2026 (run 28a in `docs/dev-loop.md` §7; export of `628c381`, run-23 APK,
       canned answers, `data/player.db` SHA-1 unchanged):** (a) pass → **B2 built**: `150_2051` carries the
       client's `damage` (773113, 680552), the end panel draws without `fight`, `150_2049.heroes` = 6 ints by
@@ -700,13 +765,17 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             run 28 rows 2 and 13), level 2 agility +50 (row 8's Title Up); shop slots and the discount
             come at levels 3-4, the client's 点金 (12), gold trial (25) and lunch energy (27) displays
             disagree with the server once reached. A later wave.
+            **Open (Wave 16 C3):** O-W16-5, default not in Wave 16; a named later feature.
       - [ ] **A boss tier's Stamina 20 is dropped above the energy cap** (run 28 row 9): `spardaboss.py:202`
             calls `grant_prizes` without `energy_over_cap`, so 200/152 stays 200 while the Rewards panel
             shows Stamina 20 (server line `22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`).
             The general cap rule; the owner decides whether boss stamina passes the cap.
-      - [ ] Cosmetic (run 28): the 334108 float prints a literal `\n`; boss-fight merit does not count to
+            **Open (Wave 16 C3):** O-W16-1, default keep the general cap rule.
+      - [x] Cosmetic (run 28): the 334108 float prints a literal `\n`; boss-fight merit does not count to
             the day's rank merit (by design, `sparda.py:43-44`); one grant can jump two nobility levels in
             one `5_2468` (Commoner 0 → Knight 2★).
+            **Closed (Wave 16 C3):** the `\n` by patch 40 (B4 `9702bd3`, run 31 row 6: two lines); the boss
+            merit won't fix: by design (`sparda.py:43-44`); a grant that crosses two levels is right.
       **Wave 14 status 07-12-2026 (run 29 = ACC-W14 with the A1 probe rows folded in, `docs/dev-loop.md`
       §7; export of `567b7bf` = Wave 14 A2-C1, 378 handlers; APK run 23's; clock-offset launcher, every row
       on a copy, `data/player.db` SHA-1 unchanged; `data/player.db.pre-w14-acc` made):** 13 of 16 ACC rows
@@ -737,9 +806,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             not from the crusade `team_info`; the real fix is `ClientHero.ability`, which would change power
             displays game-wide (owner decision). The timetable shows "Round 0" before the first joined
             round; the donation's 体力 is capped at 200/152 (O-W14-15, as run 28's boss stamina).
+            **Open (Wave 16 C3):** Power 5000 is O-W16-4, default no change (the client reads
+            `ClientHero.ability`); "Round 0" won't fix: the server sends `number` 0 (O-W14-19) and the
+            client draws the label anyway; the donation stamina is O-W16-1, default keep the cap.
       - [ ] **Owner decisions to revisit (Wave 14):** O-W14-3 bots never attack (any score wins, risk 1);
             O-W14-12 the ranking holds the player alone (1875 战功 a week); O-W14-15 the goddess training
             mirrors 40 seats (1200 / 4000 exp a day).
+            **Open (Wave 16 C3):** O-W16-7, defaults kept.
       **Wave 15 status 07-12-2026 (plan `2026-12-07-plan-b2-wave15.md`; run 30a = A1, `docs/dev-loop.md`
       §7; export of `972a588`, 378 handlers, no service-148 key):** the old island war 海岛争霸 and its guild
       boss 魔王入侵 (`148_*`, 37 request ids with the three `requestServerInfo` ones) are **unreachable for a
@@ -764,6 +837,24 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       Not reproduced: the chronicles x12024 float (TODO 270) shows for about 2.4 s after `onEnterFight`'s
       dump, so patch 42 is not built; the ancient-arena coin header (TODO 308) reads 460 → 840 at the first
       shop open after a 380-coin win, closed stale, B3 not extended. These boxes are closed in C3.
+      **Wave 16 status 08-12-2026 (run 31 = ACC-W16, `docs/dev-loop.md` §7; export of `3ee1654` = B1
+      `70b75bb`, B3 `5a15563`, B4 `9702bd3`, B5 merged, 378 handlers; APK of C1, `lastUpdateTime
+      2026-12-07 17:43:53`, 51 patches):** all 14 rows PASS (row 9, patch 42, not built). In the client:
+      the city switches to its 15:00 backdrop with no `MainScene:1040` and the left side image on the left
+      (37); a dismissed merchant leaves with no `GameSceneOtherPanel:471` 15 s later (38); the robbing buy
+      alert reads 200, 400, 400 and the fourth buy is refused 334101 (39), with `150_2006.buy_rob_cost` 0
+      after the third buy (B1); a robbed bot mine's window shows x0 / x0 (B1); 334108 floats on two lines
+      (40); the Add Friend hint fits its field (35 at 17); the hire selector's "From …" lines wrap inside
+      their cards (41); the Common banquet still grants its rolled contents (O-W16-3); the `fake_client`
+      login burst completes (B3); the ancient-arena coin header reads 460 → 840 at once; a level-300 copy
+      wins a master fight, rank 150 → 142, kept over a relaunch (TODO 557). Server `Traceback|ERROR` 0,
+      logcat `LUA ERROR` 0, unanswered ids `150_2059`, `5_2039` only. Ready for Stefan's emulator pass.
+      **New from run 31 (cosmetic, client-drawn, left open):** the fourth buy alert reads "Spend 0 Diamonds
+      … 3/3" (`IslandsChallengeUI.lua:405` shows the stored price, which is now `150_2028`'s 0 when no buy
+      is left, `spardafight.py:382`; OK is still refused 334101); Plunder on a robbed mine is refused by the
+      client's own w03019 float (`IslandsChallengeUI.lua:296-298`, `mine_rob` 0) before the server's 334114,
+      which stays as a backstop (shown by `fake_client`); long hero names on the hire cards
+      (`SociatyRentLineRenderBox.lua:49`, stock) run past the card edge. Box closures wait for C3.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -809,6 +900,7 @@ because `git worktree remove` deletes through them. Tests:
       `py -3.14 -m client.build_assets`, `client\android\gradlew.bat assembleRelease` (JAVA_HOME = Android
       Studio JBR), same keystore, sideload. Firewall rule on the Private profile only; never forward port 8112
       (the server has no authentication: anyone on the LAN who connects is the character).
+      **Open (Wave 16 C3):** O-W16-9, out of every wave; the box stays for the owner.
 - [x] **Wave 4: rune engraving (`5_2841`, O-W3-6).** Opens with the catacombs at level 68
       (`RunePanel.lua:485-488`). `hero_rune_develop_info` has 51 rows (levels 0-50) on a full scan; `count(*)`
       says 0 because of the broken autoindex (`docs/protocol-coverage-2026-11-25.md`).
@@ -819,6 +911,10 @@ because `git worktree remove` deletes through them. Tests:
       restored by Wave 5 C2; 11700 stays reported.
 - [ ] Later: `.gitattributes`, `Registry.message_class` error type, `fake_client` docstring, commit-trailer
       uniformity (history rewrite is Stefan's call), DecodeError handling is done.
+      **Open (Wave 16 C3):** `.gitattributes` stale (`cd04a9d`, `* text=auto eol=lf`); the
+      `Registry.message_class` error and the `fake_client` docstring by B3 `5a15563`; DecodeError done (the
+      item says so); commit-trailer uniformity stays open as O-W16-8, default no history rewrite (owner's
+      call, not done).
 
 ## Known client behaviour (do not re-discover)
 
@@ -885,3 +981,15 @@ because `git worktree remove` deletes through them. Tests:
 - `UI_Strength` (`StrengthUI`) is the Buy Stamina window, opened only by the `5_2146` listener from the
   stamina "+" (`FunctionType.lua:549-557`); the Sparda war map keeps scrolling after a fast swipe until a
   tap on the sea (run 30a).
+- The `5_2039` red-point poll (`GameToolsBtnPanel.lua:102-120`) does not run while a full window is open:
+  carnival progress done with the carnival window open (run 25a e, run 25 row 10) and a peak knock-out round
+  due with the bracket on screen (run 26 row 5) show only when the window is re-entered.
+- `5_2140` is safe only while the client's unlock matches `function_unlock(10040)`; a change on either side
+  reopens it. It never floated in run 20 (82 answers, all `status` 0).
+- Island war, run 31 (cosmetic, client-drawn): the fourth robbing buy alert reads "Spend 0 Diamonds …
+  3/3", because `IslandsChallengeUI.lua:405` shows the stored price and the server sends 0 when no buy is
+  left (`spardafight.py:382`); OK is still refused 334101 and nothing is spent. A robbed mine's Plunder is
+  refused by the client itself with the w03019 float (`IslandsChallengeUI.lua:296-298`, `mine_rob` 0); the
+  server's 334114 stays as a backstop.
+- Hero names wider than a hire card run past its edge (the stock name line `SociatyRentLineRenderBox.lua:49`,
+  run 31 finding 3); patch 41 fits only the "From …" line.

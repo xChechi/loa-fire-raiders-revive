@@ -1,5 +1,9 @@
 """Login and session handlers: 194_2001, 3_2005, 3_2015, 3_2001, 3_2003, 3_2009.
 
+Login settlements, in call order: checkin.record_login, level.roll_daily_counts,
+arena.roll_day, angeltrial.roll_day, tourmaster.roll_season, magicgroup.roll_season,
+spardaworld.settle_at_login, crusadeworld.settle_at_login.
+
 The login rolls (tourmaster and magicgroup roll_season) are not wrapped in a
 try/except: a config fault fails the login loud rather than skip a settlement.
 """
