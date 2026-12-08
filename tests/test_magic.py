@@ -222,13 +222,14 @@ def test_ko_rounds_every_15_minutes(cfg):
 
 
 def test_lead_ranks():
+    # O-W17-8: the bots spread from rank 1000 (LADDER // 2) to 1997.
     r127 = magic.lead_ranks(127)
-    assert r127[0] == 1 and r127[1] == 16 and r127[-1] == 1998
+    assert r127[0] == 1000 and r127[1] == 1007 and r127[-1] == 1997
     r128 = magic.lead_ranks(128)
-    assert len(r128) == 128 and r128[0] == 1 and r128[1] == 16 and r128[127] == 1998
+    assert len(r128) == 128 and r128[0] == 1000 and r128[1] == 1007 and r128[127] == 1997
     for ranks in (r127, r128):
         assert len(set(ranks)) == len(ranks)
-        assert all(b - a >= 15 for a, b in zip(ranks, ranks[1:]))
+        assert all(b - a >= 7 for a, b in zip(ranks, ranks[1:]))
 
 
 def test_round_robin_meets_everyone_once():
@@ -872,6 +873,22 @@ def test_qualified_flags_the_32_only(reg, cfg, conn, pid, monkeypatch, template)
     _join(reg, cfg, conn, pid)
     _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
     assert magic.qualified(ed, pid) and not magic.qualified(ed, pid + 1)
+
+
+def test_mid_strength_player_reaches_knockout(reg, cfg, conn, pid, monkeypatch, template):
+    # O-W17-8: a player as strong as a bot at bots.scale 1.0 (about rank 1200)
+    # qualifies in the top 32 once the bots spread from rank 1000. 26 bots are
+    # stronger; the group draw decides the rest, so the seed is pinned: arena
+    # seed 1 ends 22nd (the old 1..1998 spread: 84th).
+    base = 100_000
+    fixed(monkeypatch, template, self_power=lambda teams: base,
+          bot_power=lambda r: round(base * bots.scale(cfg, r)))
+    conn.execute("UPDATE players SET arena_seed = 1 WHERE id = ?", (pid,))
+    conn.commit()
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    assert magic.qualified(ed, pid)
+    assert 0 in json.loads(ed["ko"])["bracket"]
 
 
 def test_not_qualified_when_weak(reg, cfg, conn, pid, monkeypatch, template):
