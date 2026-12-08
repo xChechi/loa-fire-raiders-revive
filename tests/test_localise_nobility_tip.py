@@ -50,6 +50,17 @@ def test_level_4_discount_renders_without_a_lone_percent():
     assert en % 8 == "Discount: Pay 80%"
 
 
+def test_level_16_fortitude_keeps_hp_30_and_damage_15():
+    # Stock: HP below 30% -> damage taken -15%. The template has no printf
+    # items, only two `#` digit slots (30, 15) of the same unit, which
+    # unmask fills in Chinese order; the cached English swapped their roles.
+    zh = "【战士】获得特殊效果“刚毅”：生命低于30%时，受到伤害减少15%"
+    render = Renderer({"【战士】获得特殊效果“刚毅”：生命低于#%时，受到伤害减少#%":
+                       '[Warrior] Gains special effect "Fortitude": Damage taken -#% when HP is below #%'},
+                      set())
+    assert render(zh) == '[Warrior] Gains special effect "Fortitude": When HP is below 30%, damage taken -15%'
+
+
 needs_data = pytest.mark.skipif(
     not (STOCK / SPLIT / "nobility_level_info.db").is_file() or not CACHE.is_file(),
     reason=".stock or localise/cache.sqlite missing",

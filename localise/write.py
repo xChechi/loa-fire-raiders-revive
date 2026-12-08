@@ -171,6 +171,10 @@ PAD = " 　"
 # lone `%` there raises "bad argument #3 to 'format'" (probe run 32a).
 TEMPLATE_OVERRIDES = {
     "折扣:%d折": "Discount: Pay %d0%%",  # cache: "Discount: Pay %d0%"
+    # nobility level 16 des: the two `#` (30, 15) are both %, so they fill in
+    # Chinese order; the cache put the damage slot first ("-30% ... below 15%").
+    "【战士】获得特殊效果“刚毅”：生命低于#%时，受到伤害减少#%":
+        '[Warrior] Gains special effect "Fortitude": When HP is below #%, damage taken -#%',
 }
 
 # Language keys whose label sits in a box sized for 3-5 Chinese characters,
