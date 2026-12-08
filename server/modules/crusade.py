@@ -894,9 +894,10 @@ def queue_bot_pushes(registry: Registry, conn: sqlite3.Connection, pid: int, ses
     """The pushes of bot events applied during a request (run 32a row (i),
     outcome rule 8), queued so they leave after the reply: 152_2040 per own
     defence team killed, 152_2036 per own building broken, one 152_2042 with
-    the bot guild's point. 152_2003 never calls this: its reply already draws
-    the state, and the client applies 152_2040 as a delta (rest_teams - 1,
-    GVGDataHelp.lua:227-241), so pushing too would count a kill twice."""
+    the bot guild's point. A request whose reply draws the own camp (152_2003;
+    152_2005 / 2025 / 2027 on the own guild) never calls this: the client
+    applies 152_2040 as a delta (rest_teams - 1, GVGDataHelp.lua:227-241), so
+    pushing too would count a kill twice."""
     if not events:
         return
     g = own_guild(conn, pid)

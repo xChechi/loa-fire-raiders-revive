@@ -620,3 +620,42 @@ def test_dispatch_after_bot_events_sees_dead_defence_teams(reg, hs, session, con
     # the attack side reads only crusade_teams: team 1 may still attack
     t = crusade.team_row(conn, pid, 1)
     assert int(t["dead"]) == 0 and int(t["road"]) == 1 and int(t["crystal_times"]) > 0
+
+
+# -- Wave 17 B6a review 2: bot events applied here are pushed ---------------------------------
+
+BOT_KEYS = {(152, 2040), (152, 2036), (152, 2042)}
+
+
+def _bot_row(conn, cfg, pid):
+    """The row joined in round R with the own camp, bots of power 10**9."""
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    _joined_row(conn, cfg, pid, battle=battle)
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    conn.commit()
+
+
+@pytest.mark.parametrize("call", ["query", "dispatch", "set"])
+def test_team_handlers_push_the_bot_events_their_load_applied(reg, hs, session, conn, cfg,
+                                                               pid, clock, call):
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    _bot_row(conn, cfg, pid)
+    clock.t = at(13, 23)                            # End: every bot event is due
+    session.outbox.clear()
+    if call == "query":
+        _query(reg, hs, session, pid)
+        assert session.reply_status == 0
+    elif call == "dispatch":
+        _dispatch(reg, hs, session, pid, [2], 2)
+        assert session.reply_status == crusade.stage_status(crusade.END)
+    else:
+        _set(reg, hs, session, [(1, team_units(cfg, 0))])
+        assert session.reply_status == crusade.stage_status(crusade.END)
+    keys = [k for k in _ids(session) if k in BOT_KEYS]
+    assert keys.count((152, 2040)) == 1 and keys[-1] == (152, 2042)
+    session.outbox.clear()
+    _query(reg, hs, session, pid)                   # nothing new: nothing pushed
+    assert [k for k in _ids(session) if k in BOT_KEYS] == []

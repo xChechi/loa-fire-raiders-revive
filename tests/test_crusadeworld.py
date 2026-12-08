@@ -713,3 +713,50 @@ def test_failed_login_settle_rolls_back_bot_events(reg, conn, cfg, pid, monkeypa
     with pytest.raises(RuntimeError):
         crusadeworld.settle_at_login(reg, conn, cfg, pid, at(14, 10))
     assert tuple(_row(conn, pid)) == before and not conn.in_transaction
+
+
+BOT_KEYS = {(152, 2040), (152, 2036), (152, 2042)}
+
+
+def _bot_keys(session):
+    return [k for k in _pushes(session) if k in BOT_KEYS]
+
+
+# (handler, guild side of the request, does the reply draw the own camp)
+NEVER_BOTH = [
+    ((152, 2001), None, False), ((152, 2003), None, True),
+    ((152, 2005), "own", True), ((152, 2005), "enemy", False),
+    ((152, 2007), None, False),
+    ((152, 2025), "own", True), ((152, 2025), "enemy", False),
+    ((152, 2027), "own", True), ((152, 2027), "enemy", False),
+]
+
+
+@pytest.mark.parametrize("key, side, draws_own", NEVER_BOTH)
+def test_bot_event_never_in_both_reply_and_push(reg, hs, session, conn, pid, cfg, clock, key,
+                                                side, draws_own):
+    """B6a review 1: a bot event is either drawn by the reply (the own camp:
+    152_2003, and 152_2005 / 2025 / 2027 on the own guild) or pushed after it
+    (GVGDataHelp:onTeamDie takes 152_2040 as a delta), never both."""
+    gid = guild30(conn, pid)
+    dispatch(conn, cfg, pid, 1, 1)
+    _own_row(conn, cfg, pid)
+    clock.t = FIGHT_END
+    fields = {}
+    if side is not None:
+        fields["guild_id"] = u64(reg, gid if side == "own" else crusade.ENEMY_GUILD_ID)
+    if key in ((152, 2005), (152, 2027)):
+        fields["point_idx" if key == (152, 2005) else "road"] = 1
+    res = _call(reg, hs, session, key, **fields)
+    assert session.reply_status == 0 and _own(conn, pid)["applied"] == 18
+    if draws_own:
+        assert _bot_keys(session) == []
+        if key == (152, 2005):
+            assert (res.point_info.total_teams, res.point_info.rest_teams) == (1, 0)
+        elif key == (152, 2025):
+            assert res.crystal.hp == 0
+    else:
+        keys = _bot_keys(session)
+        assert keys.count((152, 2040)) == 1 and keys[-1] == (152, 2042)
+        if key == (152, 2005):          # the enemy point: no own team in the reply
+            assert res.point_info.total_teams == crusade.BOT_MEMBERS

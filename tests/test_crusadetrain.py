@@ -320,3 +320,32 @@ def test_failed_announce_after_every_write_rolls_back(reg, hs, session, conn, pi
     p = _player(conn, pid)
     assert (p["gold"], p["energy"]) == (200000, 0)
     assert session.outbox == [(1, 1, None)]
+
+
+
+# -- Wave 17 B6a review 2: bot events applied here are pushed ---------------------------------
+
+
+def test_train_handlers_push_the_bot_events_their_load_applied(reg, hs, session, conn, cfg,
+                                                                pid, clock):
+    import json
+    enemy = {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
+             "members": [{"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1,
+                          "avatar_type": 2,
+                          "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t,
+                                     "power": 10**9, "units": []} for t in crusade.ROADS]}
+                         for m in range(1, crusade.BOT_MEMBERS + 1)]}
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"]["defence"] = {"1": [], "2": [], "3": []}
+    conn.execute("INSERT INTO crusade (player_id, round, matched, joined, number, seed, enemy,"
+                 " battle) VALUES (?, '2026-12-07', 1, 1, 1, 7, ?, ?)",
+                 (pid, json.dumps(enemy), json.dumps(battle)))
+    conn.commit()
+    clock.t = at(13, 23)                            # End: every bot event is due
+    _call(reg, hs, session, QUERY)
+    keys = [k for k in _keys(session) if k in {(152, 2036), (152, 2042)}]
+    assert (152, 2036) in keys and keys[-1] == (152, 2042)
+    session.outbox.clear()
+    _call(reg, hs, session, QUERY)
+    assert _keys(session) == []

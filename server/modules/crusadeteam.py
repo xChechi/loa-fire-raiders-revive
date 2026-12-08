@@ -127,6 +127,9 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
+            # Wave 17 B6a: no reply here draws the own camp, so the bot
+            # events load applied are pushed
+            crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"])
             status, why = body(pid, now, player, row, c, res)
             conn.commit()
         except Exception:

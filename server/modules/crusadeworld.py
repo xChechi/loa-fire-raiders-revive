@@ -133,12 +133,15 @@ def handlers(
             ).fetchone()
         return db.find_player(conn, settings.username)
 
-    def _run(session: Session, what: str, res_name: str, body, bot_pushes: bool = True):
+    def _run(session: Session, what: str, res_name: str, body, bot_pushes=True):
         """The crusade gate, then one transaction around load and
         `body(pid, now, player, row, c, res)`, which returns (status, why) to
         refuse; the load's own writes are kept on a refusal. The bot events
-        load applied are pushed after the reply unless `bot_pushes` is False
-        (152_2003, whose reply draws them)."""
+        load applied are pushed after the reply unless the reply draws the
+        own camp: `bot_pushes` is False (152_2003) or a callable of (player,
+        row) that says False (152_2005 / 2025 / 2027 on the own guild). An
+        event is drawn or pushed, never both (GVGDataHelp:onTeamDie takes
+        152_2040 as a delta; B6a review)."""
         player = _player(session)
         pid, now = int(player["id"]), int(now_of())
         res = M(res_name)()
@@ -153,7 +156,7 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
-            if bot_pushes:
+            if bot_pushes(player, row) if callable(bot_pushes) else bot_pushes:
                 crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"])
             status, why = body(pid, now, player, row, c, res)
             conn.commit()
@@ -189,6 +192,11 @@ def handlers(
         if side == UNMATCHED:
             return crusade.camp(registry, cfg, conn, pid, None, crusade.SIDE_ENEMY)
         return crusade.camp(registry, cfg, conn, pid, row, side)
+
+    def _not_own(guild_id):
+        """bot_pushes of a request on `guild_id`: push unless it is the own
+        camp, which the reply draws."""
+        return lambda player, row: _side(player, row, guild_id) != crusade.SIDE_OWN
 
     def _teams(pid, target):
         for t in crusade.teams(conn, pid):
@@ -258,7 +266,8 @@ def handlers(
                                         1, target=res.players.add())
             return 0, ""
 
-        return _run(session, "152_2005", "CrusadeQueryPointRes", body)
+        return _run(session, "152_2005", "CrusadeQueryPointRes", body,
+                    bot_pushes=_not_own(req.guild_id))
 
     # -- 152_2007 ----------------------------------------------------------
 
@@ -304,7 +313,8 @@ def handlers(
                                  0, msg=res.crystal)
             return 0, ""
 
-        return _run(session, "152_2025", "CrusadeQueryCrystalRes", body)
+        return _run(session, "152_2025", "CrusadeQueryCrystalRes", body,
+                    bot_pushes=_not_own(req.guild_id))
 
     def query_angel(session: Session, req):
         def body(pid, now, player, row, c, res):
@@ -319,7 +329,8 @@ def handlers(
                                  road, msg=res.angel)
             return 0, ""
 
-        return _run(session, "152_2027", "CrusadeQueryAngelRes", body)
+        return _run(session, "152_2027", "CrusadeQueryAngelRes", body,
+                    bot_pushes=_not_own(req.guild_id))
 
     return {
         (152, 2001): season_state,
