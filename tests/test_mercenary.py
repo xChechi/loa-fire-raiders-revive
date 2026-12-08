@@ -336,3 +336,14 @@ def test_failed_callback_rolls_back_mail_and_row(reg, world, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM mails").fetchone()[0] == 0
     assert _camp(conn, pid) == [(0, HERO_A, int(T0))]
     assert session.outbox == []
+
+
+def test_hire_bot_ability_is_its_power(reg, world):
+    """O-W17-7: the hire bot's ClientHero (5_2433) carries bots.power of its
+    unit, the same formula as the player's own heroes."""
+    _, _, h, session, _ = world
+    rent = _hire_list(reg, world).rents[2]
+    res = h[(5, 2433)](session, _req(reg, "QueryPlayerTeamReq", player_id=rent.renter_id,
+                                     heroes=[rent.entry]))
+    view = res.heroes[0]
+    assert view.ability == bots.power([view]) > 0

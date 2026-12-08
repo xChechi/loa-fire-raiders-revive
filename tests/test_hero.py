@@ -67,7 +67,7 @@ def test_client_hero_level_one_is_the_prototype_row(reg, cfg, hero_row) -> None:
     assert hero.star == 1
     assert hero.level == 1
     assert hero.xp == 0
-    assert hero.ability == 1000
+    assert hero.ability == 32         # bots.power: 100 x 0.1 + (15+5+15+5+5) x 0.5 (O-W17-7)
     assert hero.unit.max_hp == 100
     assert hero.unit.power == 15.0
     assert hero.unit.defence == 5.0
@@ -530,3 +530,80 @@ def test_wave3_unit_unchanged_without_wave4_rows(reg, cfg, tmp_path) -> None:
             assert abs(got - (plain + extra)) < 1
         else:
             assert got == pytest.approx(plain + extra, rel=1e-5), field
+
+
+# --- Wave 17 B1: nobility hero stats and real hero power (O-W17-7) ------------
+def _noble_world(tmp_path, nobility_level, heroes=(100000,)):
+    conn = connect(tmp_path / "n.db")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    for entry in heroes:
+        grant_hero(conn, pid, entry, 10, star=1, level=1)
+    conn.execute("UPDATE players SET nobility_level = ? WHERE id = ?", (nobility_level, pid))
+    conn.commit()
+    return conn, pid
+
+
+def test_nobility_stats_in_unit_not_base_unit(reg, cfg, tmp_path) -> None:
+    """Nobility 6 reaches the type-1 rows of levels 1, 2, 5 and 6
+    (nobility_level_info): max_hp +200, agility +50, power and magic +80,
+    defence and magic_defence +80, in unit only (the panel shows unit -
+    base_unit as the bonus)."""
+    from server.modules.hero import build_client_hero_with_runes, runes_of
+
+    conn0, _ = _noble_world(tmp_path / "a", 0)
+    conn6, _ = _noble_world(tmp_path / "b", 6)
+    row0, row6 = heroes_of(conn0, 1)[0], heroes_of(conn6, 1)[0]
+    plain = build_client_hero_with_runes(reg, cfg, row0, runes_of(conn0, row0), conn=conn0)
+    noble = build_client_hero_with_runes(reg, cfg, row6, runes_of(conn6, row6), conn=conn6)
+    assert noble.unit.max_hp == plain.unit.max_hp + 200
+    assert noble.unit.agility == pytest.approx(plain.unit.agility + 50)
+    for field in ("power", "magic", "defence", "magic_defence"):
+        assert getattr(noble.unit, field) == pytest.approx(getattr(plain.unit, field) + 80), field
+    assert noble.unit.hit_base == pytest.approx(plain.unit.hit_base)
+    assert noble.base_unit == plain.base_unit
+
+
+def test_ability_is_bots_power_of_the_unit(reg, cfg, tmp_path) -> None:
+    """O-W17-7: ClientHero.ability is bots.power of its own unit, the formula
+    the bots show, and it rises with a rune level."""
+    from server.modules import bots
+    from server.modules.hero import RUNE_SLOTS, build_client_hero_with_runes, runes_of
+
+    conn, _ = _noble_world(tmp_path, 6)
+    row = heroes_of(conn, 1)[0]
+    built = build_client_hero_with_runes(reg, cfg, row, runes_of(conn, row), conn=conn)
+    assert built.ability == bots.power([built]) > 0
+    bare = build_client_hero_with_runes(reg, cfg, row, [(0, 0)] * RUNE_SLOTS)
+    assert bare.ability == bots.power([bare])
+    runed = build_client_hero_with_runes(
+        reg, cfg, row, [(1, 0)] + [(0, 0)] * (RUNE_SLOTS - 1))
+    assert runed.ability == bots.power([runed]) > bare.ability
+
+
+def test_push_all_reads_nobility_once(reg, cfg, tmp_path) -> None:
+    """hero.push_all reads players.nobility_level once for every hero and
+    pushes one ident-2 notify per hero with the nobility stats and ability."""
+    from server.modules import hero, notify
+    from server.net.server import Session
+
+    conn, pid = _noble_world(tmp_path, 2, heroes=(100000, 101000, 102000))
+    session = Session(writer=None, peer="t", bound_port=0)
+    reads = []
+    conn.set_trace_callback(
+        lambda sql: reads.append(sql) if "nobility_level" in sql else None)
+    hero.push_all(reg, cfg, conn, session, pid)
+    conn.set_trace_callback(None)
+    assert len(reads) == 1
+    cls = reg.message_class("ClientNotification")
+    notes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
+    assert [int(m.refer) for m in notes] == [100000, 101000, 102000]
+    for m in notes:
+        assert isinstance(m, cls) and m.ident == notify.IDENT_HERO
+        names = [n for i, n in enumerate(notify.HERO_FIELDS) if m.flags >> i & 1]
+        fields = dict(zip(names, m.data))
+        row = conn.execute("SELECT * FROM heroes WHERE player_id = ? AND entry = ?",
+                           (pid, int(m.refer))).fetchone()
+        built = hero.build_client_hero_with_runes(
+            reg, cfg, row, hero.runes_of(conn, row), conn=conn)
+        assert fields["agility"] == pytest.approx(built.unit.agility)
+        assert fields["ability"] == built.ability

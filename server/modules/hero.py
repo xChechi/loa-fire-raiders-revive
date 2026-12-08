@@ -162,7 +162,8 @@ def rune_bonus(
 
 
 def wave3_bonus(
-    conn: sqlite3.Connection, cfg: Config, row: sqlite3.Row, bonus: dict[str, float]
+    conn: sqlite3.Connection, cfg: Config, row: sqlite3.Row, bonus: dict[str, float],
+    nobility_level: int | None = None,
 ) -> dict[str, float]:
     """Add the bonus() of hero develop, blessing, signets, breakthrough,
     rebirth and artifacts to `bonus`, as rune_bonus does for runes. The
@@ -172,17 +173,34 @@ def wave3_bonus(
     Wave 4 (C1) adds upgrade soul, divine soul, awakening, divinity, rune
     engraving, star soul and divine beasts. None of their bonus() builds a
     ClientHero, so this does not recurse; godhood and starsoul return {}
-    below their function level (and starsoul below hero quality 40)."""
+    below their function level (and starsoul below hero quality 40).
+
+    Wave 17 B1: then the all-hero stats of the player's nobility
+    (nobility.hero_bonus). `nobility_level` None reads players.nobility_level
+    by primary key; push_all passes it once for every hero."""
     from server.modules import (
-        artifact, awaken, bless, breakthrough, godhood, godsoul, herodevelop, pet,
-        rebirth, runeseal, signet, starsoul, upgradesoul,
+        artifact, awaken, bless, breakthrough, godhood, godsoul, herodevelop, nobility,
+        pet, rebirth, runeseal, signet, starsoul, upgradesoul,
     )
 
     for module in (herodevelop, bless, signet, breakthrough, rebirth, artifact,
                    upgradesoul, godsoul, awaken, godhood, runeseal, starsoul, pet):
         for field, value in module.bonus(conn, cfg, row).items():
             bonus[field] = bonus.get(field, 0.0) + value
+    if nobility_level is None:
+        nobility_level = _nobility_level(conn, int(row["player_id"]))
+    for field, value in nobility.hero_bonus(cfg, nobility_level).items():
+        bonus[field] = bonus.get(field, 0.0) + value
     return bonus
+
+
+def _nobility_level(conn: sqlite3.Connection, pid: int) -> int:
+    found = conn.execute(
+        "SELECT nobility_level FROM players WHERE id = ?", (int(pid),)
+    ).fetchone()
+    if found is None:
+        raise KeyError(f"players has no row {pid}")
+    return int(found[0])
 
 
 LEVELLED_SPELLS = 4                  # skill0..skill3; skill4 (awaken) is W3
@@ -216,11 +234,13 @@ def build_client_hero(
 
 def build_client_hero_with_runes(
     registry: Registry, cfg: Config, row: sqlite3.Row, runes: list[tuple[int, int]],
-    conn: sqlite3.Connection | None = None,
+    conn: sqlite3.Connection | None = None, nobility_level: int | None = None,
 ):
     """`runes` is runes_of(conn, row): ClientHero.runes and their unit stats.
     With `conn`, unit also carries the Wave 3 bonuses (wave3_bonus); every
-    server caller passes it, so a notify never drops them."""
+    server caller passes it, so a notify never drops them. `ability` is
+    bots.power of the finished unit (O-W17-7); without `conn` that unit has
+    no Wave 3 bonuses."""
     entry = int(row["entry"])
     star = int(row["star"])
     level = int(row["level"])
@@ -249,14 +269,16 @@ def build_client_hero_with_runes(
         star=star,
         xp=int(row["xp"]),
         level=level,
-        ability=int(npc_row["ability"] or 0),
     )
     bonus = rune_bonus(cfg, entry, runes, gear_bonus(cfg, row))
     if conn is not None:
-        wave3_bonus(conn, cfg, row, bonus)
+        wave3_bonus(conn, cfg, row, bonus, nobility_level=nobility_level)
     msg.unit.CopyFrom(
         build_client_hero_unit(registry, cfg, npc_row, growth_row, level, bonus)
     )
+    from server.modules import bots     # bots imports this module
+
+    msg.ability = bots.power([msg])
     msg.base_unit.CopyFrom(
         build_client_hero_unit(registry, cfg, npc_row, growth_row, level)
     )
@@ -326,13 +348,15 @@ def hero_notify_fields(registry: Registry, cfg: Config, row: sqlite3.Row) -> dic
 
 def hero_notify_fields_with_runes(
     registry: Registry, cfg: Config, row: sqlite3.Row, runes: list[tuple[int, int]],
-    conn: sqlite3.Connection | None = None,
+    conn: sqlite3.Connection | None = None, nobility_level: int | None = None,
 ) -> dict:
     """The ident-2 field set for one heroes row (ClientHero:updateByFields):
     the six slots, the unit stats that are HERO_FIELDS names (they go to
     ClientHero.unit), ability, level, xp, star, quality, prototype, max_level.
     The values are the ones build_client_hero sends, so the two never drift."""
-    hero = build_client_hero_with_runes(registry, cfg, row, runes, conn=conn)
+    hero = build_client_hero_with_runes(
+        registry, cfg, row, runes, conn=conn, nobility_level=nobility_level
+    )
     fields: dict = {f"item{i}": int(v) for i, v in enumerate(hero.items)}
     for name in NPC_UNIT_FIELDS:
         if name in HERO_FIELDS:
@@ -344,6 +368,19 @@ def hero_notify_fields_with_runes(
         # Only a build with conn knows the worn signets (ClientHero.lua:368-370).
         fields["singet_set"] = hero.singet_set
     return fields
+
+
+def push_all(
+    registry: Registry, cfg: Config, conn: sqlite3.Connection, session: Session, pid: int
+) -> None:
+    """Push every hero's unit stats and ability (ident 2), as
+    artifact._heroes_changed does; players.nobility_level is read once."""
+    level = _nobility_level(conn, pid)
+    for row in db.heroes_of(conn, pid):
+        fields = hero_notify_fields_with_runes(
+            registry, cfg, row, runes_of(conn, row), conn=conn, nobility_level=level
+        )
+        notify.hero_changed(registry, session, int(row["entry"]), fields)
 
 
 def build_npc_fight_unit(

@@ -1063,3 +1063,97 @@ def test_failed_mass_mail_leaves_no_mail_and_no_push(reg, settings, cfg, world) 
     conn.commit()                                  # the next handler's commit
     assert conn.execute("SELECT count(*) FROM mails").fetchone()[0] == 0
     assert session.outbox == []
+
+
+# --- Wave 17 B1: live hero push on a nobility level-up (O-W17-15) -------------
+def _noble_heroes(conn, pid, level, exp):
+    from server.db import grant_hero
+
+    for entry in (100000, 101000):
+        grant_hero(conn, pid, entry, 10, star=1, level=1)
+    conn.execute("UPDATE players SET nobility_level = ?, nobility_exp = ? WHERE id = ?",
+                 (level, exp, pid))
+    conn.commit()
+
+
+def _hero_notes(reg, session):
+    from server.modules.notify import HERO_FIELDS, IDENT_HERO
+
+    cls = reg.message_class("ClientNotification")
+    out = []
+    for service, cmd, msg in session.outbox:
+        if (service, cmd) != (5, 2008):
+            continue
+        if not isinstance(msg, cls):
+            msg = cls.FromString(msg)
+        if msg.ident == IDENT_HERO:
+            names = [n for i, n in enumerate(HERO_FIELDS) if msg.flags >> i & 1]
+            out.append((int(msg.refer), dict(zip(names, msg.data))))
+    return out
+
+
+def test_donation_level_up_pushes_heroes(reg, settings, cfg, world) -> None:
+    """Nobility 1 with 1300 of 1500 exp, +300 from a gold donation: level 2,
+    whose type-1 row is agility +50; every hero is re-pushed live."""
+    from server.modules import hero
+
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    _noble_heroes(conn, pid, 1, 1300)
+    session.outbox.clear()
+    _donate(reg, h, session, 1)
+    assert _nobility(conn, pid) == (2, 100)
+    assert _level_ups(reg, session) == [(1, 2)]
+    notes = _hero_notes(reg, session)
+    assert [entry for entry, _ in notes] == [100000, 101000]
+    for entry, fields in notes:
+        row = conn.execute("SELECT * FROM heroes WHERE player_id = ? AND entry = ?",
+                           (pid, entry)).fetchone()
+        built = hero.build_client_hero_with_runes(
+            reg, cfg, row, hero.runes_of(conn, row), conn=conn)
+        assert "agility" in fields and "ability" in fields
+        assert fields["agility"] == pytest.approx(built.unit.agility)
+        assert fields["agility"] == pytest.approx(built.base_unit.agility + 50)
+        assert fields["ability"] == built.ability
+
+
+def test_donation_without_stat_level_pushes_no_hero(reg, settings, cfg, world) -> None:
+    """2 -> 3: level 3 is the shop-slot row (type 2), no hero stat changes."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    _noble_heroes(conn, pid, 2, 1200)
+    session.outbox.clear()
+    _donate(reg, h, session, 1)
+    assert _nobility(conn, pid) == (3, 0)
+    assert _level_ups(reg, session) == [(2, 3)]
+    assert _hero_notes(reg, session) == []
+
+
+def test_failed_donation_pushes_nothing(reg, settings, cfg, world, monkeypatch) -> None:
+    """Rule 9: the hero push raising after the nobility notifies were queued
+    rolls the donation back and trims the outbox."""
+    from server.modules import hero
+
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    _noble_heroes(conn, pid, 1, 1300)
+    session.outbox.clear()
+
+    def broken(*_a, **_k):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(hero, "push_all", broken, raising=False)
+    with pytest.raises(ValueError):
+        _donate(reg, h, session, 1)
+    conn.commit()
+    row = _player(conn, pid)
+    assert _nobility(conn, pid) == (1, 1300)
+    assert (int(row["gold"]), int(row["guild_money"])) == (1_000_000, 0)
+    assert guild.daily(conn, pid, NOW)["gold_donations"] == 0
+    assert session.outbox == []
