@@ -223,7 +223,7 @@ def handlers(
             new_level, new_xp = step_levels(cfg, level, int(row["angel_xp"]) + credited)
             db.spend(conn, pid, **{paid: cost}, commit=False)
             out = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_ENERGY, 0, energy)],
-                                    commit=False)
+                                    energy_over_cap=True, commit=False)
             crusade.row_state(conn, pid, angel_level=new_level, angel_xp=new_xp,
                               donate_day=db.day_key(crusade.DAY_HOUR, now))
             notify.player_changed(registry, session, {paid: out[paid], "energy": out["energy"]})

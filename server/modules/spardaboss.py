@@ -199,7 +199,8 @@ def handlers(
         return w, sparda.open_boss(conn, cfg, int(player["id"]), row, w, now)
 
     def _pay(session: Session, pid: int, prizes, res_entries) -> None:
-        changed = item.grant_prizes(conn, cfg, pid, prizes, commit=False)
+        changed = item.grant_prizes(conn, cfg, pid, prizes, energy_over_cap=True,
+                                    commit=False)
         item.announce(registry, session, changed)
         if changed["items"]:
             notify.items_changed(registry, session, changed["items"])
