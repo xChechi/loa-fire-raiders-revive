@@ -373,7 +373,12 @@ def test_roll_round_snapshots_last(reg, conn, cfg, pid):
         "exploit": 167, "kills": 1, "last_fight": at(13, 12),
         "scores": {"crystal": [1000, 1000],
                    "roads": [[916, 5500], [0, 5500], [0, 5500]],
-                   "angels": [[0, 500], [0, 1000], [0, 2000]]}}
+                   "angels": [[0, 500], [0, 1000], [0, 2000]]},
+        # Wave 17 B6a: the bots' side (none on a battle matched before it)
+        "bot_point": 0, "bot_last_fight": 0, "bots": [],
+        "bot_scores": {"crystal": [0, 1000],
+                       "roads": [[0, 5500], [0, 5500], [0, 5500]],
+                       "angels": [[0, 500], [0, 1000], [0, 2000]]}}
     # a round not joined leaves `last` empty
     row, _c, _out = crusade.load(reg, conn, cfg, pid, at(21, 10))
     assert row["round"] == "2026-12-21" and json.loads(row["last"]) == {}
@@ -539,14 +544,14 @@ def test_load_settles_before_rolling_a_new_round(reg, conn, cfg, pid):
     battle["crystal"]["score"] = 300
     _joined_row(conn, cfg, pid, battle=battle, exploit=55, last_fight=at(13, 12))
     row, c, out = crusade.load(reg, conn, cfg, pid, at(14, 10))
-    assert out == {"mails": 2}
+    assert out == {"mails": 2, "bot": []}
     assert c.round == "2026-12-14" and row["round"] == "2026-12-14"
     assert row["settled"] == 0 and row["joined"] == 0      # the new round
     assert json.loads(row["history"])[0]["win"] is True    # the old one, settled first
     assert json.loads(row["last"])["guild_point"] == 300
     assert [m["entry"] for m in _mails(conn, pid)] == [101070, 101080]
     _row2, _c2, out2 = crusade.load(reg, conn, cfg, pid, at(14, 11))
-    assert out2 == {"mails": 0}
+    assert out2 == {"mails": 0, "bot": []}
 
 
 def test_load_leaves_a_newer_round_alone(reg, conn, cfg, pid):
@@ -554,7 +559,7 @@ def test_load_leaves_a_newer_round_alone(reg, conn, cfg, pid):
     _joined_row(conn, cfg, pid, rnd="2026-12-14")
     before = _dump(conn, "crusade")
     row, c, out = crusade.load(reg, conn, cfg, pid, at(10, 10))
-    assert (row["round"], c.round, out) == ("2026-12-14", R, {"mails": 0})
+    assert (row["round"], c.round, out) == ("2026-12-14", R, {"mails": 0, "bot": []})
     assert _dump(conn, "crusade") == before
 
 
@@ -1038,3 +1043,249 @@ def test_fight_rng_counts_fights_and_changes_stream(conn, cfg, pid):
     import random
     assert first == random.Random(f"7:{R}:1").random()
     assert second == random.Random(f"7:{R}:2").random()
+
+
+# -- Wave 17 B6a: the bot guild attacks (O-W17-8, O-W17-14) ---------------------------------
+
+FIGHT_START, FIGHT_END = at(13, 11), at(13, 23)     # Sun 13-12 11:00-23:00 (CRUSADE_SCHEDULE)
+
+
+def _own_row(conn, cfg, pid, power=10**9, defence=None, battle=None, **cols):
+    """A joined row of round R whose battle carries the own camp (as the
+    match roll writes it); `defence` pre-frozen when given; every bot team
+    of `power`."""
+    battle = battle if battle is not None else crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, battle.get("own_level", 0))
+    if defence is not None:
+        battle["own"]["defence"] = defence
+    return _joined_row(conn, cfg, pid, battle=battle,
+                       enemy=json.dumps(_enemy(power=power)), **cols)
+
+
+def _own(conn, pid):
+    return json.loads(_row(conn, pid)["battle"])["own"]
+
+
+def _dispatch1(conn, cfg, pid):
+    crusade.new_team(conn, cfg, pid, 1, team_units(cfg, 0))
+    conn.execute("UPDATE crusade_teams SET road = 1 WHERE player_id = ?", (pid,))
+    conn.commit()
+
+
+NO_DEFENCE = {"1": [], "2": [], "3": []}
+
+
+def test_bot_events_deterministic_for_seed(conn, cfg, pid):
+    row = _own_row(conn, cfg, pid, defence={"1": [[1, 5000]], "2": [], "3": []})
+    events = crusade.bot_schedule(cfg, row)
+    assert crusade.BOT_ATTACKS_PER_MEMBER == 3                      # O-W17-14
+    assert len(events) == crusade.BOT_MEMBERS * crusade.BOT_ATTACKS_PER_MEMBER
+    assert events == sorted(events) == crusade.bot_schedule(cfg, row)
+    assert all(FIGHT_START <= t < FIGHT_END for t, _r, _k in events)
+    assert {(r, k) for _t, r, k in events} == {(1800 + m, k) for m in range(1, 7)
+                                               for k in range(3)}
+    one = crusade.advance_bots(cfg, row, FIGHT_END)
+    assert one == crusade.advance_bots(cfg, row, FIGHT_END)
+    assert [(e["time"], e["rank"], e["k"]) for e in one["events"]] == events
+    other = _own_row(conn, cfg, pid, seed=8)                        # another stored seed
+    assert crusade.bot_schedule(cfg, other) != events
+
+
+def test_advance_bots_idempotent(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    row = _own_row(conn, cfg, pid, defence={"1": [[1, 5000]], "2": [], "3": []})
+    first = crusade.apply_bots(reg, conn, cfg, pid, row, FIGHT_END)
+    conn.commit()
+    assert len(first) == 18 and _own(conn, pid)["applied"] == 18
+    after = _row(conn, pid)["battle"]
+    assert crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END + 3600) == []
+    assert _row(conn, pid)["battle"] == after
+    # half the events now, the rest later: the same state
+    _own_row(conn, cfg, pid, defence={"1": [[1, 5000]], "2": [], "3": []})
+    mid = crusade.bot_schedule(cfg, _row(conn, pid))[8][0]
+    part = crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), mid)
+    rest = crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END)
+    assert len(part) >= 9 and part + rest == first
+    assert _row(conn, pid)["battle"] == after
+
+
+def test_no_bot_event_outside_fight(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    _own_row(conn, cfg, pid)
+    for now in (at(12, 10), FIGHT_START - 1):                      # Ready
+        _row1, _c, out = crusade.load(reg, conn, cfg, pid, now)
+        assert out["bot"] == []
+        assert _own(conn, pid)["applied"] == 0 and _own(conn, pid)["defence"] is None
+    # an unjoined round and a battle matched before Wave 17 never get any
+    _own_row(conn, cfg, pid, defence=NO_DEFENCE, joined=0)
+    assert crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END) == []
+    _joined_row(conn, cfg, pid)
+    assert crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END) == []
+    assert "own" not in json.loads(_row(conn, pid)["battle"])
+
+
+def test_roll_match_writes_the_own_camp(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    crusade.load(reg, conn, cfg, pid, at(10, 10))
+    _dispatch1(conn, cfg, pid)
+    row, _c, _out = crusade.load(reg, conn, cfg, pid, at(12, 6))
+    battle = json.loads(row["battle"])
+    power = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert battle["own"] == {**crusade.new_own(cfg, battle["own_level"]),
+                             "defence": {"1": [[1, power]], "2": [], "3": []},
+                             "angel_level": int(row["angel_level"])}   # review 4
+    assert battle["own"]["crystal"]["hp"] == crusade.building_hp(cfg, 0, battle["own_level"])
+
+
+def test_offline_catch_up_at_load(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    _dispatch1(conn, cfg, pid)
+    _own_row(conn, cfg, pid)
+    events = crusade.bot_schedule(cfg, _row(conn, pid))
+    now = events[5][0]
+    _row1, _c, out = crusade.load(reg, conn, cfg, pid, now)
+    assert len(out["bot"]) == sum(1 for t, _r, _k in events if t <= now) >= 6
+    applied = _own(conn, pid)["applied"]
+    power = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert _own(conn, pid)["defence"] == {"1": [[1, power]], "2": [], "3": []}  # frozen
+    _row2, _c, out = crusade.load(reg, conn, cfg, pid, at(13, 22, 59))
+    assert applied + len(out["bot"]) == 18 == _own(conn, pid)["applied"]
+
+
+def test_bot_kill_never_marks_player_attack_team_dead(reg, conn, cfg, pid):
+    guild30(conn, pid)
+    _dispatch1(conn, cfg, pid)
+    before = [tuple(t) for t in _teams(conn, pid)]
+    _own_row(conn, cfg, pid)                       # bots of power 10**9 win every fight
+    row, c, out = crusade.load(reg, conn, cfg, pid, FIGHT_END)
+    own = _own(conn, pid)
+    assert own["points"]["1"]["dead"] == [1] and own["points"]["1"]["broken"] is True
+    assert [tuple(t) for t in _teams(conn, pid)] == before          # dead 0, times kept
+    kill, = [e for e in out["bot"] if e["kill"] is not None]
+    assert (kill["target"], kill["road"], kill["kill"]) == (crusade.TARGET_POINT, 1, 1)
+    power = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert kill["exploit"] == crusade.kill_exploit(cfg, power)
+    assert own["members"][str(kill["rank"])]["kills"] == 1
+    # roads 2 and 3 had nobody: taken without a fight, their goddesses woke
+    assert own["points"]["2"]["broken"] and own["points"]["3"]["broken"]
+    assert sorted(int(a["order"]) for a in own["angels"].values()) == [1, 2, 3]
+    assert own["crystal"]["hp"] == 0 and own["crystal"]["score"] == 1000
+    # the own camp draws it: crystal down, point 1 0/1, one kill; the bots' score
+    msg = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_OWN)
+    assert msg.crystal.hp == 0 and msg.crystal_dead is True
+    assert (msg.point_1.total_teams, msg.point_1.rest_teams) == (1, 0)
+    assert msg.team_be_kill_num == 1 and msg.point_1_stat == 2 and msg.angel_1_stat >= 1
+    assert msg.guild_point == 0                                     # the player scored nothing
+    enemy = crusade.camp_info(reg, cfg, conn, pid, row, c, crusade.SIDE_ENEMY)
+    assert enemy.guild_point == crusade.guild_point(own) > 0
+
+
+def test_bot_tie_wins_a_point_fight_and_a_stronger_defender_holds(conn, cfg, pid):
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"]["crystal"].update(hp=0, score=1000)
+    battle["own"]["defence"] = {"1": [[1, 100]], "2": [[2, 101]], "3": [[3, 101]]}
+    row = _joined_row(conn, cfg, pid, battle=battle, enemy=json.dumps(_enemy(power=100)))
+    out = crusade.advance_bots(cfg, row, FIGHT_END)
+    own = out["battle"]["own"]
+    assert own["points"]["1"]["dead"] == [1] and own["points"]["1"]["broken"]
+    assert own["points"]["2"]["dead"] == [] and own["points"]["3"]["dead"] == []
+    lost = [e for e in out["events"] if not e["win"]]
+    assert lost and all(e["score"] == 0 and e["exploit"] == 0 for e in lost)
+
+
+def test_tie_loses_101090(conn, cfg, pid):
+    guild30(conn, pid)
+    battle = crusade.new_battle(cfg, 10)
+    battle["crystal"]["score"] = 1000
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"]["crystal"]["score"] = 1000                        # 1000 : 1000
+    row = _joined_row(conn, cfg, pid, battle=battle)
+    assert crusade.settle(conn, cfg, pid, row, at(14, 0)) == 1
+    assert [m["entry"] for m in _mails(conn, pid)] == [101090]
+    battle["own"]["crystal"]["score"] = 999                         # 1000 : 999
+    row = _joined_row(conn, cfg, pid, battle=battle, settled=0)
+    assert crusade.settle(conn, cfg, pid, row, at(14, 0)) == 1
+    assert [m["entry"] for m in _mails(conn, pid)] == [101090, 101070]
+
+
+def test_bot_events_applied_before_settle(reg, conn, cfg, pid):
+    """A round whose fight ended while the player was away settles with every
+    bot event applied."""
+    guild30(conn, pid)
+    battle = crusade.new_battle(cfg, 10)
+    battle["crystal"]["score"] = 300
+    _own_row(conn, cfg, pid, battle=battle, defence=NO_DEFENCE, exploit=55,
+             last_fight=at(13, 12))
+    want = crusade.advance_bots(cfg, _row(conn, pid), FIGHT_END)["battle"]["own"]
+    assert crusade.guild_point(want) > 300
+    row, _c, out = crusade.load(reg, conn, cfg, pid, at(14, 10))
+    assert out["mails"] >= 1 and out["bot"] == []         # a rolled round's events: no push
+    assert _mails(conn, pid)[0]["entry"] == 101090
+    last = json.loads(row["last"])
+    assert last["bot_point"] == crusade.guild_point(want)
+    assert last["bot_scores"] == crusade.scores(cfg, want)
+    assert last["bot_last_fight"] == want["last"] > 0
+    assert json.loads(row["history"])[-1]["win"] is False
+
+
+def test_ranking_by_exploit_then_kills_player_first_on_a_tie():
+    bots_ = [{"rank": 1801, "name": "a", "exploit": 50, "kills": 1},
+             {"rank": 1802, "name": "b", "exploit": 90, "kills": 0},
+             {"rank": 1803, "name": "c", "exploit": 50, "kills": 2},
+             {"rank": 1804, "name": "d", "exploit": 0, "kills": 0}]
+    rows = crusade.ranking(50, 1, bots_)
+    assert [r["rank"] for r in rows] == [1802, 1803, 0, 1801]
+    assert crusade.player_rank(rows) == 3
+    assert crusade.player_rank(crusade.ranking(0, 0, bots_)) == 0
+
+
+# -- Wave 17 B6a review 3 + 4: the defence and the goddess level are recorded -------------------
+
+
+def test_goddess_training_in_fight_leaves_bot_damage_unchanged(reg, conn, cfg, pid):
+    """Review 3: the own goddesses' HP comes from the angel_level frozen with
+    the defence, so training the goddess during the Fight changes no damage."""
+    guild30(conn, pid)
+
+    def fresh():
+        battle = crusade.new_battle(cfg, 10)
+        row = _own_row(conn, cfg, pid, power=5000, battle=battle, defence=NO_DEFENCE,
+                       angel_level=0)
+        b = json.loads(row["battle"])
+        b["own"]["crystal"].update(hp=0, score=1000)
+        for r in ("1", "2", "3"):
+            b["own"]["points"][r].update(broken=True, score=5500)
+            b["own"]["angels"][r]["order"] = int(r)
+        return _joined_row(conn, cfg, pid, battle=b, enemy=json.dumps(_enemy(power=5000)),
+                           angel_level=0)
+
+    row = fresh()
+    crusade.apply_bots(reg, conn, cfg, pid, row, FIGHT_END)
+    untrained = _own(conn, pid)
+    assert untrained["applied"] == 18
+    row = fresh()
+    mid = crusade.bot_schedule(cfg, row)[8][0]
+    crusade.apply_bots(reg, conn, cfg, pid, row, mid)
+    crusade.row_state(conn, pid, angel_level=50)                    # trained in the Fight
+    crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END)
+    assert _own(conn, pid) == untrained
+    assert crusade.building_hp(cfg, crusade.TARGET_ANGEL, 50) != crusade.building_hp(
+        cfg, crusade.TARGET_ANGEL, 0)
+
+
+def test_absent_fight_then_dissolved_teams_bots_fought_the_dispatched(reg, conn, cfg, pid):
+    """Review 4: the defence recorded at the match roll (and refreshed until
+    the Fight start) is what the bots fight, even when the teams are gone by
+    the time the events are applied (the player was away all Fight)."""
+    guild30(conn, pid)
+    crusade.load(reg, conn, cfg, pid, at(10, 10))
+    _dispatch1(conn, cfg, pid)
+    crusade.load(reg, conn, cfg, pid, at(12, 6))                    # the match roll
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    crusade.team_state(conn, pid, 1, units=[0] * crusade.TEAM_SIZE, road=0)   # gone
+    conn.commit()
+    row, _c, _out = crusade.load(reg, conn, cfg, pid, at(14, 10))   # next round's Rest
+    last = json.loads(row["last"])
+    assert sum(b["kills"] for b in last["bots"]) == 1               # team 1 was fought

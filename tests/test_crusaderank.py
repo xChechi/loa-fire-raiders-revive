@@ -388,3 +388,74 @@ def test_failed_account_after_load_rolls_back(reg, hs, session, conn, cfg, pid, 
 def test_previous_round_is_the_monday_before():
     assert crusaderank.previous_round("2026-12-14") == R
     assert crusaderank.previous_round("2027-01-04") == "2026-12-28"
+
+
+# -- Wave 17 B6a: the bots in the 战功 ranking (O-W17-8) ----------------------------------------
+
+
+def _bot_battle(cfg, members, crystal_score=0):
+    """_battle with the own camp: every bot event applied (none left to
+    run), the bot members' 战功 and kills as given."""
+    b = _battle(cfg)
+    b["own"] = crusade.new_own(cfg, 0)
+    b["own"].update(applied=18, defence={"1": [], "2": [], "3": []}, last=at(13, 20),
+                    members={str(r): {"exploit": e, "kills": k} for r, e, k in members})
+    b["own"]["crystal"].update(hp=0, score=crystal_score)
+    return b
+
+
+def test_rank_list_has_bots_and_player_by_exploit(reg, hs, session, conn, cfg, pid):
+    gid = guild30(conn, pid)
+    battle = _bot_battle(cfg, [(1801, 500, 2), (1802, 50, 0), (1803, 0, 0), (1804, 120, 0)])
+    _joined_row(conn, cfg, pid, battle=battle, exploit=120, kills=1)
+    res = _call(reg, hs, session, (152, 2009))
+    assert session.reply_status == 0
+    got = [(e.rank, e.name, e.guild_name, e.guid.L32, e.rank_value_1, e.rank_value_2)
+           for e in res.rankList]
+    assert got == [
+        (1, "bot1", "bot1", crusade.bots.BOT_OBJ_BASE + 1801, 500, 2),
+        (2, "stefan", f"g{gid}", pid, 120, 1),                 # 120 / 1 kill beats 120 / 0
+        (3, "bot4", "bot1", crusade.bots.BOT_OBJ_BASE + 1804, 120, 0),
+        (4, "bot2", "bot1", crusade.bots.BOT_OBJ_BASE + 1802, 50, 0)]
+    assert (res.my_rank, res.my_rank_value_1, res.my_rank_value_2) == (2, 120, 1)
+    # without 战功 the player is unlisted, the bots stay
+    _joined_row(conn, cfg, pid, battle=battle, exploit=0, kills=0)
+    res = _call(reg, hs, session, (152, 2009))
+    assert [e.name for e in res.rankList] == ["bot1", "bot4", "bot2"] and res.my_rank == 0
+
+
+def test_rank_list_in_rest_reads_the_bots_of_last(reg, hs, session, conn, cfg, pid, clock):
+    guild30(conn, pid)
+    _joined_row(conn, cfg, pid, battle=_bot_battle(cfg, [(1802, 900, 1)]), exploit=120)
+    clock.t = at(14, 10)
+    res = _call(reg, hs, session, (152, 2009))
+    assert [(e.rank, e.name, e.rank_value_1) for e in res.rankList] == [
+        (1, "bot2", 900), (2, "stefan", 120)]
+    assert res.my_rank == 2
+
+
+def test_rank_mail_band_from_merged_rank(conn, cfg, pid):
+    guild30(conn, pid)
+    battle = _bot_battle(cfg, [(1801, 500, 2), (1802, 300, 0)])
+    row = _joined_row(conn, cfg, pid, battle=battle, exploit=120, kills=1)
+    assert crusade.rank_band(cfg, 3) > 0
+    assert crusade.settle(conn, cfg, pid, row, at(14, 0)) == 2
+    rank, = _mails(conn, pid, crusade.MAIL_RANK)
+    assert rank["body"] == "3"
+    assert json.loads(rank["attachments"]) == [[74, 0, crusade.rank_band(cfg, 3)]]
+
+
+def test_account_defence_side_is_the_bots_attacks(reg, hs, session, conn, cfg, pid, clock):
+    guild30(conn, pid)
+    battle = _bot_battle(cfg, [(1801, 500, 2)], crystal_score=1000)
+    battle["own"]["points"]["2"].update(score=5500, broken=True)
+    battle["own"]["angels"]["2"].update(order=1, hp=10, score=40)
+    _joined_row(conn, cfg, pid, battle=battle)
+    clock.t = at(13, 23, 30)        # End
+    res = _call(reg, hs, session, (152, 2013))
+    assert session.reply_status == 0
+    # the player 1916 against the bots' 6540: a loss
+    assert _account_tuple(res.defence_account) == (
+        True, 1000, 1000, 0, 5500, 5500, 5500, 0, 5500,
+        0, 500, 40, 500, 0, 2000, at(13, 20), "bot1")
+    assert res.my_account.fight_result is False

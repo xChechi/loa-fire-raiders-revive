@@ -845,3 +845,46 @@ def test_refusal_after_load_commits_the_round_roll(reg, hs, session, conn, cfg, 
     _fight(reg, hs, session, cfg, 0)
     assert session.reply_status == 338085
     assert _row(conn, pid)["round"] == R and not conn.in_transaction
+
+
+# -- Wave 17 B6a: bot events applied by the fight's load (O-W17-8) --------------------------
+
+
+def _with_own(cfg, battle=None):
+    battle = battle if battle is not None else crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    return battle
+
+
+def test_fight_pushes_the_bot_events_its_load_applied(reg, hs, session, conn, cfg, pid,
+                                                      bot_rows):
+    _setup(conn, cfg, pid, bot_rows, battle=_with_own(cfg))
+    events = crusade.bot_schedule(cfg, _row(conn, pid))
+    assert any(t <= NOW for t, _r, _k in events)
+    _fight(reg, hs, session, cfg, 0)
+    assert session.reply_status == 0
+    own = _battle(conn, pid)["own"]
+    assert own["applied"] == sum(1 for t, _r, _k in events if t <= NOW)
+    if crusade.guild_point(own):
+        bot_score, = [m for m in _push(session, (152, 2042))
+                      if m.guild.L32 == crusade.ENEMY_GUILD_ID]
+        assert bot_score.point == crusade.guild_point(own)
+
+
+def test_failed_attack_rolls_back_bot_state(reg, hs, session, conn, cfg, pid, bot_rows,
+                                            monkeypatch):
+    _setup(conn, cfg, pid, bot_rows, battle=_with_own(cfg))
+    assert any(t <= NOW for t, _r, _k in crusade.bot_schedule(cfg, _row(conn, pid)))
+    before = {t: _dump(conn, t) for t in ("crusade", "crusade_teams", "fight_reports", "mails",
+                                          "players")}
+
+    def boom(*a, **k):
+        raise RuntimeError("grant down")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    session.outbox[:] = [("sentinel",)]
+    with pytest.raises(RuntimeError, match="grant down"):
+        _fight(reg, hs, session, cfg, 0)
+    assert {t: _dump(conn, t) for t in before} == before        # own camp untouched
+    assert _battle(conn, pid)["own"]["applied"] == 0
+    assert session.outbox == [("sentinel",)]                    # no bot push survives
