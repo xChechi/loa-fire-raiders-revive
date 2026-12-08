@@ -496,6 +496,17 @@ def test_claim_tier_0_at_600000(reg, hs, session, conn, pid, ranked):
     assert _items(conn, pid, 1340200) == 2
 
 
+def test_tier_stamina_passes_the_cap(reg, hs, session, conn, pid, cfg, ranked):
+    """Owner ruling 08-12-2026 (O-W16-1): a tier's stamina stacks above the cap."""
+    assert int(cfg.xp_for_level(75)["max_energy"]) < 200
+    conn.execute("UPDATE players SET energy = 200 WHERE id = ?", (pid,))
+    _seed(conn, pid, boss=_window(damage=600000))
+    _call(reg, hs, session, (150, 2047))
+    assert session.reply_status == 0
+    p = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+    assert int(p["energy"]) == 220
+
+
 def test_claim_twice_334105(reg, hs, session, conn, pid, ranked):
     _seed(conn, pid, boss=_window(damage=600000))
     _call(reg, hs, session, (150, 2047))

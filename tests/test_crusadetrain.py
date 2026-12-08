@@ -202,6 +202,16 @@ def test_super_donation_costs_2000_diamonds(reg, hs, session, conn, pid):
     assert (p["diamond"], p["gold"], p["energy"]) == (500, 0, 120)
 
 
+def test_donation_stamina_passes_the_cap(reg, hs, session, conn, pid, cfg):
+    """Owner ruling 08-12-2026 (O-W16-1): the donation's stamina stacks above the cap."""
+    assert int(cfg.xp_for_level(75)["max_energy"]) < 200
+    funds(conn, pid, gold=200000, energy=200)
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    assert _player(conn, pid)["energy"] == 260
+    assert list(session.outbox[0][2].data)[0] == 260.0
+
+
 def test_super_donation_short_327938(reg, hs, session, conn, pid):
     funds(conn, pid, gold=200000, diamond=1999)
     res = _call(reg, hs, session, DONATE, type=3)
