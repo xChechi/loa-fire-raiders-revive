@@ -2,9 +2,11 @@
 
 BanneretItemTip.lua:67-75 (and BanneretAdvancePanel.lua:226-232) run
 string.format(des1, arg * show_ratio) whenever nobility_level_info.des1
-contains "%d"; the panel title and labels format f00142 / f00143 / f00148.
+contains "%d"; the panel title and labels format f00142 / f00143 / f00148,
+and BanneretAdvancePanel.lua:267 / :273 format f00145 / f00146.
 A lone `%` in such a string raises "bad argument #3 to 'format'" and the tip
-never opens (probe run 32a, level 4 "Discount: Pay %d0%").
+never opens (probe run 32a, level 4 "Discount: Pay %d0%"). A des1 without
+"%d" is shown as is, so a `%%` there would reach the screen doubled.
 
 The real-data test renders the stock table through localise.write with the
 translation cache; it skips when .stock or localise/cache.sqlite is missing.
@@ -21,8 +23,8 @@ from localise.translate import CACHE, cached, open_cache
 from localise.write import LANG, SPLIT, Renderer
 
 STOCK = Path(".stock")
-TIP_KEYS = ("f00142", "f00143", "f00144", "f00147", "f00148")
-FORMATTED_KEYS = {"f00142", "f00143", "f00148"}
+TIP_KEYS = ("f00142", "f00143", "f00144", "f00145", "f00146", "f00147", "f00148")
+FORMATTED_KEYS = {"f00142", "f00143", "f00145", "f00146", "f00148"}
 
 # A Lua format item: "%%" or flags/width/precision and a conversion letter.
 # Group 1 is None for a lone `%`.
@@ -40,6 +42,22 @@ def test_specs_counts_lone_percent():
     assert specs("Discount: Pay %d0%%") == (1, 0)
     assert specs("Gain a %d%% bonus") == (1, 0)
     assert specs("%s %d-Star") == (2, 0)
+
+
+def des1_problem(zh: str, en: str) -> str | None:
+    """Why the English des1 would misbehave in the tip, or None."""
+    if specs(en)[0] != specs(zh)[0]:
+        return "format items differ from the Chinese"
+    if "%d" in en:
+        return "lone % in a formatted string" if specs(en)[1] else None
+    return "%% shown literally (no %d, not formatted)" if "%%" in en else None
+
+
+def test_des1_problem_both_directions():
+    assert des1_problem("折扣:%d折", "Discount: Pay %d0%") == "lone % in a formatted string"
+    assert des1_problem("折扣:%d折", "Discount: Pay %d0%%") is None
+    assert des1_problem("生命+6%", "HP +6%%") == "%% shown literally (no %d, not formatted)"
+    assert des1_problem("生命+6%", "HP +6%") is None
 
 
 def test_level_4_discount_renders_without_a_lone_percent():
@@ -94,9 +112,12 @@ def test_nobility_tip_strings_keep_the_chinese_format_items():
     for level, *cells in rows:
         for col, zh in zip(("des", "des1"), cells):
             en = _render(render, zh)
-            formatted = col == "des1" and "%d" in en
-            if specs(en)[0] != specs(zh)[0] or (formatted and specs(en)[1]):
-                bad.append((level, col, zh, en))
+            if col == "des1":
+                problem = des1_problem(zh, en)
+            else:  # des is a %s argument, never a format
+                problem = specs(en)[0] != specs(zh)[0]
+            if problem:
+                bad.append((level, col, zh, en, problem))
     raw = (STOCK / LANG / "Language_cn.lua").read_bytes().decode("utf-8")
     seen = set()
     for key, _, _, zh in lua_string_spans(raw):
