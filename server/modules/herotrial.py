@@ -51,6 +51,7 @@ Runs reset with the 05:00 day above (db.day_key(5)). A loss uses no run.
 from __future__ import annotations
 
 import logging
+import math
 import random
 import sqlite3
 import time
@@ -59,7 +60,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, item, level, notify
+from server.modules import drops, events, item, level, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -77,6 +78,27 @@ STAR_DROPS = {1: "one_star_drops", 2: "two_star_drops", 3: "three_star_drops"}
 HERO_TRIAL_COOLDOWN_S = 60  # the owner's choice, 25-11-2026 (O-W3-1)
 
 PENDING_KEY = "herotrial_pending"
+
+# Wave 17 B3: the nobility shares of the hero-trial drop (rule 18).
+ITEM_POTION = 1120          # item_info 大经验药水, class 44: EFFECT_TRIAL_POTION
+ITEM_SWEEP = 1300           # item_info 精英扫荡券, class 60: EFFECT_TRIAL_SWEEP
+
+
+def with_shares(cfg: Config, player, rolled: list) -> list:
+    """`rolled` with each item 1120 / 1300 line raised by its nobility share,
+    amount + floor(amount x effect) (O-W17-4, GoldTryAwardItem.lua:127-132)."""
+    nob, vip = int(player["nobility_level"]), int(player["vip"])
+    rates = {
+        ITEM_POTION: nobility.effect(cfg, nob, vip, nobility.EFFECT_TRIAL_POTION),
+        ITEM_SWEEP: nobility.effect(cfg, nob, vip, nobility.EFFECT_TRIAL_SWEEP),
+    }
+    out = []
+    for d in rolled:
+        rate = rates.get(int(d.refer)) if int(d.category) == item.CATEGORY_ITEM else None
+        if rate:
+            d = drops.Drop(d.category, d.refer, int(d.amount) + math.floor(int(d.amount) * rate))
+        out.append(d)
+    return out
 
 
 def weekday(now: float) -> int:
@@ -235,39 +257,47 @@ def handlers(
             # Popped before anything is granted, as level_out does.
             pending.discard(entry)
             vocation = VOCATIONS[int(stage["vocation"])]
-            rolled = drops.roll(cfg, int(stage[STAR_DROPS[star]] or 0), rng=rng)
+            rolled = with_shares(
+                cfg, row, drops.roll(cfg, int(stage[STAR_DROPS[star]] or 0), rng=rng)
+            )
+            _today(pid, now)
+            # One transaction (rule 9): the grant, the counters, the clear and
+            # the task bump commit together; a failure rolls all back, drops
+            # the queued pushes and keeps the trial pending for the retry.
+            mark = len(session.outbox)
             try:
-                granted = item.grant_prizes(conn, cfg, pid, drops.as_triples(rolled))
+                granted = item.grant_prizes(
+                    conn, cfg, pid, drops.as_triples(rolled), commit=False
+                )
+                conn.execute(
+                    f"UPDATE players SET herotrials_{vocation} = herotrials_{vocation} + 1,"
+                    f" herotrials_{vocation}_cd = ? WHERE id = ?",
+                    (int(now) + _cooldown(cfg, stage), pid),
+                )
+                # The assistant (helper.py, 10091) repeats only a stage won.
+                conn.execute(
+                    "INSERT INTO hero_trial_clears (player_id, entry, star, count)"
+                    " VALUES (?, ?, ?, 1) ON CONFLICT(player_id, entry) DO UPDATE SET"
+                    " star = MAX(star, excluded.star), count = count + 1",
+                    (pid, entry, star),
+                )
+                res.success = True
+                for prize in drops.to_prize_entries(registry, rolled):
+                    res.prizes.add().CopyFrom(prize)
+                item.mark_converted(res.prizes, granted)
+                item.announce(registry, session, granted)
+                notify.items_changed(registry, session, granted["items"])
+                events.bump(conn, cfg, registry, session, pid, events.KIND_FIGHT,
+                            events.FIGHT_HERO_TRIAL, now=now, commit=False)
+                notify.player_changed(registry, session, {
+                    "gold": granted["gold"], "diamond": granted["diamond"],
+                })
+                conn.commit()
             except Exception:
-                # grant_prizes vets before it writes: nothing is paid, so the
-                # client's retry may replay.
+                conn.rollback()
+                del session.outbox[mark:]
                 pending.add(entry)
                 raise
-            _today(pid, now)
-            conn.execute(
-                f"UPDATE players SET herotrials_{vocation} = herotrials_{vocation} + 1,"
-                f" herotrials_{vocation}_cd = ? WHERE id = ?",
-                (int(now) + _cooldown(cfg, stage), pid),
-            )
-            # The assistant (helper.py, 10091) repeats only a stage won.
-            conn.execute(
-                "INSERT INTO hero_trial_clears (player_id, entry, star, count)"
-                " VALUES (?, ?, ?, 1) ON CONFLICT(player_id, entry) DO UPDATE SET"
-                " star = MAX(star, excluded.star), count = count + 1",
-                (pid, entry, star),
-            )
-            conn.commit()
-            res.success = True
-            for prize in drops.to_prize_entries(registry, rolled):
-                res.prizes.add().CopyFrom(prize)
-            item.mark_converted(res.prizes, granted)
-            item.announce(registry, session, granted)
-            notify.items_changed(registry, session, granted["items"])
-            events.bump(conn, cfg, registry, session, pid, events.KIND_FIGHT,
-                        events.FIGHT_HERO_TRIAL, now=now)
-            notify.player_changed(registry, session, {
-                "gold": granted["gold"], "diamond": granted["diamond"],
-            })
             log.info(
                 "5_2335 trial %d won by player %d with %d star(s)%s, prizes %s",
                 entry, pid, star, " (auto)" if req.auto else "",

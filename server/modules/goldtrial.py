@@ -73,7 +73,7 @@ from datetime import date
 
 from server import db
 from server.config import Config
-from server.modules import events, item, level, notify
+from server.modules import events, item, level, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -184,9 +184,12 @@ def handlers(
             res = registry.message_class(name)(status=status)
             fill_required(res)
             return res
+        # Wave 17 B3: nobility level 26 adds fight time (EFFECT_GOLD_TRIAL_TICKS).
+        extra = int(nobility.effect(cfg, int(row["nobility_level"]), int(row["vip"]),
+                                    nobility.EFFECT_GOLD_TRIAL_TICKS))
         res = registry.message_class(name)(
             status=STATUS_OK, level=int(req.level),
-            fight_tick=int(float(_variable(FIGHT_TICK_KEY))),
+            fight_tick=int(float(_variable(FIGHT_TICK_KEY))) + extra,
         )
         res.urandom.extend(level.roll_urandom(rng))
         fill_required(res)
@@ -269,17 +272,34 @@ def handlers(
             res.prize = flags
             fill_required(res)
             return res
+        # Wave 17 B3: each row pays gold + floor(gold x EFFECT_GOLD_TRIAL_GOLD),
+        # as GoldTryAwardItem.lua:127-132 draws it (rule 18).
+        rate = nobility.effect(cfg, int(row["nobility_level"]), int(row["vip"]),
+                               nobility.EFFECT_GOLD_TRIAL_GOLD)
         gold = 0
         for k in picked:
             flags |= 1 << k
-            gold += int(rows[k]["gold"])
-            res.prizeEntries.add(category=item.CATEGORY_GOLD, refer=0, amount=int(rows[k]["gold"]))
-        conn.execute(
-            "UPDATE players SET gold_trails_times = ?, gold_trails_best = ?,"
-            " gold_trails_prize = ?, gold_trails_day = ? WHERE id = ?",
-            (times, total, flags, today, pid),
-        )
-        _pay_gold(session, pid, gold)
+            share = int(rows[k]["gold"]) + math.floor(int(rows[k]["gold"]) * rate)
+            gold += share
+            res.prizeEntries.add(category=item.CATEGORY_GOLD, refer=0, amount=share)
+        # One transaction (rule 9): the flags and the gold commit together; a
+        # failure rolls both back and drops the queued pushes.
+        mark = len(session.outbox)
+        try:
+            conn.execute(
+                "UPDATE players SET gold_trails_times = ?, gold_trails_best = ?,"
+                " gold_trails_prize = ?, gold_trails_day = ? WHERE id = ?",
+                (times, total, flags, today, pid),
+            )
+            changed = item.grant_prizes(
+                conn, cfg, pid, [(item.CATEGORY_GOLD, 0, gold)], commit=False
+            )
+            notify.player_changed(registry, session, {"gold": changed["gold"]})
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         log.info("5_2217 player %d claimed rows %s for %d gold, flags %#x", pid, picked, gold, flags)
         res.prize = flags
         fill_required(res)

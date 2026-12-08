@@ -281,3 +281,74 @@ def test_win_records_the_stage_and_its_best_star(reg, world):
     row = conn.execute("SELECT * FROM hero_trial_clears WHERE player_id = ?", (pid,)).fetchone()
     assert (row["entry"], row["star"], row["count"]) == (SS_WEDNESDAY, 3, 3)
     assert conn.execute("SELECT COUNT(*) FROM levels").fetchone()[0] == 0
+
+
+# --- Wave 17 B3: nobility shares (rule 18: amount + floor(amount x arg)) ------
+# Stage 1200 pays item 1120 大经验药水 and item 1300 精英扫荡券: 12 each at one
+# star, 20 each at three stars. nobility_level_info level 7 (effect_type 4)
+# arg0 0.1, level 8 (effect_type 5) arg0 0.2, both at VIP 0.
+
+
+def _nobility(conn, pid, level, vip=0):
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _paid(res) -> dict[int, int]:
+    return {int(p.refer): int(p.amount) for p in res.prizes}
+
+
+def test_nobility7_potions_plus_10pct_floor(reg, world):
+    conn, pid, handlers, session, _clock = world
+    _nobility(conn, pid, 7)
+    _battle(reg, handlers, session, SS_WEDNESDAY)
+    res = _result(reg, handlers, session, SS_WEDNESDAY, star=1)
+    assert res.success is True
+    paid = _paid(res)
+    assert paid[herotrial.ITEM_POTION] == 13        # 12 + floor(12 x 0.1)
+    assert paid[herotrial.ITEM_SWEEP] == 12         # level 8 not reached
+    owned = _items(conn, pid)
+    assert owned[herotrial.ITEM_POTION] == 13
+    assert owned[herotrial.ITEM_SWEEP] == 12
+
+
+def test_nobility8_sweep_tickets_plus_20pct(reg, world):
+    conn, pid, handlers, session, _clock = world
+    _nobility(conn, pid, 8)
+    _battle(reg, handlers, session, SS_WEDNESDAY)
+    res = _result(reg, handlers, session, SS_WEDNESDAY, star=3)
+    paid = _paid(res)
+    assert paid[herotrial.ITEM_SWEEP] == 24         # 20 + floor(20 x 0.2)
+    assert paid[herotrial.ITEM_POTION] == 22        # 20 + floor(20 x 0.1)
+    owned = _items(conn, pid)
+    assert owned[herotrial.ITEM_SWEEP] == 24
+    assert owned[herotrial.ITEM_POTION] == 22
+
+
+def test_failed_share_grant_rolls_back(reg, world, monkeypatch):
+    """Rule 9: a raise inside grant_prizes leaves no item, no run, no cooldown,
+    no clear and no queued push; the trial stays pending for a retry."""
+    from server.modules import item
+
+    conn, pid, handlers, session, _clock = world
+    _nobility(conn, pid, 8)
+    _battle(reg, handlers, session, SS_WEDNESDAY)
+    before_row = dict(conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone())
+    before_items = _items(conn, pid)
+    mark = len(session.outbox)
+    real = item.grant_prizes
+
+    def boom(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("forced failure after the grant")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _result(reg, handlers, session, SS_WEDNESDAY, star=3)
+    assert _items(conn, pid) == before_items
+    after_row = dict(conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone())
+    assert after_row == before_row
+    assert herotrial.cleared(conn, pid) == {}
+    assert len(session.outbox) == mark
+    assert SS_WEDNESDAY in session.data[herotrial.PENDING_KEY]
