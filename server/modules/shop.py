@@ -13,7 +13,8 @@ level, VIP and cleared chapters, `merchandise_amount` of them picked by weight
 without replacement. BuyMerchandiseReq.index is the 0-based slot
 (ShopBuyPanel.lua:486, buyIndex - 1).
 
-`discount` is 100 except store 22's top-4 discount (O-W11-9). The client
+`discount` is 100 except store 22's top-4 discount (O-W11-9) and store 1's
+nobility discount, stored per slot (Wave 17 B2, O-W17-5). The client
 multiplies the price by discount/100 whenever the field is present (AllShopUI.lua:831-833) and shows no badge at 100
 ("不打折和10折不显示", NormalShopRender.lua:245-246), so 100 is the one value
 that keeps the displayed price right however the decoder treats an unset field.
@@ -30,7 +31,7 @@ from datetime import date
 
 from server import db
 from server.config import Config
-from server.modules import item, mystery, notify
+from server.modules import item, mystery, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -132,6 +133,7 @@ SHORT_STATUS = {
 }
 MASTER_RANK_STORES = (16, 18)  # AllShopUI.STORE_TPYE_CROSSLADDER(2), AllShopUI.lua:38, 40
 MAGIC_STORE = 22  # AllShopUI.STORE_TPYE_CROSS_PVP, AllShopUI.lua:43
+NORMAL_STORE = 1  # AllShopUI.STORE_TYPE_NORMAL, AllShopUI.lua:28: nobility slots and discount
 
 _default_rng = random.SystemRandom()
 
@@ -172,8 +174,18 @@ def generate_slots(
     conn: sqlite3.Connection, cfg: Config, player: sqlite3.Row, store_row, rng
 ) -> list[dict]:
     """`merchandise_amount` merchandise_info(store) rows that fit the player,
-    picked by weight without replacement (also the mystery merchant's)."""
+    picked by weight without replacement (also the mystery merchant's).
+    Store 1 (Wave 17 B2, O-W17-5, "刷新后激活"): the player's nobility adds
+    EFFECT_SHOP_SLOTS slots, and once EFFECT_SHOP_DISCOUNT is reached every
+    slot stores its "discount" (0.9 -> 90), charged as stored."""
     level, vip = int(player["level"]), int(player["vip"])
+    amount, extra = int(store_row["merchandise_amount"]), {}
+    if int(store_row["entry"]) == NORMAL_STORE:
+        rank = int(player["nobility_level"])
+        amount += int(nobility.effect(cfg, rank, vip, nobility.EFFECT_SHOP_SLOTS))
+        factor = nobility.effect(cfg, rank, vip, nobility.EFFECT_SHOP_DISCOUNT)
+        if factor:
+            extra = {"discount": round(100 * factor)}
     chapter = _highest_cleared_chapter(conn, cfg, int(player["id"]))
     pool = [
         r for r in cfg.merchandise(int(store_row["entry"]))
@@ -183,12 +195,12 @@ def generate_slots(
         and int(r["weight"] or 0) > 0
     ]
     slots: list[dict] = []
-    for _ in range(min(int(store_row["merchandise_amount"]), len(pool))):
+    for _ in range(min(amount, len(pool))):
         pick = rng.randrange(sum(int(r["weight"]) for r in pool))
         for at, row in enumerate(pool):
             pick -= int(row["weight"])
             if pick < 0:
-                slots.append({"merchandise": int(row["entry"]), "buy": 0})
+                slots.append({"merchandise": int(row["entry"]), "buy": 0, **extra})
                 del pool[at]
                 break
     return slots
@@ -222,7 +234,7 @@ def client_store(registry: Registry, store_row, row: sqlite3.Row,
             index=index,
             merchandise=int(slot["merchandise"]),
             buy=int(slot["buy"]),
-            discount=int(discount),
+            discount=int(slot.get("discount", discount)),  # store 1 nobility (O-W17-5)
         )
     fill_required(msg)
     return msg
@@ -248,9 +260,9 @@ def handlers(
     def _generate(player: sqlite3.Row, store_row) -> list[dict]:
         return generate_slots(conn, cfg, player, store_row, rng)
 
-    def _load(player: sqlite3.Row, store_row) -> sqlite3.Row:
+    def _load(player: sqlite3.Row, store_row, commit: bool = True) -> sqlite3.Row:
         """The saved store, created on first sight; the refresh counter starts
-        again on a new ISO day."""
+        again on a new ISO day. commit=False leaves the commit to the caller."""
         pid, store = int(player["id"]), int(store_row["entry"])
         today = date.today().isoformat()
         row = conn.execute(
@@ -269,7 +281,8 @@ def handlers(
                 " WHERE player_id = ? AND store = ?",
                 (today, pid, store),
             )
-        conn.commit()
+        if commit:
+            conn.commit()
         return conn.execute(
             "SELECT * FROM stores WHERE player_id = ? AND store = ?", (pid, store)
         ).fetchone()
@@ -375,14 +388,25 @@ def handlers(
                     return _refused(name, STATUS_INTERNAL, f"currency {currency}")
                 if _balance(player, currency) < cost:
                     return _refused(name, SHORT_STATUS[currency], f"store {store}: {cost}")
-                _charge(session, pid, currency, cost)
-            conn.execute(
-                "UPDATE stores SET slots = ?, lastupdate = ?, refresh_used = refresh_used + 1"
-                " WHERE player_id = ? AND store = ?",
-                (json.dumps(_generate(player, store_row)), int(time.time()), pid, store),
-            )
-            conn.commit()
-            row = _load(player, store_row)
+            else:
+                cost = 0
+            # Wave 17 B2 (rule 9): the charge and the new slots are one
+            # transaction; a failure rolls both back and drops queued pushes.
+            mark = len(session.outbox)
+            try:
+                if cost:
+                    _charge(session, pid, currency, cost, commit=False)
+                conn.execute(
+                    "UPDATE stores SET slots = ?, lastupdate = ?, refresh_used = refresh_used + 1"
+                    " WHERE player_id = ? AND store = ?",
+                    (json.dumps(_generate(player, store_row)), int(time.time()), pid, store),
+                )
+                row = _load(player, store_row, commit=False)
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                del session.outbox[mark:]
+                raise
             log.info("store %d refreshed for player %d (refresh %d today)",
                      store, pid, int(row["refresh_used"]))
         discount = _magic_discount(pid, int(clock())) if store == MAGIC_STORE else NO_DISCOUNT
@@ -428,6 +452,9 @@ def handlers(
         # discount / 100) (NormalShopRender.lua:126-128, AllShopUI.lua:831-833);
         # the server charges the same and spends one discounted buy.
         pct = _magic_discount(pid, int(clock())) if store == MAGIC_STORE else NO_DISCOUNT
+        if store == NORMAL_STORE:
+            # Wave 17 B2 (O-W17-5): the discount stored when the slot was made.
+            pct = int(slots[index].get("discount", NO_DISCOUNT))
         if pct != NO_DISCOUNT:
             price = price * pct // 100
         # Wave 8 B2: the charge, the grant, the slot and the mystery counter
@@ -475,7 +502,7 @@ def handlers(
                 "UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
                 (json.dumps(slots), pid, store),
             )
-            if pct != NO_DISCOUNT:
+            if store == MAGIC_STORE and pct != NO_DISCOUNT:
                 conn.execute(
                     "UPDATE magic SET discount_left = discount_left - 1 WHERE player_id = ?",
                     (pid,),
