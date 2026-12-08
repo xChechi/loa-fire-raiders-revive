@@ -85,7 +85,7 @@ def test_the_fresh_character_team_carries_its_one_hero(reg, cfg, world) -> None:
     assert unit.type == 1
     assert unit.position == 1
     assert (unit.star, unit.quality, unit.level) == (1, QUALITY, 1)
-    assert unit.ability == 1000
+    assert unit.ability == 32               # bots.power of the unit (O-W17-7)
     assert list(unit.spells) == [1000000]
     assert unit.unit.max_hp == 100          # npc_info 100000, never a literal here
     assert unit.unit.power == 15
@@ -100,7 +100,7 @@ def test_the_team_base_names_the_player(reg, cfg, world) -> None:
     assert base.id == pid
     assert base.name == "stefan"
     assert base.level == 1                  # BattleFactoryBase:getTeamLevel
-    assert base.fightAbility == 1000        # the one hero's ability
+    assert base.fightAbility == 32          # the one hero's ability, bots.power (O-W17-7)
     assert base.origin == ""
 
 
@@ -246,7 +246,7 @@ def test_query_self_team_builds_the_hired_bot_unit(reg, cfg, world, caplog) -> N
         offer.level, offer.star, offer.quality, offer.ability)
     assert hired.unit.max_hp == offer.unit.max_hp
     # the hired hero is not the player's power
-    assert res.team_base.fightAbility == 1000
+    assert res.team_base.fightAbility == 32   # bots.power of the one own hero (O-W17-7)
     assert [r for r in caplog.records if r.levelname == "WARNING"] == []
     res.SerializeToString()
 
@@ -415,7 +415,7 @@ def test_the_support_hero_does_not_count_towards_the_fight_ability(
     _entered(session)
     res = handlers[(5, 2327)](session, _req(reg, [0, HERO, 0, 0, 0, 0, 0], fight_type=2))
     assert len(res.team_base.units) == 2
-    assert res.team_base.fightAbility == 1000      # the one owned hero's ability
+    assert res.team_base.fightAbility == 32        # the one owned hero's ability (O-W17-7)
 
 
 def test_a_fight_outside_the_campaign_gets_no_support(reg, cfg, world, caplog) -> None:
