@@ -854,6 +854,17 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/GameGlobal.lua",
           '    param.attachments =attachments or "";\n',
           '    param.attachments = (type(attachments) == "table" and attachments) or {};\n'),
+    # 43. Nobility tips (BanneretItemTip:65-75, BanneretAdvancePanel:224-232)
+    #     print arg * show_ratio through des1's %d, which truncates: level 26
+    #     is 300 x 0.0333333 = 9.99999 and 600 x 0.0333333 = 19.99998, so the
+    #     tip read "Duration +9 sec" / "+19 sec" for a 10 / 20 s effect. The
+    #     value is rounded to nearest first. Of the 45 values the 41 rows show
+    #     (arg0, plus arg1-3 where vip1-3 is set, des1 with %d; stock and
+    #     English DB alike) only those two change; the rest are whole numbers.
+    *[Patch(f"scripts/app/game/view/ui/sociaty/sociatyBanneret/{name}.lua",
+            f'\t\t\tlocal specialNum = {row}["arg"..(i-1)]*{row}.show_ratio\n',
+            f'\t\t\tlocal specialNum = math.floor({row}["arg"..(i-1)]*{row}.show_ratio + 0.5)\n')
+      for name, row in (("BanneretItemTip", "self.data"), ("BanneretAdvancePanel", "laterInfo"))],
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
