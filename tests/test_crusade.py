@@ -1130,7 +1130,10 @@ def test_roll_match_writes_the_own_camp(reg, conn, cfg, pid):
     _dispatch1(conn, cfg, pid)
     row, _c, _out = crusade.load(reg, conn, cfg, pid, at(12, 6))
     battle = json.loads(row["battle"])
-    assert battle["own"] == crusade.new_own(cfg, battle["own_level"])
+    power = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert battle["own"] == {**crusade.new_own(cfg, battle["own_level"]),
+                             "defence": {"1": [[1, power]], "2": [], "3": []},
+                             "angel_level": int(row["angel_level"])}   # review 4
     assert battle["own"]["crystal"]["hp"] == crusade.building_hp(cfg, 0, battle["own_level"])
 
 
@@ -1235,3 +1238,54 @@ def test_ranking_by_exploit_then_kills_player_first_on_a_tie():
     assert [r["rank"] for r in rows] == [1802, 1803, 0, 1801]
     assert crusade.player_rank(rows) == 3
     assert crusade.player_rank(crusade.ranking(0, 0, bots_)) == 0
+
+
+# -- Wave 17 B6a review 3 + 4: the defence and the goddess level are recorded -------------------
+
+
+def test_goddess_training_in_fight_leaves_bot_damage_unchanged(reg, conn, cfg, pid):
+    """Review 3: the own goddesses' HP comes from the angel_level frozen with
+    the defence, so training the goddess during the Fight changes no damage."""
+    guild30(conn, pid)
+
+    def fresh():
+        battle = crusade.new_battle(cfg, 10)
+        row = _own_row(conn, cfg, pid, power=5000, battle=battle, defence=NO_DEFENCE,
+                       angel_level=0)
+        b = json.loads(row["battle"])
+        b["own"]["crystal"].update(hp=0, score=1000)
+        for r in ("1", "2", "3"):
+            b["own"]["points"][r].update(broken=True, score=5500)
+            b["own"]["angels"][r]["order"] = int(r)
+        return _joined_row(conn, cfg, pid, battle=b, enemy=json.dumps(_enemy(power=5000)),
+                           angel_level=0)
+
+    row = fresh()
+    crusade.apply_bots(reg, conn, cfg, pid, row, FIGHT_END)
+    untrained = _own(conn, pid)
+    assert untrained["applied"] == 18
+    row = fresh()
+    mid = crusade.bot_schedule(cfg, row)[8][0]
+    crusade.apply_bots(reg, conn, cfg, pid, row, mid)
+    crusade.row_state(conn, pid, angel_level=50)                    # trained in the Fight
+    crusade.apply_bots(reg, conn, cfg, pid, _row(conn, pid), FIGHT_END)
+    assert _own(conn, pid) == untrained
+    assert crusade.building_hp(cfg, crusade.TARGET_ANGEL, 50) != crusade.building_hp(
+        cfg, crusade.TARGET_ANGEL, 0)
+
+
+def test_absent_fight_then_dissolved_teams_bots_fought_the_dispatched(reg, conn, cfg, pid):
+    """Review 4: the defence recorded at the match roll (and refreshed until
+    the Fight start) is what the bots fight, even when the teams are gone by
+    the time the events are applied (the player was away all Fight)."""
+    guild30(conn, pid)
+    crusade.load(reg, conn, cfg, pid, at(10, 10))
+    _dispatch1(conn, cfg, pid)
+    crusade.load(reg, conn, cfg, pid, at(12, 6))                    # the match roll
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    crusade.team_state(conn, pid, 1, units=[0] * crusade.TEAM_SIZE, road=0)   # gone
+    conn.commit()
+    row, _c, _out = crusade.load(reg, conn, cfg, pid, at(14, 10))   # next round's Rest
+    last = json.loads(row["last"])
+    assert sum(b["kills"] for b in last["bots"]) == 1               # team 1 was fought

@@ -659,3 +659,30 @@ def test_team_handlers_push_the_bot_events_their_load_applied(reg, hs, session, 
     session.outbox.clear()
     _query(reg, hs, session, pid)                   # nothing new: nothing pushed
     assert [k for k in _ids(session) if k in BOT_KEYS] == []
+
+
+# -- Wave 17 B6a review 4: the recorded defence follows the dispatch until the Fight ----------
+
+
+def test_dispatch_before_the_fight_refreshes_the_recorded_defence(reg, hs, session, conn,
+                                                                   cfg, pid, clock):
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    clock.t = MATCH
+    _query(reg, hs, session, pid)                   # the match roll records the defence
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    p1 = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert own["defence"] == {"1": [[1, p1]], "2": [], "3": []}
+    assert own["angel_level"] == int(_row(conn, pid)["angel_level"])
+    clock.t = READY
+    _dispatch(reg, hs, session, pid, [2], 3)
+    assert session.reply_status == 0
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    p2 = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 1))
+    assert own["defence"] == {"1": [[1, p1]], "2": [], "3": [[2, p2]]}
+    # from the Fight start it is fixed: a refused dispatch changes nothing
+    clock.t = FIGHT
+    before = json.loads(_row(conn, pid)["battle"])["own"]["defence"]
+    _dispatch(reg, hs, session, pid, [3], 2)
+    assert session.reply_status == crusade.stage_status(crusade.FIGHT)
+    assert json.loads(_row(conn, pid)["battle"])["own"]["defence"] == before

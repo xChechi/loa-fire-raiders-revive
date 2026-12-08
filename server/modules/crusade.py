@@ -50,8 +50,9 @@ Bots attack (plan B2 Wave 17 B6a, O-W17-8 "it should just work normally",
 O-W17-14). `battle["own"]`, written at the match roll, is the own camp under
 the bot guild's attacks: crystal and goddess HP and score, per road the
 player's teams killed in defence (a record apart from crusade_teams.dead, so
-a bot kill never costs a refill), each member's 战功 and kills, the frozen
-defence powers and the count of applied events. Each member attacks
+a bot kill never costs a refill), each member's 战功 and kills, the defence powers and goddess
+level (recorded at the match roll, refreshed by record_defence until the
+Fight start, then fixed) and the count of applied events. Each member attacks
 BOT_ATTACKS_PER_MEMBER times, attack k with team k on road k + 1, at a time
 drawn uniformly inside the Fight window from
 random.Random(f"{seed}:{number}:{rank}:{k}") (the stored seed). load applies
@@ -620,6 +621,8 @@ def roll_match(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
                                        for t in dispatched(conn, pid)))
     battle = new_battle(cfg, level, own_level)
     battle["own"] = new_own(cfg, own_level)
+    battle["own"].update(defence=defence_of(registry, cfg, conn, pid),
+                         angel_level=int(row["angel_level"]))    # B6a review 4
     conn.execute(
         "UPDATE crusade SET matched = 1, joined = 1, number = number + 1, seed = ?, enemy = ?,"
         " battle = ? WHERE player_id = ?", (seed, json.dumps(enemy), json.dumps(battle), pid))
@@ -796,8 +799,8 @@ def _bot_attack(cfg: Config, battle: dict, own: dict, row, rank: int, k: int, ro
     """Bot member `rank`'s attack k with `power`, the player's preconditions
     (crusadefight._check_fight): the crystal while it stands; then its road's
     point, else that road's activated goddess, then the other roads in order.
-    Buildings take building_hit at the own crystal level and the trained
-    goddess level (O-W14-5). Mutates `own`."""
+    Buildings take building_hit at the own crystal level and the goddess
+    level frozen with the defence (O-W14-5; B6a review 3). Mutates `own`."""
     rng = random.Random(f"{int(row['seed'])}:{int(row['number'])}:{rank}:{k}:hit")
 
     def hit(target: int, r: int, level: int) -> dict:
@@ -808,7 +811,7 @@ def _bot_attack(cfg: Config, battle: dict, own: dict, row, rank: int, k: int, ro
 
     if int(own["crystal"]["hp"]) > 0:
         return hit(TARGET_CRYSTAL, 0, int(battle["own_level"]))
-    angel_level = int(row["angel_level"])
+    angel_level = int(own.get("angel_level", row["angel_level"]))
     for r in [road] + [x for x in ROADS if x != road]:
         if not own["points"][str(r)]["broken"]:
             return _bot_point(cfg, own, r, power)
@@ -858,11 +861,33 @@ def defence_of(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: i
     return out
 
 
+def record_defence(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+                   now: float) -> bool:
+    """Before the stored round's Fight start, rewrite own["defence"] and
+    own["angel_level"] from the player's dispatched teams and trained goddess
+    (B6a review 4): the match roll records them, and every crusadeteam and
+    crusadetrain request refreshes them until the Fight starts, after which
+    they are fixed. Returns whether it wrote. Never commits."""
+    row = row_of(conn, pid)
+    if row is None or not int(row["joined"]) or int(row["settled"]):
+        return False
+    battle = battle_of(row)
+    own = own_of(battle)
+    if not own or int(now) >= round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
+        return False
+    own["defence"] = defence_of(registry, cfg, conn, pid)
+    own["angel_level"] = int(row["angel_level"])
+    save_battle(conn, pid, battle)
+    return True
+
+
 def apply_bots(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, row,
                now: float) -> list[dict]:
     """Apply the stored round's due bot events (advance_bots) and store the
-    battle; the defence powers are frozen at the first call in or after the
-    Fight phase. Returns the applied outcomes. Never commits."""
+    battle. The defence and the goddess level are those recorded by the match
+    roll and record_defence; only an own camp with none recorded freezes them
+    here, at the first call in or after the Fight phase (a fallback). Returns
+    the applied outcomes. Never commits."""
     if row is None or not int(row["joined"]) or int(row["settled"]):
         return []
     battle = battle_of(row)
@@ -874,6 +899,11 @@ def apply_bots(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
         if int(now) < round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
             return []
         own["defence"] = defence_of(registry, cfg, conn, pid)
+        frozen = True
+    if "angel_level" not in own:
+        if int(now) < round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
+            return []
+        own["angel_level"] = int(row["angel_level"])
         frozen = True
     view = dict(row)
     view["battle"] = json.dumps(battle)
@@ -1514,8 +1544,9 @@ def camp(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, ro
                                            for t in sent))
         angel_level = int(row["angel_level"]) if row is not None else 0
         own = own_of(battle)
-        view = ({"level": angel_level, "crystal": own["crystal"], "angels": own["angels"],
-                 "points": own["points"]} if own else {})
+        # the goddess HP at the level the bots fight (frozen, review 3)
+        view = ({"level": int(own.get("angel_level", angel_level)), "crystal": own["crystal"],
+                 "angels": own["angels"], "points": own["points"]} if own else {})
         return {**base, "guild_id": int(g["id"]) if g is not None else 0,
                 "guild_name": str(g["name"]) if g is not None else "",
                 "crystal_level": level, "angel_level": angel_level,

@@ -349,3 +349,31 @@ def test_train_handlers_push_the_bot_events_their_load_applied(reg, hs, session,
     session.outbox.clear()
     _call(reg, hs, session, QUERY)
     assert _keys(session) == []
+
+
+def test_donation_before_the_fight_refreshes_the_frozen_goddess_level(reg, hs, session, conn,
+                                                                      cfg, pid, clock):
+    """B6a review 3 + 4: training before the Fight start is what the bots
+    meet; training during the Fight is not."""
+    import json
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"].update(defence={"1": [], "2": [], "3": []}, angel_level=0)
+    conn.execute("INSERT INTO crusade (player_id, round, matched, joined, number, seed, enemy,"
+                 " battle, angel_level) VALUES (?, '2026-12-07', 1, 1, 1, 7, '{}', ?, 5)",
+                 (pid, json.dumps(battle)))
+    conn.commit()
+
+    def frozen():
+        return json.loads(_row(conn, pid)["battle"])["own"]["angel_level"]
+
+    clock.t = at(12, 10)                            # Ready
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    level = int(_row(conn, pid)["angel_level"])
+    assert frozen() == level
+    funds(conn, pid, gold=200000)
+    clock.t = at(13, 12)                            # Fight, the next donation day
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    assert frozen() == level
