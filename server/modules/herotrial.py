@@ -81,15 +81,19 @@ PENDING_KEY = "herotrial_pending"
 
 # Wave 17 B3: the nobility shares of the hero-trial drop (rule 18).
 ITEM_POTION = 1120          # item_info 大经验药水, class 44: EFFECT_TRIAL_POTION
+ITEM_LARGE_POTION = 1130    # item_info 大经验药瓶, class 44 (stages V+): EFFECT_TRIAL_POTION
 ITEM_SWEEP = 1300           # item_info 精英扫荡券, class 60: EFFECT_TRIAL_SWEEP
 
 
 def with_shares(cfg: Config, player, rolled: list) -> list:
-    """`rolled` with each item 1120 / 1300 line raised by its nobility share,
-    amount + floor(amount x effect) (O-W17-4, GoldTryAwardItem.lua:127-132)."""
+    """`rolled` with each item 1120 / 1130 / 1300 line raised by its nobility
+    share, amount + floor(amount x effect) (O-W17-4, GoldTryAwardItem.lua:
+    127-132). The level-7 Hall text 获得药水数量增加 covers both potions."""
     nob, vip = int(player["nobility_level"]), int(player["vip"])
+    potion = nobility.effect(cfg, nob, vip, nobility.EFFECT_TRIAL_POTION)
     rates = {
-        ITEM_POTION: nobility.effect(cfg, nob, vip, nobility.EFFECT_TRIAL_POTION),
+        ITEM_POTION: potion,
+        ITEM_LARGE_POTION: potion,
         ITEM_SWEEP: nobility.effect(cfg, nob, vip, nobility.EFFECT_TRIAL_SWEEP),
     }
     out = []

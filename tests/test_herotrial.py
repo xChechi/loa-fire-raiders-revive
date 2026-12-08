@@ -313,6 +313,20 @@ def test_nobility7_potions_plus_10pct_floor(reg, world):
     assert owned[herotrial.ITEM_SWEEP] == 12
 
 
+def test_nobility7_large_potion_1130_on_stage_V(reg, settings, cfg):
+    # Stage 5200 (difficulty V) pays item 1130 大经验药瓶 (class 44) x24 at one
+    # star instead of 1120; the Hall's "获得药水数量增加" covers it too.
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, level=75)
+    _nobility(conn, pid, 7)
+    _battle(reg, handlers, session, SS_WEDNESDAY_V)
+    res = _result(reg, handlers, session, SS_WEDNESDAY_V, star=1)
+    assert res.success is True
+    paid = _paid(res)
+    assert paid[1130] == 26                         # 24 + floor(24 x 0.1)
+    assert paid[herotrial.ITEM_SWEEP] == 32         # level 8 not reached
+    assert _items(conn, pid)[1130] == 26
+
+
 def test_nobility8_sweep_tickets_plus_20pct(reg, world):
     conn, pid, handlers, session, _clock = world
     _nobility(conn, pid, 8)
