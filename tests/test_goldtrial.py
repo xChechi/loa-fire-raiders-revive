@@ -294,3 +294,102 @@ def test_best_run_keeps_the_highest_manual_damage(reg, world) -> None:
     clock["today"] = DAY2
     _result(reg, handlers, session, 40000)
     assert int(_row(conn, pid)["gold_trails_top"]) == 40000
+
+
+# --- Wave 17 B3: nobility shares ----------------------------------------------
+# nobility_level_info level 25 (effect_type 13): arg0 0.2, VIP 8 0.3, VIP 12
+# 0.5; level 26 (effect_type 14): arg0 300 ticks, VIP 10 600. The client draws
+# each prize row as toint(gold) + math.floor(toint(gold) x addRate)
+# (goldTry/GoldTryAwardItem.lua:127-132, RoleData:getNiubilityCoinAddRate).
+
+
+def _nobility(conn, pid, level, vip=0):
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _all_reached(conn, pid):
+    conn.execute(
+        "UPDATE players SET gold_trails_best = ?, gold_trails_prize = 0,"
+        " gold_trails_day = ? WHERE id = ?", (10 ** 12, DAY1.isoformat(), pid),
+    )
+    conn.commit()
+
+
+def test_prize_row_pays_nobility_share(reg, cfg, world) -> None:
+    from fractions import Fraction
+    import math
+
+    conn, pid, handlers, session, _ = world
+    rows = cfg.gold_trails_prizes()
+    for vip, arg in ((0, "0.2"), (12, "0.5")):
+        _nobility(conn, pid, 25, vip)
+        _all_reached(conn, pid)
+        want = [int(r["gold"]) + math.floor(int(r["gold"]) * Fraction(arg)) for r in rows]
+        gold = _gold(conn, pid)
+        res = _prize(reg, handlers, session, get_all=True)
+        assert [(p.category, p.amount) for p in res.prizeEntries] == [(1, w) for w in want]
+        assert _gold(conn, pid) == gold + sum(want)
+
+
+def test_prize_row_without_nobility_pays_the_row(reg, cfg, world) -> None:
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 24, 12)
+    _all_reached(conn, pid)
+    res = _prize(reg, handlers, session, index=0)
+    assert [p.amount for p in res.prizeEntries] == [int(cfg.gold_trails_prizes()[0]["gold"])]
+
+
+def test_fight_tick_plus_300_at_26_vip0(reg, world) -> None:
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 26, 0)
+    assert _info(reg, handlers, session).fight_tick == 1800 + 300
+
+
+def test_fight_tick_plus_600_at_vip10(reg, world) -> None:
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 26, 10)
+    assert _info(reg, handlers, session).fight_tick == 1800 + 600
+
+
+def test_failed_result_bump_rolls_back_the_pay(reg, world, monkeypatch) -> None:
+    """Rule 9: 5_2215 pays and counts in one transaction; a raise in the task
+    bump after the grant leaves the gold, the run counters and the outbox."""
+    from server.modules import events
+
+    conn, pid, handlers, session, _ = world
+    before = dict(_row(conn, pid))
+    mark = len(session.outbox)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("forced failure in the task bump")
+
+    monkeypatch.setattr(events, "bump", boom)
+    with pytest.raises(RuntimeError):
+        _result(reg, handlers, session, 50000)
+    assert dict(_row(conn, pid)) == before
+    assert len(session.outbox) == mark
+
+
+def test_failed_prize_claim_rolls_back(reg, world, monkeypatch) -> None:
+    """Rule 9: a raise inside the gold payment leaves the gold, the claimed
+    flags and the outbox as they were."""
+    from server.modules import item
+
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 25, 0)
+    _all_reached(conn, pid)
+    before = dict(_row(conn, pid))
+    mark = len(session.outbox)
+    real = item.grant_prizes
+
+    def boom(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("forced failure after the payment")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _prize(reg, handlers, session, get_all=True)
+    assert dict(_row(conn, pid)) == before
+    assert len(session.outbox) == mark

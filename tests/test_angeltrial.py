@@ -645,6 +645,106 @@ def test_treasure_without_the_event_changes_nothing(world, reg):
     assert _diamond(conn, pid) == start
 
 
+# --- Wave 17 B3: nobility shares on the free chest -----------------------------
+# nobility_level_info level 23 (effect_type 11): gold arg0 0.15 (VIP 10 0.3);
+# level 24 (effect_type 12): tokens arg0 0.1 (VIP 9 0.2, VIP 12 0.3). The stock
+# free drops (angel_advance_free_drop) pay only item 1900, so these tests use a
+# synthetic prize list.
+
+
+def _nobility(conn, pid, level, vip=0):
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _synthetic_free_drop(monkeypatch):
+    from server.modules import drops
+
+    prizes = [drops.Drop(1, 0, 1000), drops.Drop(52, 0, 15), drops.Drop(20, 1900, 1)]
+    monkeypatch.setattr(drops, "roll", lambda *a, **k: list(prizes))
+
+
+def _money(conn, pid):
+    row = conn.execute("SELECT gold, angel_money FROM players WHERE id = ?", (pid,)).fetchone()
+    return int(row["gold"]), int(row["angel_money"])
+
+
+def test_free_chest_gold_and_tokens_with_nobility(world, reg, monkeypatch):
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 24, 0)
+    _synthetic_free_drop(monkeypatch)
+    _start(reg, handlers, session)
+    _set_level(conn, pid, 4)
+    gold, money = _money(conn, pid)
+    res = _event(reg, handlers, session, 4, 1)
+    paid = [(p.category, p.refer, p.amount) for p in res.eventResult.treasureEvent.prizes]
+    # gold 1000 + floor(1000 x 0.15); tokens 15 + floor(15 x 0.1); the item as rolled
+    assert paid == [(1, 0, 1150), (52, 0, 16), (20, 1900, 1)]
+    assert _money(conn, pid) == (gold + 1150, money + 16)
+
+
+def test_free_chest_at_vip12_takes_the_vip_tiers(world, reg, monkeypatch):
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 24, 12)
+    _synthetic_free_drop(monkeypatch)
+    _start(reg, handlers, session)
+    _set_level(conn, pid, 4)
+    res = _event(reg, handlers, session, 4, 1)
+    paid = [(p.category, p.amount) for p in res.eventResult.treasureEvent.prizes]
+    # gold 1000 x (1 + 0.3); tokens 15 + floor(15 x 0.3) = 19
+    assert paid == [(1, 1300), (52, 19), (20, 1)]
+
+
+def test_bought_treasure_unchanged(world, reg, cfg):
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 40, 0)
+    _treasure_floor(conn, pid, reg, handlers, session)
+    _, money = _money(conn, pid)
+    res = _buy_treasure(reg, handlers, session, count=4)     # 900 of the 5000 diamonds
+    bonus = angeltrial.vip_bonus(cfg, 0)
+    rows = {
+        (int(r["drop_type"]), int(r["drop_entry"]), int(int(r["drop_amount"]) * (1 + bonus)))
+        for r in cfg.angeltrials_treasure_drops()
+        if int(r["drop_group"]) == 9 and r["min_lvl"] <= 20 <= r["max_lvl"]
+        and r["min_vip"] <= 0 <= r["max_vip"]
+    }
+    assert len(res.prizes) == 4
+    assert all((p.category, p.refer, p.amount) in rows for p in res.prizes)
+    tokens = sum(p.amount for p in res.prizes if p.category == 52)
+    assert _money(conn, pid)[1] == money + tokens
+
+
+def test_failed_free_chest_rolls_back(world, reg, monkeypatch):
+    """Rule 9: a raise inside grant_prizes leaves the gold, the tokens, the
+    items, the tower row and the outbox as they were."""
+    from server.modules import item
+
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 24, 0)
+    _synthetic_free_drop(monkeypatch)
+    _start(reg, handlers, session)
+    _set_level(conn, pid, 4)
+    before_player = dict(conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone())
+    before_row = dict(_row(conn, pid))
+    mark = len(session.outbox)
+    real = item.grant_prizes
+
+    def boom(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("forced failure after the grant")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _event(reg, handlers, session, 4, 1)
+    assert dict(conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()) == before_player
+    assert dict(_row(conn, pid)) == before_row
+    assert conn.execute(
+        "SELECT COUNT(*) FROM items WHERE player_id = ? AND entry = 1900", (pid,)
+    ).fetchone()[0] == 0
+    assert len(session.outbox) == mark
+
+
 def test_end_buy_treasure_moves_to_the_next_floor(world, reg):
     conn, pid, handlers, session, _ = world
     _treasure_floor(conn, pid, reg, handlers, session)

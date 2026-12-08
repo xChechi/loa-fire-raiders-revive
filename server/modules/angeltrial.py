@@ -90,6 +90,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import random
 import sqlite3
 import time
@@ -97,7 +98,9 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, hero, item, level as stage, mail, notify, team
+from server.modules import (
+    drops, events, hero, item, level as stage, mail, nobility, notify, team,
+)
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -371,6 +374,27 @@ def vip_bonus(cfg: Config, vip: int) -> float:
     return bonus
 
 
+def free_chest_shares(cfg: Config, player, rolled: list) -> list:
+    """Wave 17 B3: the free chest (免费宝箱) with its gold lines raised by
+    EFFECT_ANGEL_GOLD and its angel coin (category 52) lines by
+    EFFECT_ANGEL_TOKEN, amount + floor(amount x effect) (rule 18). The stock
+    free drops pay only item 1900, so on stock data nothing changes."""
+    nob, vip = int(player["nobility_level"]), int(player["vip"])
+    rates = {
+        item.CATEGORY_GOLD: nobility.effect(cfg, nob, vip, nobility.EFFECT_ANGEL_GOLD),
+        item.CATEGORY_ANGEL_TRY_COIN: nobility.effect(
+            cfg, nob, vip, nobility.EFFECT_ANGEL_TOKEN
+        ),
+    }
+    out = []
+    for d in rolled:
+        rate = rates.get(int(d.category))
+        if rate:
+            d = drops.Drop(d.category, d.refer, int(d.amount) + math.floor(int(d.amount) * rate))
+        out.append(d)
+    return out
+
+
 def roll_treasure(
     cfg: Config, group: int, player_level: int, vip: int, rng: random.Random
 ) -> tuple[int, int, int]:
@@ -480,15 +504,21 @@ def handlers(
         log.info("angel trials opened for player %d on %s", pid, _dmy(state["day"]))
         return _res(name)
 
-    def _treasure_event(session: Session, pid: int, state: dict, info, res) -> None:
+    def _treasure_event(session: Session, player, state: dict, info, res) -> None:
+        pid = int(player["id"])
         treasure = res.eventResult.treasureEvent
         pending = state["pending"]
         if pending.get("level") == state["level"]:
             # A resend: the free prize was paid with the first answer.
             treasure.buyCount = int(pending.get("buy_count", 0))
         else:
-            rolled = drops.roll(cfg, int(info["angel_advance_free_drop"] or 0), rand)
-            changed = item.grant_prizes(conn, cfg, pid, drops.as_triples(rolled))
+            rolled = free_chest_shares(
+                cfg, player, drops.roll(cfg, int(info["angel_advance_free_drop"] or 0), rand)
+            )
+            # Not committed: trigger's save_state commits it with the floor.
+            changed = item.grant_prizes(
+                conn, cfg, pid, drops.as_triples(rolled), commit=False
+            )
             notify.items_changed(registry, session, changed["items"])
             notify.player_changed(
                 registry, session,
@@ -611,15 +641,23 @@ def handlers(
             return _refused(name, STATUS_WRONG_EVENT, pid,
                             f"floor {level} is event {info['event']}, asked {event}")
         res = registry.message_class(name)(status=STATUS_OK, level=level, event=event)
-        if event == EVENT_TREASURE:
-            _treasure_event(session, pid, state, info, res)
-        elif event == EVENT_BUFF_SHOP:
-            _buff_shop_event(pid, state, info, res)
-        else:
-            if not _owned_heroes(pid):
-                return _refused(name, STATUS_NO_ENEMY, pid, "no hero to mirror")
-            _fight_event(pid, player, state, info, res)
-        save_state(conn, pid, state)
+        # One transaction (rule 9): the free chest's grant commits with
+        # save_state; a failure rolls both back and drops the queued pushes.
+        mark = len(session.outbox)
+        try:
+            if event == EVENT_TREASURE:
+                _treasure_event(session, player, state, info, res)
+            elif event == EVENT_BUFF_SHOP:
+                _buff_shop_event(pid, state, info, res)
+            else:
+                if not _owned_heroes(pid):
+                    return _refused(name, STATUS_NO_ENEMY, pid, "no hero to mirror")
+                _fight_event(pid, player, state, info, res)
+            save_state(conn, pid, state)
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
         fill_required(res)
         log.info("8_2505 player %d floor %d event %d", pid, level, event)
         return res
