@@ -497,6 +497,110 @@ def test_buy_merchandise_outside_store_999_changes_nothing(reg, cfg, world) -> N
     assert session.outbox == []
 
 
+# --- Wave 17 B4: the nobility training slots (level 19) and exp (level 20) ------
+# train_info 11 (vip_need 0) and 12 (vip_need 6) are is_free, train_type 2,
+# unlock_nobility_level 19; nobility_level_info 19 is effect_type 9, arg0 1 /
+# arg1 2 at vip1 6. Level 20 is effect_type 10: 0.05, 0.1 at VIP 7, 0.15 at 11.
+
+
+def _nobility(conn, pid, level, vip=0) -> None:
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _type2_open(res) -> list[int]:
+    return [t.train for t in res.trains if t.train in (11, 12)]
+
+
+def test_nobility19_opens_slot11_not_12_at_vip0(reg, cfg, world) -> None:
+    """Run 32a row (e): slot 11 opens, slot 12 stays locked, and placing a
+    hero sends 5_2119 {train 11}."""
+    from server.modules import nobility
+
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 18)
+    assert _type2_open(_query(reg, handlers, session)) == []
+    _nobility(conn, pid, 19)
+    res = _query(reg, handlers, session)
+    assert [t.train for t in res.trains] == [1, 2, 3, 11]
+    assert (_slot(res, 11).quality, _slot(res, 11).refer_id) == (1, 0)
+    assert len(_type2_open(res)) == int(nobility.effect(cfg, 19, 0, nobility.EFFECT_TRAIN_SLOT))
+    grant_hero(conn, pid, KNIGHT, 10)
+    placed = _use(reg, handlers, session, 11)
+    assert (placed.status, placed.train.train, placed.train.refer_id) == (0, 11, KNIGHT)
+    assert _use(reg, handlers, session, 12, refer_id=101000).status == 329218
+
+
+def test_slot12_at_vip6(reg, cfg, world) -> None:
+    from server.modules import nobility
+
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 19, vip=6)
+    res = _query(reg, handlers, session)
+    assert [t.train for t in res.trains] == [1, 2, 3, 11, 12]
+    assert len(_type2_open(res)) == int(nobility.effect(cfg, 19, 6, nobility.EFFECT_TRAIN_SLOT))
+
+
+def test_slot11_cannot_be_bought_below_nobility19(reg, world) -> None:
+    """The 5_2117 open gate applies the same rule: a type-2 slot is never sold
+    for diamonds below its unlock_nobility_level."""
+    conn, pid, handlers, session, _ = world
+    _nobility(conn, pid, 18)
+    _query(reg, handlers, session)
+    assert _quality_up(reg, handlers, session, 11).status == 329218    # 训练位还未开启
+    row = conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()
+    assert int(row["diamond"]) == 1000
+    assert conn.execute(
+        "SELECT COUNT(*) FROM trains WHERE player_id = ? AND train = 11", (pid,)
+    ).fetchone()[0] == 0
+
+
+def test_exp_plus_5pct_at_20(reg, world) -> None:
+    """O-W17-4: x + x x Fraction(arg) per tick before the whole-tick
+    settlement: 80.25 x 1.05 = 84.2625, ten ticks 842.625 -> 842 (802 at
+    nobility 19); at VIP 7, 80.25 x 1.1 x 10 = 882.75 -> 882."""
+    conn, pid, handlers, session, clock = world
+    _nobility(conn, pid, 20)
+    grant_hero(conn, pid, KNIGHT, 10)
+    grant_hero(conn, pid, 101000, 10)
+    _query(reg, handlers, session)
+    _use(reg, handlers, session, 1)
+    clock["now"] = T0 + 600
+    assert _slot(_query(reg, handlers, session), 1).addxp == 842
+    _nobility(conn, pid, 20, vip=7)
+    _use(reg, handlers, session, 2, refer_id=101000)
+    clock["now"] = T0 + 1200
+    assert _slot(_query(reg, handlers, session), 2).addxp == 882
+
+
+def test_failed_slot_open_rolls_back(reg, world, monkeypatch) -> None:
+    """Rule 9: a raise after the writes of 5_2117 leaves the slot row, the
+    diamonds and the outbox as they were."""
+    conn, pid, handlers, session, _ = world
+    conn.execute("UPDATE players SET diamond = 5000 WHERE id = ?", (pid,))
+    conn.commit()
+    _query(reg, handlers, session)
+    session.outbox.clear()
+    real = notify.player_changed
+
+    def boom(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("forced")
+
+    monkeypatch.setattr(notify, "player_changed", boom)
+    with pytest.raises(RuntimeError):
+        _quality_up(reg, handlers, session, 4)
+    with pytest.raises(RuntimeError):
+        _quality_up(reg, handlers, session, 1)
+    row = conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()
+    assert int(row["diamond"]) == 5000
+    assert [(int(r["train"]), int(r["quality"])) for r in conn.execute(
+        "SELECT train, quality FROM trains WHERE player_id = ? ORDER BY train", (pid,)
+    )] == [(1, 1), (2, 1), (3, 1)]
+    assert session.outbox == []
+
+
 def test_angel_in_training_stops_at_the_heroes_cap_for_the_player_level(reg, world) -> None:
     """Run 11 finding 4: Idol Angel trained 19 -> 29 at player level 8-ish
     while the heroes stopped at 17. The client's train screen caps an angel

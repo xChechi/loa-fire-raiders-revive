@@ -45,12 +45,20 @@ row's desc) are raised by bump() at their call sites. Kind 4 (the lunch and
 dinner energy) is done from arg1:00 until arg2:00 the next morning. Wave 5
 counts the arena (10090) and the guild activity and donation (14060, 14070)
 kinds; 14030 and 14040 need other members and stay at 0 (O-W5-7). Every
-other daily kind (chat, nobility) stays at 0, logged once.
+other daily kind (chat) stays at 0, logged once.
 
 The kind-4 prize (80 energy, drops 150430 / 150440) is paid in full even
 above the level's max_energy (owner's decision after run 11; the client
 shows energy/max_energy unclamped, GameResourcePanel.lua:189). Every other
 energy prize, the level-30+ achievements included, still stops at the cap.
+
+Nobility, Wave 17 B4: from nobility 27 each meal adds the effect_type 15
+energy (+15, VIP 11: +30) as its own prize line, over the cap like the
+meal ("+15(爵位加成)", newtask/TaskBaseCell.lua:133-150). The kind-30 daily
+gift rows (20000 骑士每日礼包 .. 52000) are done when the row is the
+event_id of the player's nobility tier (BanneretGiftBagRender.lua:105-137,
+run 32a row (f)); a tier reached after the day's claim makes its own row
+claimable the same day (O-W17-6). A claim is one transaction (rule 9).
 """
 
 from __future__ import annotations
@@ -64,7 +72,7 @@ from datetime import datetime
 
 from server import db
 from server.config import Config
-from server.modules import drops, hero, item, notify
+from server.modules import drops, hero, item, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -85,6 +93,7 @@ CATALOG_DAILY = 1
 DAILY_FUNCTION = 10430     # the function row that opens the daily tab
 DAILY_DAY_HOUR = 5         # O-W2-1
 KIND_TIME_WINDOW = 4       # 10580 / 10590: done from arg1:00 to arg2:00 next day
+KIND_NOBILITY_GIFT = 30    # 20000 骑士每日礼包 .. 52000: done for the current tier's row
 # The counted daily kinds (O-W2-13; the row desc each one was read from).
 KIND_XP_POTION = 4522006   # 使用经验药水1次, train 5_2125
 KIND_BUY_GOLD = 3866635    # 点金1次, buy 5_2143
@@ -157,6 +166,7 @@ def _refresh_daily(
 ) -> None:
     """The daily rows of refresh(); the caller has checked function 10430."""
     today = db.day_key(DAILY_DAY_HOUR, now)
+    gift = None
     for ev in cfg.events_catalog(CATALOG_DAILY):
         entry, kind = int(ev["entry"]), int(ev["kind"])
         if int(ev["valid"] or 0) != 1 or int(ev["unlock_level"] or 0) > level:
@@ -168,6 +178,12 @@ def _refresh_daily(
         progress = 0 if fresh else int(row["progress"])
         if kind == KIND_TIME_WINDOW:
             done = int(_in_window(ev, now))
+        elif kind == KIND_NOBILITY_GIFT:
+            if gift is None:
+                gift = nobility.gift_event(cfg, int(conn.execute(
+                    "SELECT nobility_level FROM players WHERE id = ?", (pid,)
+                ).fetchone()[0]))
+            progress = done = int(entry == gift)
         elif kind in DAILY_COUNTED:
             done = int(progress >= int(ev["arg0"] or 0))
         else:
@@ -303,9 +319,11 @@ def handlers(
         return int(db.find_player(conn, settings.username)["id"])
 
     def _pay(session: Session, pid: int, triples, over_cap: bool = False) -> dict:
-        """grant_prizes vets the whole list before it writes, so a raise
-        leaves every event unclaimed."""
-        changed = item.grant_prizes(conn, cfg, pid, triples, energy_over_cap=over_cap)
+        """Writes without committing: _claim commits the payment and the
+        claim together (rule 9)."""
+        changed = item.grant_prizes(
+            conn, cfg, pid, triples, energy_over_cap=over_cap, commit=False
+        )
         for hero_row_id in changed["heroes"]:
             hero_row = conn.execute(
                 "SELECT * FROM heroes WHERE id = ?", (hero_row_id,)
@@ -321,12 +339,32 @@ def handlers(
         })
         return changed
 
-    def _claim(pid: int, entries) -> None:
-        conn.executemany(
-            "UPDATE events SET claimed = 1 WHERE player_id = ? AND entry = ?",
-            [(pid, int(e)) for e in entries],
-        )
-        conn.commit()
+    def _claim(session: Session, pid: int, entries, triples, over_cap: bool) -> dict:
+        """Pay and mark claimed in one transaction; on any raise roll back,
+        drop the pushes queued since the mark and re-raise (rule 9)."""
+        mark = len(session.outbox)
+        try:
+            changed = _pay(session, pid, triples, over_cap=over_cap)
+            conn.executemany(
+                "UPDATE events SET claimed = 1 WHERE player_id = ? AND entry = ?",
+                [(pid, int(e)) for e in entries],
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        return changed
+
+    def _meal_energy(pid: int) -> list[drops.Drop]:
+        """The nobility meal line (effect_type 15), or none below level 27."""
+        row = conn.execute(
+            "SELECT nobility_level, vip FROM players WHERE id = ?", (pid,)
+        ).fetchone()
+        extra = int(nobility.effect(
+            cfg, int(row["nobility_level"]), int(row["vip"]), nobility.EFFECT_MEAL_ENERGY
+        ))
+        return [drops.Drop(item.CATEGORY_ENERGY, 0, extra)] if extra else []
 
     def award(session: Session, req):
         name = "EventAwardRes"
@@ -348,9 +386,10 @@ def handlers(
             fill_required(res)
             return res
         rolled = drops.roll(cfg, int(ev["drops"] or 0), rng=rng)
-        _pay(session, pid, drops.as_triples(rolled),
-             over_cap=int(ev["kind"]) == KIND_TIME_WINDOW)
-        _claim(pid, [entry])
+        meal = int(ev["kind"]) == KIND_TIME_WINDOW
+        if meal:
+            rolled.extend(_meal_energy(pid))
+        _claim(session, pid, [entry], drops.as_triples(rolled), over_cap=meal)
         refresh(conn, cfg, registry, session, pid, now_of())  # activates the children
         log.info("player %d claimed event %d: %s", pid, entry, drops.as_triples(rolled))
         session.reply_last = True  # the task notifies first; see the module docstring
@@ -373,13 +412,14 @@ def handlers(
             rolled.extend(drops.roll(cfg, int(ev["drops"] or 0), rng=rng))
             # Kind 4 is the only daily row whose drops pay energy, and no
             # achievement is kind 4, so the flag covers exactly its prize.
-            over_cap = over_cap or int(ev["kind"]) == KIND_TIME_WINDOW
+            if int(ev["kind"]) == KIND_TIME_WINDOW:
+                over_cap = True
+                rolled.extend(_meal_energy(pid))
         res = registry.message_class("AllEventAwardRes")(
             eventNum=len(entries), type=catalog
         )
         if entries:
-            changed = _pay(session, pid, drops.as_triples(rolled), over_cap=over_cap)
-            _claim(pid, entries)
+            changed = _claim(session, pid, entries, drops.as_triples(rolled), over_cap)
             refresh(conn, cfg, registry, session, pid, now_of())
             for entry in drops.to_prize_entries(registry, rolled):
                 res.drops.add().CopyFrom(entry)
