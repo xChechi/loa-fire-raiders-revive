@@ -12,9 +12,9 @@ never to the database:
 
     dd-mm-yyyy HH:MM:SS player <id> name <n> build <b> component <c> reason <r> | <description>
 
-Every string field has CR / LF escaped and is cut (description 4000
+Every string field has every line break escaped and is cut (description 4000
 characters, the others 200), so one report is always one line. Per player
-(session.player_id, else the peer): at most 10 written lines in any 60 s, an
+(session.player_id, else the peer's IP): at most 10 written lines in any 60 s, an
 identical description within 60 s of its last written line is counted, not
 written, and at most 200 lines a day. What is not written is counted and
 summarised in the server log (logger `loa.clientlog`) by the first report
@@ -79,9 +79,17 @@ def _logger_for(settings: Settings) -> logging.Logger:
     return logger
 
 
+# Every character str.splitlines breaks a line on, escaped, so a report is
+# one line for any reader of the file.
+_BREAKS = str.maketrans({
+    "\n": "\\n", "\r": "\\r", "\x0b": "\\x0b", "\x0c": "\\x0c", "\x1c": "\\x1c",
+    "\x1d": "\\x1d", "\x1e": "\\x1e", "\x85": "\\x85", " ": "\\u2028",
+    " ": "\\u2029",
+})
+
+
 def _clean(value: object, limit: int) -> str:
-    text = str(value).replace("\r", "\\r").replace("\n", "\\n")
-    return text[:limit]
+    return str(value).translate(_BREAKS)[:limit]
 
 
 class _Player:
@@ -121,11 +129,18 @@ def handlers(
 
     def report(session: Session, req) -> None:
         now = now_of()
+        # Before login the key is the peer's IP: a reconnect gets a new port,
+        # never a new allowance ("ip:port", server.py; "::1:port" for IPv6).
         who = (f"player {session.player_id}" if session.player_id is not None
-               else f"player peer {_clean(session.peer, FIELD_CHARS)}")
-        state = players.setdefault(who, _Player())
+               else f"player peer {_clean(session.peer.rsplit(':', 1)[0], FIELD_CHARS)}")
         stamp = datetime.fromtimestamp(now)
         day = stamp.strftime("%Y-%m-%d")
+        # Earlier days' state is dropped once its minute window has passed, so
+        # the dict holds today's reporters only.
+        for key, old in list(players.items()):
+            if old.day < day and (not old.written or now - old.written[-1] >= 60.0):
+                del players[key]
+        state = players.setdefault(who, _Player())
         if state.day != day:
             state.day, state.day_count = day, 0
         while state.written and now - state.written[0] >= 60.0:
@@ -159,4 +174,7 @@ def handlers(
         summarise(now)
         return None
 
+    # The quota state, for the tests. `skipped` empties at every summary.
+    report.players = players
+    report.skipped = skipped
     return {(134, 2001): report}

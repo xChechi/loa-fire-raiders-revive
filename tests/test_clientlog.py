@@ -100,7 +100,38 @@ def test_report_before_login_is_keyed_by_the_peer(reg, settings, world):
     handlers, _ = world
     anon = Session(writer=None, peer="10.0.2.15:4711", bound_port=0)
     handlers[KEY](anon, _req(reg))
-    assert _lines(settings)[0].startswith("08-12-2026 14:30:05 player peer 10.0.2.15:4711 ")
+    assert _lines(settings)[0].startswith("08-12-2026 14:30:05 player peer 10.0.2.15 name ")
+
+
+def test_reconnect_from_a_new_port_shares_the_quota(reg, settings, world):
+    """An unauthenticated peer is keyed by its IP: a reconnect gets a new
+    port, not a new allowance."""
+    handlers, _ = world
+    for n in range(12):
+        anon = Session(writer=None, peer=f"10.0.2.15:{4700 + n}", bound_port=0)
+        handlers[KEY](anon, _req(reg, f"error {n}"))
+    assert len(_lines(settings)) == 10
+    ipv6 = Session(writer=None, peer="::1:4711", bound_port=0)
+    handlers[KEY](ipv6, _req(reg))
+    assert " player peer ::1 name " in _lines(settings)[-1]
+
+
+def test_state_of_earlier_days_is_pruned(reg, settings, world, clock):
+    handlers, session = world
+    for n in range(5):
+        anon = Session(writer=None, peer=f"10.0.0.{n}:1", bound_port=0)
+        handlers[KEY](anon, _req(reg, "boom"))
+        anon.player_id = 100 + n
+        handlers[KEY](anon, _req(reg, "boom"))
+    report = handlers[KEY]
+    report(session, _req(reg, "dupe"))
+    report(session, _req(reg, "dupe"))                 # counted, not written
+    assert len(report.players) == 11
+    assert report.skipped != {}
+    clock[0] = datetime(2026, 12, 9, 0, 5, 0).timestamp()   # the next day
+    report(session, _req(reg, "tomorrow"))
+    assert list(report.players) == ["player 7"]
+    assert report.skipped == {}
 
 
 def test_no_answer_is_sent(reg, world):
@@ -173,6 +204,16 @@ def test_every_field_escaped_and_cut(reg, settings, world):
     description = line.split(" | ", 1)[1]
     assert description.startswith("line1\\nline2\\r\\n")
     assert len(description) == 4000
+
+
+def test_every_line_break_str_splitlines_knows_is_escaped(reg, settings, world):
+    handlers, session = world
+    breaks = "\n\r\x0b\x0c\x1c\x1d\x1e\x85  "
+    handlers[KEY](session, _req(reg, "a" + breaks + "b", component="c" + breaks))
+    text = settings.client_log.read_text(encoding="utf-8")
+    assert len(text.splitlines()) == 1
+    assert text.endswith(" | a\\n\\r\\x0b\\x0c\\x1c\\x1d\\x1e\\x85\\u2028\\u2029b\n")
+    assert " component c\\n\\r\\x0b" in text
 
 
 def test_build_handlers_twice_attaches_one_file_handler(reg, settings, clock):
