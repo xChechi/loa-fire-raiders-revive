@@ -1335,3 +1335,144 @@ def test_store20_still_refused_327681(reg, cfg, world) -> None:
     assert cfg.store(20) is None
     assert _query(reg, handlers, session, store=20).status == 327681
     assert _buy(reg, handlers, session, store=20, index=0).status == 327681
+
+
+# --- Wave 17 B2: nobility shop slots and discount (O-W17-5) ----------------------
+# nobility_level_info level 3, effect_type 2: store 1 slots +2 (VIP 2: +3, VIP 5:
+# +4); level 4, effect_type 3: store 1 price x0.9 (VIP 6: x0.8). Both "刷新后激活":
+# they apply at the next slot generation, and the discount is stored per slot in
+# stores.slots so a level-up never reprices a shown slot. The client draws
+# #store.merchandise cells (AllShopUI.lua:940) and shows floor(price *
+# discount / 100) (AllShopUI.lua:831-833); run 32a row (d) saw 10 cells, 9.0折.
+M100020 = 100020  # merchandise_info store 1: item 100000 x1 for 20000 gold
+
+
+def _nobility(conn, pid, level, vip=0) -> None:
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _stored_slots(conn, pid, store=1) -> list[dict]:
+    return json.loads(conn.execute(
+        "SELECT slots FROM stores WHERE player_id = ? AND store = ?", (pid, store)
+    ).fetchone()[0])
+
+
+def _slot0_is(conn, pid, merchandise, store=1) -> None:
+    """Swap slot 0's merchandise, keeping every other key the slot was given."""
+    slots = _stored_slots(conn, pid, store)
+    slots[0]["merchandise"] = merchandise
+    conn.execute("UPDATE stores SET slots = ? WHERE player_id = ? AND store = ?",
+                 (json.dumps(slots), pid, store))
+    conn.commit()
+
+
+def test_store1_nobility3_vip0_ten_slots_after_refresh(reg, world) -> None:
+    conn, pid, handlers, session = world
+    assert len(_query(reg, handlers, session).store.merchandise) == 8
+    _nobility(conn, pid, 3)
+    # 刷新后激活: the shown store keeps its 8 slots until the next generation.
+    assert len(_query(reg, handlers, session).store.merchandise) == 8
+    res = _query(reg, handlers, session, op=2)
+    assert res.status == 0
+    slots = list(res.store.merchandise)
+    assert [s.index for s in slots] == list(range(10))
+    assert len({s.merchandise for s in slots}) == 10
+    assert {s.discount for s in slots} == {100}
+    assert all("discount" not in s for s in _stored_slots(conn, pid))
+    res.SerializeToString()
+
+
+def test_store1_nobility4_discount_90_charged_and_sent(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _query(reg, handlers, session)
+    _nobility(conn, pid, 4)
+    res = _query(reg, handlers, session, op=2)
+    assert len(res.store.merchandise) == 10          # level 3's slots stay reached
+    assert {s.discount for s in res.store.merchandise} == {90}
+    assert {s["discount"] for s in _stored_slots(conn, pid)} == {90}
+    _slot0_is(conn, pid, M100020)
+    gold, diamond = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, index=0).status == 0
+    assert _wallet(conn, pid) == (gold - 20000 * 90 // 100, diamond)
+    shown = _query(reg, handlers, session).store.merchandise[0]
+    assert (shown.merchandise, shown.buy, shown.discount) == (M100020, 1, 90)
+
+
+def test_level_up_does_not_reprice_shown_slots(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _query(reg, handlers, session)
+    _nobility(conn, pid, 3)
+    _query(reg, handlers, session, op=2)
+    _slot0_is(conn, pid, M100020)
+    _nobility(conn, pid, 4)
+    assert {s.discount for s in _query(reg, handlers, session).store.merchandise} == {100}
+    gold, _ = _wallet(conn, pid)
+    assert _buy(reg, handlers, session, index=0).status == 0
+    assert _wallet(conn, pid)[0] == gold - 20000
+    res = _query(reg, handlers, session, op=2)
+    assert {s.discount for s in res.store.merchandise} == {90}
+
+
+@pytest.mark.parametrize("store", [3, CRUSADE_STORE])
+def test_other_stores_unchanged(reg, cfg, world, store) -> None:
+    """Store 1 only (O-W17-5): at nobility 4 another store keeps its
+    merchandise_amount and sends 100."""
+    conn, pid, handlers, session = world
+    _nobility(conn, pid, 4)
+    for op in (1, 2):
+        res = _query(reg, handlers, session, store=store, op=op)
+        assert res.status == 0
+        assert len(res.store.merchandise) == int(cfg.store(store)["merchandise_amount"])
+        assert {s.discount for s in res.store.merchandise} == {100}
+        assert all("discount" not in s for s in _stored_slots(conn, pid, store))
+
+
+def test_failed_discounted_buy_rolls_back(reg, world, monkeypatch) -> None:
+    from server.modules import item
+
+    conn, pid, handlers, session = world
+    _query(reg, handlers, session)
+    _nobility(conn, pid, 4)
+    _query(reg, handlers, session, op=2)
+    _slot0_is(conn, pid, M100020)
+    before_slots = _stored_slots(conn, pid)
+    wallet = _wallet(conn, pid)
+    session.outbox.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("grant failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _buy(reg, handlers, session, index=0)
+    assert _wallet(conn, pid) == wallet
+    assert _stored_slots(conn, pid) == before_slots
+    assert items_of(conn, pid) == []
+    assert session.outbox == []
+
+
+def test_failed_refresh_keeps_old_slots(reg, world, monkeypatch) -> None:
+    conn, pid, handlers, session = world
+    _query(reg, handlers, session)
+    for _ in range(4):                      # the free refreshes; the next one costs 100
+        _query(reg, handlers, session, op=2)
+    _nobility(conn, pid, 4)
+    before_slots = _stored_slots(conn, pid)
+    used = int(conn.execute("SELECT refresh_used FROM stores WHERE player_id = ?"
+                            " AND store = 1", (pid,)).fetchone()[0])
+    wallet = _wallet(conn, pid)
+    session.outbox.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("generate failed")
+
+    monkeypatch.setattr(shop, "generate_slots", boom)
+    with pytest.raises(RuntimeError):
+        _query(reg, handlers, session, op=2)
+    assert _wallet(conn, pid) == wallet
+    assert _stored_slots(conn, pid) == before_slots
+    assert int(conn.execute("SELECT refresh_used FROM stores WHERE player_id = ?"
+                            " AND store = 1", (pid,)).fetchone()[0]) == used
+    assert session.outbox == []
