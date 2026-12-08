@@ -142,7 +142,7 @@ class Renderer:
     def __call__(self, text: str) -> str | None:
         """English for one stock string, or None when not translated."""
         tpl, digits = mask(text)
-        en = self.tr.get(tpl)
+        en = TEMPLATE_OVERRIDES.get(tpl) or self.tr.get(tpl)
         if en is None:
             self.missing[tpl] += 1
             return None
@@ -165,6 +165,13 @@ class Renderer:
 
 
 PAD = " 　"
+
+# Cached translations that break the client, by stock template. The tip panel
+# runs string.format on nobility_level_info.des1 (BanneretItemTip.lua:75); a
+# lone `%` there raises "bad argument #3 to 'format'" (probe run 32a).
+TEMPLATE_OVERRIDES = {
+    "折扣:%d折": "Discount: Pay %d0%%",  # cache: "Discount: Pay %d0%"
+}
 
 # Language keys whose label sits in a box sized for 3-5 Chinese characters,
 # with a value or another label right next to it. Shorter English that keeps
