@@ -111,6 +111,7 @@ EVENT_WEEKDAY = 5               # O-W11-1: Saturday (Monday = 0)
 FIGHT_TYPE = 32                 # FightType.CROSS_PVP (type/FightType.lua:47)
 CATALOG_KO, CATALOG_FINAL = 1, 2    # CrossServerPVPUICtrl.lua:304-311
 BOT_INSPIRES = 1                # O-W11-6: a bot carrier holds one inspire's packets
+LEAD_LO = bots.LADDER // 2      # O-W17-8: the peak bots spread from rank 1000, not 1
 GROUP_FAST_INTERVAL = 5         # h13066: 5 minutes a round past 20 rounds
 FAST_ROUNDS = 20                # h13066
 MAIL_GROUP, MAIL_KO, MAIL_SECOND, MAIL_CHAMPION = 101500, 101600, 101610, 101620
@@ -281,10 +282,12 @@ def ko_round_times(cfg: Config, s: Season) -> tuple[list[int], int]:
 
 
 def lead_ranks(n: int) -> list[int]:
-    """The lead ranks of n bot entrants: 1 + k x (LADDER - TEAMS) // (n - 1)."""
+    """The lead ranks of n bot entrants (O-W17-8):
+    LEAD_LO + k x (LADDER - TEAMS - LEAD_LO) // (n - 1), so 1000..1997."""
     if n <= 1:
-        return [1] * n
-    return [1 + k * (bots.LADDER - tournament.TEAMS) // (n - 1) for k in range(n)]
+        return [LEAD_LO] * n
+    return [LEAD_LO + k * (bots.LADDER - tournament.TEAMS - LEAD_LO) // (n - 1)
+            for k in range(n)]
 
 
 def round_robin(n: int) -> list[list[tuple[int, int]]]:
