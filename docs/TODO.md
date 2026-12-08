@@ -764,6 +764,24 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       Not reproduced: the chronicles x12024 float (TODO 270) shows for about 2.4 s after `onEnterFight`'s
       dump, so patch 42 is not built; the ancient-arena coin header (TODO 308) reads 460 → 840 at the first
       shop open after a 380-coin win, closed stale, B3 not extended. These boxes are closed in C3.
+      **Wave 16 status 08-12-2026 (run 31 = ACC-W16, `docs/dev-loop.md` §7; export of `3ee1654` = B1
+      `70b75bb`, B3 `5a15563`, B4 `9702bd3`, B5 merged, 378 handlers; APK of C1, `lastUpdateTime
+      2026-12-07 17:43:53`, 51 patches):** all 14 rows PASS (row 9, patch 42, not built). In the client:
+      the city switches to its 15:00 backdrop with no `MainScene:1040` and the left side image on the left
+      (37); a dismissed merchant leaves with no `GameSceneOtherPanel:471` 15 s later (38); the robbing buy
+      alert reads 200, 400, 400 and the fourth buy is refused 334101 (39), with `150_2006.buy_rob_cost` 0
+      after the third buy (B1); a robbed bot mine's window shows x0 / x0 (B1); 334108 floats on two lines
+      (40); the Add Friend hint fits its field (35 at 17); the hire selector's "From …" lines wrap inside
+      their cards (41); the Common banquet still grants its rolled contents (O-W16-3); the `fake_client`
+      login burst completes (B3); the ancient-arena coin header reads 460 → 840 at once; a level-300 copy
+      wins a master fight, rank 150 → 142, kept over a relaunch (TODO 557). Server `Traceback|ERROR` 0,
+      logcat `LUA ERROR` 0, unanswered ids `150_2059`, `5_2039` only. Ready for Stefan's emulator pass.
+      **New from run 31 (cosmetic, client-drawn, left open):** the fourth buy alert reads "Spend 0 Diamonds
+      … 3/3" (`IslandsChallengeUI.lua:405` shows the stored price, which is now `150_2028`'s 0 when no buy
+      is left, `spardafight.py:382`; OK is still refused 334101); Plunder on a robbed mine is refused by the
+      client's own w03019 float (`IslandsChallengeUI.lua:296-298`, `mine_rob` 0) before the server's 334114,
+      which stays as a backstop (shown by `fake_client`); long hero names on the hire cards
+      (`SociatyRentLineRenderBox.lua:49`, stock) run past the card edge. Box closures wait for C3.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

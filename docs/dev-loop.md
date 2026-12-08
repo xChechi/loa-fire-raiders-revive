@@ -3778,6 +3778,106 @@ Files (all in `C:/tmp/loa-run31a/`, never served from `data/`): `prep-w.db`,
 `measure.py` and `srv/acc_31a.py`. Frames: `C:/tmp/loa-run31a/frames/` (24 kept, JPEG q85; not copied into
 `docs/screens/`).
 
+### Run 31 (08-12-2026): Wave 16 client sweep, island-war nits and chores (ACC-W16)
+
+Server: **`3ee1654`** (`plan-b2-wave16` HEAD after C1: Wave 16 B1 `70b75bb`, B3 `5a15563`, B4 `9702bd3`, B5
+merged; 378 handlers), exported with `git archive 3ee1654` into `C:/tmp/loa-run31/srv/` (`settings.toml`
+copied from run 31a's export; no reparse point under `C:/tmp/loa-run31`). The branch moved on to `446de0d`
+during the run (C2's inventory document and a `tools/coverage.py` fix); neither touches `server/` or
+`client/`. Launcher `srv/acc_31.py` (run 31a's `acc_31a.py`, guard moved to `C:/tmp/loa-run31/`, optional
+argv[2] clock; `QA-DELETE-ME-acc_31.txt`). No repo code changed. **APK of C1**: `bg.stefan.loa` 1.0.0.5,
+`firstInstallTime 2026-12-03 11:00:13`, **`lastUpdateTime 2026-12-07 17:43:53`** (`apk-dates.txt`);
+`build_assets` patched **51** = `len(PATCHES)`. AVD `LOA_API30` (emulator pid 23604) was running and is left
+running, the app force-stopped between servers and at the end. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at `07-12-2026 17:45:09` (= run 31a's end value) and the same at
+`08-12-2026 09:00:04`; `data/player.db.pre-w16-acc` copied first (same SHA-1); `find .stock data -name "*.db"
+-size 0` prints nothing; `.stock` 12296 files. Every adb, start and stop call ran under `timeout`; every
+listener was killed by pid (`stop.sh`), nothing listens on 8112 at the end. The emulator rows ran 08:22-08:58
+host time on 08-12-2026 (device clock = real clock, EET).
+
+Copies (`mkprep.py`, from run 25a's `prep-g22.db`, SHA-1 `a9cac569...`, unchanged; migrated by the export's
+`db.connect`; `mkprep.log`): `prep-w.db` (level 72, VIP 0, guild level 30; `19e887e5...`, the same bytes as
+runs 29 and 31a), `prep-q.db` (every hero level 300, `7378fa3e...`), `prep-qm.db` (`prep-q` + a `tournament`
+row of season 2026-12-07, `decided` 1, `master_rank` 150, `coins_at` Sat 12-12 10:00; run 24's method,
+`ce2e7e31...`), `prep-qm75.db` (`prep-qm` at player level 75, deviation 3; `b7273cba...`), `prep-f.db`
+(`prep-w` after `sparda.load` at Tue 08-12 09:00, `robs_used` 4 = the `rob0` state at VIP 0, `16769924...`),
+`prep-qr.db` (`prep-q` after the same `sparda.load`, `0480b712...`). Served: `throwaway-a` (`prep-w`),
+`throwaway-b` (`prep-w` + the celestial merchant, `mkmerchant7.py`, `mkmerchant7.log`), `throwaway-f`,
+`throwaway-qr`, `throwaway-qm`, `throwaway-qm75`. One `QA-DELETE-ME-*.txt` each (13 with the launcher's).
+
+| Log | Copy | Clock | Launcher / listener | Rows |
+|---|---|---|---|---|
+| `server-a` | `throwaway-a` | Tue 08-12 14:58 | 37628 / 9308 | 2, 7, 8, 12, 10 |
+| `server-a2` | `throwaway-a` (restart) | Tue 08-12 15:15 | 45308 / 30656 | 14 (restart) |
+| `server-a3` | `throwaway-a` | Thu 10-12 10:00 (boss window) | 43764 / 43736 | 6 |
+| `server-b` | `throwaway-b` | real, Tue 08-12 08:38 | 46840 / 15304 | 3 |
+| `server-f` | `throwaway-f` | Tue 08-12 10:00 | 40272 / 4020 | 4 |
+| `server-qr` | `throwaway-qr` | Tue 08-12 10:10 | 21176 / 37120 | 5, 11 |
+| `server-m` | `throwaway-qm` | Sat 12-12 11:00 | 46032 / 44440 | (13: card locked at level 72, deviation 3) |
+| `server-m75` | `throwaway-qm75` | Sat 12-12 11:00 | 42012 / 23324 | 13 |
+
+**Outcome: all 14 rows PASS (row 9 not built, skipped). Patches 35 and 37-41 work in the client, B1's three
+nits and B3's chore hold, the banquet keeps its rolled contents, the ancient-arena coin header updates at
+once and a level-300 copy wins a master fight. Server `Traceback|ERROR` 0 in all 16 logs, no WARNING, no
+"undecodable" or "no handler"; logcat `LUA ERROR` 0 and `FATAL` 0 in all 30 captures (`MainScene.lua:1040`
+0, `GameSceneOtherPanel.lua:471` 0); 41 ids sent, unanswered `150_2059`, `5_2039` (run 31a's two).** Two
+side effects of the fixes, both cosmetic and both client-drawn (findings 1-2).
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 378 handlers | **PASS** | Export `3ee1654b2ae210e5a39f438446189c63e42c032a`. `hcount.py` (scratch copy of `prep-w`, removed after the process exited): `build_handlers -> 378`, `assert len(build_handlers(registry, settings)) == 378 holds`. APK `lastUpdateTime 2026-12-07 17:43:53` (C1); `len(PATCHES)` 51 = C1's `patched` count. | `hcount.log`, `apk-dates.txt`, `export-sha.txt` |
+| 2 | (37) City across 15:00 on the server clock | **PASS** | Login at server 14:58:55 (device 08:22): header **14:59**, day backdrop. At server 15:00 the city turns to the evening backdrop (header **15:01**); logcat: `getImgTexture` `res/assets/ui/mainScene_bg_R_3.png`, then `mainScene_bg_L_3.png`, then `mainScene_bbg_3.jpg`, **`LUA ERROR` 0, no `MainScene.lua:1040`**. Sides: the left strip (x 20-100) reads mean RGB (23.6, 25.1, 36.1) at 14:59 = stock `mainScene_bg_L_2` (20.5, 20.9, 34.1) and (25.8, 33.8, 39.8) after the switch = `mainScene_bg_L_3` (22.3, 29.8, 37.3), the same as a fresh login at 15:02 that creates the sprites with the stock pairing; the brown `bg_R_*` (31-34, 20-28, 12) is not on the left. The right sprite lies in the black band past x 2150 on this AVD (0, 0, 0 in all three frames). | `a-1-city`, `a-2-after-1500`, `a-relog-2-city`, `sides-colour.txt`, `logcat-a-switch.txt`, `logcat-a-relog.txt` |
+| 3 | (38) Merchant sent away | **PASS** | `throwaway-b`: login `merchant of store 7 still in town ... 5_2020 re-sent`; tap her → Divine Shop (Time Left 00:57:27) → Dismiss Herald → OK → `5_2589`, `5_2590(0)`, `5_2022(2)`, `celestial merchant sent away`, `merchant of store 7 left player 1 (appeared 1796711864, stay 177)`; "I'm off, bye~" and she walks out. Frames at +2, +8 and **+15 s** (run 31a raised at +10.3 s): **`LUA ERROR` 0, no `GameSceneOtherPanel.lua:471`**. | `m-3-shop`, `m-4-dismiss`, `m-5-after-ok-2s`, `m-7-after-ok-15s`, `logcat-m-dismiss.txt` |
+| 4 | (39, B1) Buy alert at VIP 0, 0 attempts | **PASS** (finding 1) | `throwaway-f` Docks: header 0/4, `150_2006` `"buy_rob_cost" = 200`. Last of the Vampires' mine 1000740003 → "Challenges Left: 0/4" → Plunder → **"Spend 200 … 0/3"** → OK → `150_2027`, `150_2028(3)` `"buy_rob_cost" = 400`, `buys robbing attempt 1 of 3 for 200 diamonds`, `150_2017` re-sent → Give Up → Plunder → **"Spend 400 … 1/3"** (run 31a: 200) → OK → `attempt 2 of 3 for 400`, `150_2028` 400 → Give Up → **"Spend 400 … 2/3"** → OK → `attempt 3 of 3 for 400`, `150_2028` **`"buy_rob_cost" = 0`** → Give Up → Plunder → "Spend **0** Diamonds … 3/3" (finding 1) → OK → `150_2027`, `150_2028(2)`, **`refused 334101: 3 of 3 bought`**, float "Daily limit for buying Plunder attempts reached". Out and back into the Docks: `150_2005` → **`150_2006` `"buy_rob_cost" = 0`**, `buy_rob_times` 3, `total_buy` 3 (B1). `dbdiff`: `diamond` 50389 → 49389 (200 + 400 + 400), `robs_used` 4 → 7, `robs_bought` 0 → 3. | `f-2-docks`, `f-5-alert1`, `f-8-alert2`, `f-10-alert3`, `f-12-buy4-1s`, `f-14-buy4-ok-1s`, `logcat-f-docks.txt`, `logcat-f-buy{1,2,3,4-ok}.txt`, `logcat-f-docks2.txt`, `dbdiff-f.txt` |
+| 5 | (B1) A robbed bot mine's window | **PASS** (deviation 1) | `throwaway-qr` (level 300): mine 1000740003 (x38340 / x44) → Plunder (`3 left`) → three Auto Battle wins (`team 1/2/3: win`) → **`robbed mine 1000740003: [(1, 0, 38340), (60, 0, 44)], merit 44 paid`**, Rewards Gold 38340, merit 44 → OK → the mine carries the shield icon. Tap → `150_2015`, `150_2016(392)`: **`"mine_rob" = 0`, `"exploit" = 0`**, the window reads **x0 / x0** (was x38340 / x44). Plunder: the client floats **"This player's lootable resources have reached the limi…"** (w03019) and sends nothing (`IslandsChallengeUI.lua:296-298` refuses `mine_rob <= 0` itself). `fc31.py` (fake_client, app stopped): **`150_2017 {mine 1000740003} -> SpardaMineChallengeRes status 334114`**, `refused 334114: mine 1000740003 robbed this season`. `dbdiff`: `gold` +38340, `nobility_exp` 0 → 44, `robbed` `[1000740003]`, `robs_used` 1. | `r5-03-mine`, `r5-15-result3`, `r5-17-map`, `r5-18-robbed-window`, `r5-19-334114-1s`, `logcat-r5-robbed-window.txt`, `fc31-r5.log`, `dbdiff-r5.txt` |
+| 6 | (40) 334108 | **PASS** | `throwaway-a` at Thu 10-12 10:00: Docks → `150_2042(6)`, the boss island "Settles In: 11:58:10" → tap → `150_2045`, `150_2046(2)`, **`refused 334108: no merit on the day before 09-12-2026`**; float on **two lines**: "Your guild did not join Island Conquest yesterday." / "You cannot join today's Demon Lord Invasion." (run 28 row 11: a literal `\n`). | `r6-4-scan1`, `r6-5-tap-1s`, `r6-7-tap-4s`, `logcat-r6-tap.txt` |
+| 7 | (35) Add Friend | **PASS** | Friends → Add Friend → `5_2611`, `5_2612(0)`: the hint "Enter the nickname of the friend to add" (font 17) runs x **835-1306**, inside the field's border x **827-1322** (run 31a at 24: 835-1504 in 823-1326). | `d-02-addfriend`, `measure-d02.txt`, `logcat-d-friends.txt` |
+| 8 | (41) Hire selector with bot rents | **PASS** | Trial → Divine Ruins → Floor 2 Guard 14643 → 佣兵 + → `5_2347`, `5_2348(346)`: six bot rents. Each "From …" line wraps to two lines inside its card: "From Lunar / Priestess 1804" x **594-805** (card 557-848), "From Skeleton / Archer 1803" x **960-1175** (925-1215), "From Mermaid / 1802" x **1325-1542** (1292-1582); scrolled: "From Nightfall / Blade 1801", "From Demonsnare / Soul 1800" (shrunk), "From Lord of / Death 1799", no overlap (run 31a: one line of ≈ 593 px, 226 px into the next card). | `h-06-hire`, `h-07-hire-scrolled`, `measure-h06.txt`, `logcat-d-hire.txt` |
+| 9 | (42) Chronicles hero message | **not built, skipped** | Run 31a row (c): the x12024 float shows; patch 42 was not built. | run 31a |
+| 10 | (B2, O-W16-3) Common banquet | **PASS** | Guild → Banquet Hall → `5_2435` → Common Banquet Host (970) → "Start the banquet?" → OK → `5_2437`, `5_2438(0)`, `5_2445`; `opened a mode-1 banquet at grill 2 for 970 diamonds; treasure [(20, 204000, 1), (1, 0, 120000), (20, 1120, 40), (60, 0, 100)]`; float **"Banquet Chest sent to your Bag."** (c00298). `dbdiff`: `gold` +120000, `diamond` −970, item 1120 76 → 116 (+40), item 204000 +1, **`nobility_exp` 0 → 100**, `picnics` +1. | `b-01-banquet`, `b-02-confirm`, `b-03-hosted-1s`, `dbdiff-r10.txt`, `logcat-r10-host.txt` |
+| 11 | (B3) `fake_client` login burst | **PASS** | `py -3.14 tools/fake_client.py --port 8112` (the export's, app stopped, `server-qr`): `player 'stefan' level 72`, eleven `answered` lines (`194_2002` … `3_2010`), exit 0; server `Traceback\|ERROR` 0. No client change. | `fc-burst.log`, `server-qr.err.log` |
+| 12 | Ancient-arena coin header (TODO 308) | **PASS** | Arena → Ancient Arena → 商店 → `5_2129`/`5_2130(135)`: header **460**. Back → Challenge 1805 → Challenge → `15:08:03 ... 7_3035 player 1 vs rank 1805: [1, 1, 1], rank 1900 -> 1805, coins 380`, `5_2008(20)` `toparena_money->changed ... > 840`; Best Rank panel Rewards 380 → OK → back → 商店 (first open after the fight) → header **840**. | `e-03-shop-before`, `e-06-fight2`, `e-08-shop-after`, `logcat-e-fight.txt` |
+| 13 | A master win on a level-300 copy (TODO 557) | **PASS** | `throwaway-qm75` at Sat 12-12 11:00: Arena → Cross-Server Showdown ("Current Masters Stage") → `151_2001`, `151_2029`, `151_2030(271)`; Princess Lia's 72 hour coins; **"My Rank: 150 th"**, offer 142, 135, 120, 105. Netherlord 142 (171,954) → Challenge → stand-to → Challenge → `151_2015`, `151_2016(1124)`, **`11:02:10 INFO loa.tourpoint player 1 fought master rank 142: result 1, rank 150 -> 142`**, 我方胜利!; back: **"My Rank: 142 th"**, "Climb 42 more ranks", 9/10, the new offer 134, 127, 113, 99. Relaunch → the ladder still reads 142. `dbdiff`: `master_rank` 150 → 142, `master_offer` '134,127,113,99', `fight_used` 1, `tournament_records` +1 (result 1). | `r13-04-master`, `r13-06-opp`, `r13-08-fight`, `r13-09-after`, `r13-10-relaunch`, `dbdiff-r13.txt`, `logcat-r13-*.txt` |
+| 14 | Relaunch, restart, greps, unanswered ids | **PASS** | `throwaway-a` after rows 2-12: force-stop, listener 9308 killed, `db-before-restart.db`, restarted (`server-a2`, 15:15), relaunch → login ok (no `created character`); `dbdiff.py`: **`players.energy_at` and the hero-training timer only**, `picnics` and `items` identical. `grep -cE "Traceback\|ERROR"` = **0** in all 16 `server-*.{err,out}.log`; no WARNING; "undecodable" 0, "no handler" 0. Logcat **`LUA ERROR` 0, `FATAL` 0** in all 30 captures (deviation 2). `unans.py`: 41 ids sent; without an answer key **`150_2059`, `5_2039`** (no Res, as run 31a). | `dbdiff-r14.txt`, `r14-relaunch-1-city`, `logcat-r14-relaunch.txt`, `unans-31.txt`, the logs |
+
+Findings (no repo code was changed):
+
+1. **The fourth buy alert reads "Spend 0 Diamonds … Purchases Today: 3/3".** `IslandsChallengeUI.lua:405` builds
+   w03021 from `self.playerData.cost` whatever the count, and patch 39 now stores `150_2028.buy_rob_cost`,
+   which the server sets to 0 when no buy is left (`server/modules/spardafight.py:382`). OK still sends
+   `150_2027`, the server refuses 334101 and the client floats the daily-limit text; nothing is spent.
+   Cosmetic; not fixed in this run.
+2. **A robbed bot mine is refused by the client before the server.** With `mine_rob` 0 (B1), Plunder hits
+   `IslandsChallengeUI.lua:296-298` and floats w03019 "This player's lootable resources have reached the
+   limit" with no request, so the server's 334114 (run 27 row 8: "You've already plundered this resource
+   point") is a backstop the client no longer reaches. The player is refused either way.
+3. Hero names wider than the hire card run past its edge (the stock name line
+   `SociatyRentLineRenderBox.lua:49`): "Amazon Huntress" x 1270-1606 on the card 1292-1582 (`measure-h06.txt`),
+   "Night Watchman" likewise in `h-07-hire-scrolled`; no overlap with the neighbouring name. Patch 41 leaves
+   that line stock (run 31a found the name lines fitting for the names then on screen). Cosmetic.
+
+Deviations: (1) Row 5's "Plunder refused 334114" is shown by `fc31.py` (fake_client, app stopped): the client
+refuses the 0-loot mine itself first (finding 2). (2) The logcat was cleared without a dump before some
+navigation steps (the login segments of `server-a3`, `-b`, `-f`, `-qr`, `-m`, `-m75`, and the Trial → Divine
+Ruins, Arena → Ancient Arena and city → Guild chains); the 30 captures cover every row's own taps, not
+every second of the run. (3) Row 13 needed `prep-qm75` (player level 75): on `prep-qm` (level 72) the
+Cross-Server Showdown card is greyed (unlock 75, run 24), so `server-m` served nothing for the row. (4) The
+row 2 side check is by colour against the stock images (the right sprite is off-screen on this AVD).
+(5) Row 4's B1 check used the client's `150_2006` dump on re-entry, not a `fake_client` call (the plan
+allows either). (6) The `login.sh` second tap opened the Guild scene (or, on `server-m75`'s relaunch, the
+player panel) when no pop-up was there; closed with one back tap each. (7) Rows 3 and 5-6, 13 ran on copies
+of their own, not on one copy, so every copy's clock only moved forward.
+
+Copies (all in `C:/tmp/loa-run31/`, never served from `data/`): `prep-{w,q,qm,qm75,f,qr}.db`,
+`throwaway-{a,b,f,qr,qm,qm75}.db`, `db-before-*.db`, `db-after-*.db`, `QA-DELETE-ME-*.txt` (13); logs:
+`server-{a,a2,a3,b,f,qr,m,m75}.{err,out}.log` (16), `logcat-*.txt` (30), `startpid-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`, `apk-dates.txt`, `export-sha.txt`, `hcount.log`, `mkprep.log`, `mkmerchant7.log`,
+`sides-colour.txt`, `measure-d02.txt`, `measure-h06.txt`, `dbdiff-{f,r5,r10,r13,r14}.txt`, `fc31-r5.log`,
+`fc-burst.log`, `unans-31.txt`. Helpers as run 31a with paths changed (`h.sh`, `c.sh`, `save.sh`, `snap.py`,
+`start.sh`, `stop.sh`, `dbdiff.py`, `unans.py`, `pair.py`, `hcount.py`, `mkmerchant7.py`, `measure.py`), a new
+`mkprep.py`, plus `login.sh`, `fc31.py` and `srv/acc_31.py`. Frames: `C:/tmp/loa-run31/frames/` (59 kept, JPEG
+q85; not copied into `docs/screens/`).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
