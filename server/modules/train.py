@@ -25,6 +25,12 @@ the client's own per-hour display formula divided by 3600/D
 quality. A hero stops at xp_for_level(player level).hero_max_level with
 need - 1 xp, an angel at the lower of angel_info.max_level and that
 hero_max_level with need - 1 (O-W2-9; train/LevelHelp.lua:38-52).
+
+Nobility (Wave 17 B4): the train_type 2 slots (11, and 12 at vip_need 6) open
+free at unlock_nobility_level 19, the same count as nobility effect_type 9;
+TrainCell.lua:138-140 keeps them locked until the answer holds them (run 32a
+row (e)). From nobility 20 the tick value x becomes x + x x effect_type 10
+in exact arithmetic before the whole-tick settlement (O-W17-4, rule 18).
 """
 
 from __future__ import annotations
@@ -34,10 +40,11 @@ import math
 import sqlite3
 import time
 from collections.abc import Callable
+from fractions import Fraction
 
 from server import db
 from server.config import Config
-from server.modules import events, hero, notify
+from server.modules import events, hero, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -68,7 +75,8 @@ REFER_ANGEL = 2
 OP_PLACE = 1
 OP_REMOVE = 2
 OP_QUERY_AND_CLEAR = 2               # QueryTrainInfoReq.op 2 zeroes addxp
-TRAIN_TYPE_NORMAL = 1                # train_type 2 slots are nobility (TrainCell.lua:138-140)
+TRAIN_TYPE_NORMAL = 1
+TRAIN_TYPE_NOBILITY = 2              # 爵位解锁 (TrainCell.lua:138-140), train_info 11 / 12
 POTION_CLASS = 44                    # item_info.class of the xp potions
 PRICE_GOLD = 1                       # merchandise_info.price_type
 PRICE_DIAMOND = 9
@@ -151,10 +159,21 @@ def build_client_train(registry: Registry, cfg: Config, conn, player, row):
     return msg
 
 
+def _type_allows(slot, player) -> bool:
+    """A normal slot, or a nobility slot at its unlock_nobility_level."""
+    kind = int(slot["train_type"] or 0)
+    if kind == TRAIN_TYPE_NORMAL:
+        return True
+    return kind == TRAIN_TYPE_NOBILITY and (
+        int(player["nobility_level"]) >= int(slot["unlock_nobility_level"] or 0)
+    )
+
+
 def ensure_free_slots(conn: sqlite3.Connection, cfg: Config, player) -> None:
-    """O-W2-7: the free normal slots open at quality 1 once Train is open."""
+    """O-W2-7: the free normal slots open at quality 1 once Train is open;
+    the free nobility slots too, from their unlock_nobility_level."""
     for slot in cfg.train_slots():
-        if not int(slot["is_free"] or 0) or int(slot["train_type"] or 0) != TRAIN_TYPE_NORMAL:
+        if not int(slot["is_free"] or 0) or not _type_allows(slot, player):
             continue
         if int(slot["vip_need"] or 0) > int(player["vip"]):
             continue
@@ -176,7 +195,11 @@ def per_tick(cfg: Config, player, quality: int, train: int) -> float:
     scale = cfg.train_level_xp(int(player["level"]), quality)
     rate = float(scale["rate"] or 0) if scale else 0.0
     base = float(scale["base"] or 0) if scale else 0.0
-    return float(q["exp_up"] or 0) * (1 + rate) + base * duration / 3600
+    x = Fraction(str(float(q["exp_up"] or 0) * (1 + rate) + base * duration / 3600))
+    bonus = nobility.effect(
+        cfg, int(player["nobility_level"]), int(player["vip"]), nobility.EFFECT_TRAIN_EXP
+    )
+    return float(x + x * bonus)
 
 
 def apply_xp(
@@ -373,16 +396,12 @@ def handlers(
             if int(player["vip"]) < int(info["vip_need"] or 0):
                 return _refused(name, STATUS_VIP_TOO_LOW,
                                 f"slot {train} needs vip {info['vip_need']}")
+            if not _type_allows(info, player):
+                return _refused(name, STATUS_SLOT_LOCKED,
+                                f"slot {train} needs nobility {info['unlock_nobility_level']}")
             cost = int(first["diamond"] or 0)
             if int(player["diamond"]) < cost:
                 return _refused(name, STATUS_NOT_ENOUGH_DIAMOND, f"{cost} diamonds")
-            db.spend(conn, pid, diamond=cost)
-            conn.execute(
-                "INSERT INTO trains (player_id, train, quality) VALUES (?, ?, 1)",
-                (pid, train),
-            )
-            conn.commit()
-            log.info("player %d opens train slot %d for %d diamonds", pid, train, cost)
         else:
             nxt = cfg.train_quality(train, int(slot["quality"]) + 1)
             if nxt is None:
@@ -393,15 +412,31 @@ def handlers(
                 return _refused(name, STATUS_NOT_ENOUGH_DIAMOND, f"{cost} diamonds")
             # Ticks before the upgrade are paid at the old quality.
             settle(registry, cfg, conn, session, player, now_of())
-            db.spend(conn, pid, diamond=cost)
-            conn.execute(
-                "UPDATE trains SET quality = quality + 1 WHERE player_id = ? AND train = ?",
-                (pid, train),
-            )
+        # Rule 9: the spend, the slot write and the push are one transaction.
+        mark = len(session.outbox)
+        try:
+            db.spend(conn, pid, diamond=cost, commit=False)
+            if slot is None:
+                conn.execute(
+                    "INSERT INTO trains (player_id, train, quality) VALUES (?, ?, 1)",
+                    (pid, train),
+                )
+            else:
+                conn.execute(
+                    "UPDATE trains SET quality = quality + 1 WHERE player_id = ? AND train = ?",
+                    (pid, train),
+                )
+            notify.player_changed(registry, session, {"diamond": int(_fresh(pid)["diamond"])})
             conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        if slot is None:
+            log.info("player %d opens train slot %d for %d diamonds", pid, train, cost)
+        else:
             log.info("player %d raises train slot %d to quality %d for %d diamonds",
                      pid, train, int(slot["quality"]) + 1, cost)
-        notify.player_changed(registry, session, {"diamond": int(_fresh(pid)["diamond"])})
         return _res(name, STATUS_OK, pid, train)
 
     def speed_up(session: Session, req):
