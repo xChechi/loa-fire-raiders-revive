@@ -2,7 +2,18 @@
 
 Plan `docs/superpowers/plans/2026-12-07-plan-b2-wave16.md`, C2. This document
 replaces `docs/protocol-coverage-2026-11-25.md` and `docs/coverage-2026-11-23.md`,
-which stay in place as history.
+which stay in place as history. Regenerated 08-12-2026 with the fixed tool
+(446de0d: sends by message name are counted) and with run 31's logcats; the
+first version (02bbc78) missed the name-based sends.
+
+**What is hand-written.** `tools.coverage --out` writes the whole file, so a
+re-run overwrites everything. Hand-written: this title block, "Method",
+"Counts" (moved up from the tool's last section, figures unchanged), and the
+four sections after the tool's "Runtime" list ("Name-based sends with no
+msgIDMap entry" to "Runtime over runs 14-31"). Everything from "Every
+client-sent id" to "Runtime: sent without an answer key" is the tool's output
+unchanged (its `# Client-sent request ids` heading renamed). On a re-run, put
+the tool's output between the hand sections again.
 
 ## Method
 
@@ -11,33 +22,25 @@ which stay in place as history.
   (Python 3.14.3). The tool builds its handler registry on its own empty temp db;
   since 4002e4e it has no `--db`, so no player db was opened or copied (the plan's
   scratch copy of `data/player.db.pre-w16-acc` is no longer needed).
-- HEAD: `3ee1654b2ae210e5a39f438446189c63e42c032a` (branch `plan-b2-wave16`,
-  "merge: Wave 16 B5 protocol coverage tool").
+- HEAD: `88112e829c07b6d6516b910d63b13f0ff6de0ccd` (branch `plan-b2-wave16`,
+  "docs(b2): acceptance run 31, Wave 16 client sweep, island-war nits and chores").
 - Stock: `.stock/assets/scripts` (Lua), `.stock/assets/res/utils/net/msgIDMap.lua` (names).
 - Run folders scanned for `logcat*.txt`: C:/tmp/loa-run14, loa-run15, loa-run16,
   loa-run18, loa-run19, loa-run21, loa-run22, loa-run22a, loa-run23, loa-run23a,
   loa-run24, loa-run24a, loa-run25, loa-run25a, loa-run26, loa-run26a, loa-run27,
-  loa-run27a, loa-run28, loa-run28a, loa-run29, loa-run29b, loa-run30a, loa-run31a.
-- Run 31 was in progress: its folder `C:/tmp/loa-run31` was created (17:46) just
-  after the scan, held no `logcat*.txt` at that time, and is **not** in the list
-  above. Run 31a (the A1 probes) is included.
-- The tool's Markdown follows below unchanged, except that its "Counts" block is
-  moved up here; the notes on the registered-but-not-sent ids and on the runtime
-  list are added by hand.
+  loa-run27a, loa-run28, loa-run28a, loa-run29, loa-run29b, loa-run30a, loa-run31,
+  loa-run31a.
 
 ## Counts
 
-- sent: 429
-- registered: 358 (handled 327, placeholder 31)
+- sent: 443
+- registered: 372 (handled 339, placeholder 33)
 - unregistered: 71 (zero-stub 67, silent 4)
 - unregistered with a reason: 71
 - unregistered without a reason: 0
 - referenced, sender indirect: 6
-- registered but not sent: 20
+- registered but not sent: 6
 - runtime sent without an answer: 3
-
-378 registered handler keys = 358 registered and statically sent + 20 registered
-but not sent.
 
 ## Every client-sent id
 
@@ -60,8 +63,10 @@ but not sent.
 | `5_2027` | ChangeAvatarReq | handled | player | `app/game/view/ui/myGroupInfo/GruopInfoCtr.lua:147` |
 | `5_2029` | ChangeNicknameReq | handled | player | `app/game/view/ui/myGroupInfo/GruopInfoCtr.lua:142` |
 | `5_2033` | QuerySimplePlayerReq | handled | otherplayer | `app/game/view/ui/challenge/ChallengeRoleDetailInfo.lua:60` |
+| `5_2037` | ExchangePackageReq | placeholder | activity: O-R-6: server-run activity, answers closed | `app/game/view/ui/ConfirmPanel.lua:140` |
 | `5_2039` | SyncRedPointReq | handled | memory | `app/game/view/ui/mainUI/GameToolsBtnPanel.lua:102` |
 | `5_2041` | SaveGuideIdReq | handled | guide | `app/game/manager/NewGuideManager.lua:234` |
+| `5_2043` | LoginAwardReq | handled | checkin | `app/game/view/ui/seven/SevenCell.lua:74` |
 | `5_2077` | LadderPlayerSimpleInfoReq | handled | otherplayer | `app/game/view/ui/guildGve/rank/GveRankRight.lua:268` |
 | `5_2079` | RedEnvelopeActivityInfoReq | zero-stub | out of scope: O-R-11 (red envelopes, window never opens) | `app/game/view/ui/redpack/SendRedPackPanel.lua:108` |
 | `5_2081` | SendRedEnvelopeReq | zero-stub | out of scope: O-R-11 (red envelopes, window never opens) | `app/game/view/ui/redpack/SendRedPackRender.lua:154` |
@@ -76,6 +81,7 @@ but not sent.
 | `5_2109` | HeroQualityUpReq | handled | hero | `app/game/view/ui/roleUI/RoleUICtr.lua:179` |
 | `5_2111` | ItemCompositeReq | handled | hero | `app/game/view/ui/bag/BagComposePanel.lua:240` |
 | `5_2117` | TrainQualityUpReq | handled | train | `app/game/view/ui/train/TrainCtr.lua:345` |
+| `5_2119` | TrainUseReq | handled | train | `app/game/view/ui/train/TrainCtr.lua:106` |
 | `5_2121` | GachaInfoReq | handled | gacha | `app/game/type/FunctionType.lua:1305` |
 | `5_2123` | GachaReq | handled | gacha | `app/game/view/ui/tavern/fg/TavernFace.lua:248` |
 | `5_2125` | TrainSpeedUpReq | handled | train | `app/game/view/ui/train/TrainCtr.lua:462` |
@@ -86,6 +92,8 @@ but not sent.
 | `5_2135` | BuyMerchandiseReq | handled | shop | `app/game/view/ui/discountShopUI/DiscountItemInfo.lua:441` |
 | `5_2137` | SellItemReq | handled | bag | `app/game/view/ui/bag/BagCtr.lua:67` |
 | `5_2139` | QueryTrainInfoReq | handled | train | `app/game/view/ui/train/TrainCache.lua:111` |
+| `5_2141` | BuyEnergyReq | handled | buy | `app/game/view/ui/StrengthUI.lua:296` |
+| `5_2143` | BuyGoldReq | handled | buy | `app/game/view/ui/DigUI.lua:629` |
 | `5_2145` | QueryBuyEnergyReq | handled | buy | `app/game/type/FunctionType.lua:1391` |
 | `5_2147` | QueryBuyGoldReq | handled | buy | `app/game/type/FunctionType.lua:1329` |
 | `5_2149` | SellAllGoldStockReq | handled | bag | `app/game/view/ui/normalShop/BargainPanel.lua:130` |
@@ -94,7 +102,12 @@ but not sent.
 | `5_2165` | BuyXpItemReq | handled | train | `app/game/view/ui/train/TrainBuyItemPanel.lua:268` |
 | `5_2167` | GiftEverydayDrawReq | placeholder | activity: O-R-6: server-run activity, answers closed | `app/game/view/scenes/MainScene.lua:307` |
 | `5_2169` | QueryAvatarListReq | handled | player | `app/game/view/ui/myGroupInfo/GruopInfoCtr.lua:26` |
+| `5_2201` | LevelIntoReq | handled | level | `app/game/view/ui/level/fg/LevelNext.lua:131` |
 | `5_2203` | LevelOutReq | handled | level | `app/game/view/scenes/battleScene/type/BattleFactoryLevel.lua:387` |
+| `5_2205` | LevelCleanReq | handled | level | `app/game/view/ui/des/DesSweepPanel.lua:502` |
+| `5_2207` | LevelResetReq | handled | level | `app/game/view/ui/des/DesBuyPanel.lua:223` |
+| `5_2209` | LevelChapterPrizeReq | handled | level | `app/game/view/ui/level/fg/box/LevelBoxStarPanel.lua:127` |
+| `5_2213` | GoldTrailsInfoReq | handled | goldtrial | `app/game/view/ui/CoinLine.lua:168` |
 | `5_2215` | GoldTrailsResultReq | handled | goldtrial | `app/game/view/scenes/battleScene/type/BattleFactoryCoinTry.lua:205` |
 | `5_2217` | GoldTrailsPrizeReq | handled | goldtrial | `app/game/view/ui/goldTry/GoldTryAwardItem.lua:103` |
 | `5_2223` | MailReceiveReq | handled | mail | `app/game/type/FunctionType.lua:1381` |
@@ -111,6 +124,7 @@ but not sent.
 | `5_2321` | GetActivityAwardReq | placeholder | activity: O-R-6: server-run activity, answers closed | `app/game/view/ui/angelPeng/AngelPengAwardPanel.lua:171` |
 | `5_2323` | UpgradeAngelSpellReq | handled | angel | `app/game/view/ui/angel/AngelSkill.lua:73` |
 | `5_2327` | QuerySelfTeamReq | handled | team | `app/game/type/FunctionType.lua:1133` |
+| `5_2329` | FirstRechargeRewardReq | placeholder | activity: O-R-6: server-run activity, answers closed | `app/game/view/ui/FirstRechargeUI.lua:146` |
 | `5_2331` | HerotrialsInfoReq | handled | herotrial | `app/game/type/FunctionType.lua:1310` |
 | `5_2333` | HerotrialsBattleReq | handled | herotrial | `app/game/view/ui/HeroTryLine.lua:192` |
 | `5_2335` | HerotrialsBattleResultReq | handled | herotrial | `app/game/view/scenes/battleScene/type/BattleFactoryHeroTry.lua:186` |
@@ -349,6 +363,9 @@ but not sent.
 | `8_2525` | AngeltrialsEndBuyTreasureReq | handled | angeltrial | `app/game/view/ui/angelTry/angelTrainScene/AngelTrainSecretGemPanel.lua:56` |
 | `8_2527` | AngeltrialsCrashLevelReq | handled | angeltrial | `app/game/view/ui/angelTry/angelTrainScene/AngelTrainFastBattleDialog.lua:122` |
 | `9_3115` | - | silent | unreachable: no msgIDMap.lua entry, nothing leaves the client | `app/game/view/scenes/battleScene/type/BattleFactoryKFArena.lua:68` |
+| `11_2001` | TalkSpeakReq | handled | chat | `app/game/view/ui/chatRoom/ChatRoom.lua:588` |
+| `11_2005` | QueryTalkDataReq | handled | chat | `app/game/view/ui/chatRoom/ChatRoom.lua:1291` |
+| `11_2009` | QueryHistoryTalkReq | handled | chat | `app/game/view/ui/mainUI/GameMainChatPanel.lua:87` |
 | `11_2019` | TalkIgnoreLevelReq | handled | chat | `app/game/view/ui/chatRoom/SettingView.lua:127` |
 | `134_2001` | BugReportReq | silent | out of scope: O-R-8 (client error upload, O-W16-2 default off) | `app/GameGlobal.lua:201` |
 | `148_2001` | GuildwarQueueReq | zero-stub | unreachable: old island war, no stock path (O-R-10, Wave 15) | `app/game/type/FunctionType.lua:1798` |
@@ -494,61 +511,76 @@ Handlers no static send names; `accounted by` shows the indirect pass or activit
 
 | id | name | module | accounted by |
 |---|---|---|---|
-| `5_2037` | ExchangePackageReq | activity | CLOSED_IDS |
-| `5_2043` | LoginAwardReq | checkin | - |
-| `5_2119` | TrainUseReq | train | - |
-| `5_2141` | BuyEnergyReq | buy | - |
-| `5_2143` | BuyGoldReq | buy | - |
-| `5_2201` | LevelIntoReq | level | - |
-| `5_2205` | LevelCleanReq | level | - |
-| `5_2207` | LevelResetReq | level | - |
-| `5_2209` | LevelChapterPrizeReq | level | - |
-| `5_2213` | GoldTrailsInfoReq | goldtrial | - |
-| `5_2329` | FirstRechargeRewardReq | activity | CLOSED_IDS |
 | `5_2605` | FriendAddReq | friends | indirect `app/game/view/ui/FriendsChatUI.lua:251` |
 | `5_2617` | FriendCancelApplyReq | friends | indirect `app/game/view/ui/FriendsChatUI.lua:255` |
 | `5_2909` | AngelGloryQueryReq | angelglory | - |
 | `7_3009` | ArenaAdjustRoleReq | arena | indirect `app/game/view/ui/ArenaLine.lua:140` |
 | `7_3023` | ArenaQuerySelfRankReq | arena | indirect `app/game/view/ui/tryTypeSelect/TryTypeHelpPanel.lua:45` |
 | `8_2519` | AngeltrialsSelfRankReq | angeltrial | indirect `app/game/view/ui/tryTypeSelect/TryTypeHelpPanel.lua:45` |
-| `11_2001` | TalkSpeakReq | chat | - |
-| `11_2005` | QueryTalkDataReq | chat | - |
-| `11_2009` | QueryHistoryTalkReq | chat | - |
-
-### How the 13 unaccounted ids are sent
-
-Twelve of the 13 ids marked `-` above are sent by **message name**, not by the
-`"N_M"` id string the scanner looks for (`g_socketManager:sendMsg("<Name>Req", ...)`
-resolves the name through msgIDMap). So "sent: 429" undercounts by at least these
-twelve. Each line below is live code (checked with the tool's own comment stripper);
-paths are under `.stock/assets/scripts/app/game/view/ui/`.
-
-- `5_2043` LoginAwardReq: `seven/SevenCell.lua:74` (`sendMsg("LoginAwardReq", ...)`).
-- `5_2119` TrainUseReq: `train/TrainCtr.lua:106`.
-- `5_2141` BuyEnergyReq: `StrengthUI.lua:296`.
-- `5_2143` BuyGoldReq: `DigUI.lua:629` (also :670, :684).
-- `5_2201` LevelIntoReq: `LevelLine.lua:76` (also `level/fg/LevelNext.lua:131`).
-- `5_2205` LevelCleanReq: `des/DesSweepPanel.lua:502`.
-- `5_2207` LevelResetReq: `des/DesBuyPanel.lua:223` (through `g_socketListener:sendMsg`).
-- `5_2209` LevelChapterPrizeReq: `level/fg/box/LevelBoxStarPanel.lua:127`.
-- `5_2213` GoldTrailsInfoReq: `CoinLine.lua:168` (also :218).
-- `5_2909` AngelGloryQueryReq: sender not found by grep (neither the id nor the
-  name appears in any Lua outside msgIDMap; `server/modules/angelglory.py:32`
-  records the same).
-- `11_2001` TalkSpeakReq: `chatRoom/ChatRoom.lua:588` (also :649, :686).
-- `11_2005` QueryTalkDataReq: `chatRoom/ChatRoom.lua:1291`.
-- `11_2009` QueryHistoryTalkReq: `mainUI/GameMainChatPanel.lua:87` (also :88).
 
 ## Runtime: sent without an answer key
 
-Run folders: C:/tmp/loa-run14, C:/tmp/loa-run15, C:/tmp/loa-run16, C:/tmp/loa-run18, C:/tmp/loa-run19, C:/tmp/loa-run21, C:/tmp/loa-run22, C:/tmp/loa-run22a, C:/tmp/loa-run23, C:/tmp/loa-run23a, C:/tmp/loa-run24, C:/tmp/loa-run24a, C:/tmp/loa-run25, C:/tmp/loa-run25a, C:/tmp/loa-run26, C:/tmp/loa-run26a, C:/tmp/loa-run27, C:/tmp/loa-run27a, C:/tmp/loa-run28, C:/tmp/loa-run28a, C:/tmp/loa-run29, C:/tmp/loa-run29b, C:/tmp/loa-run30a, C:/tmp/loa-run31a
+Run folders: C:/tmp/loa-run14, C:/tmp/loa-run15, C:/tmp/loa-run16, C:/tmp/loa-run18, C:/tmp/loa-run19, C:/tmp/loa-run21, C:/tmp/loa-run22, C:/tmp/loa-run22a, C:/tmp/loa-run23, C:/tmp/loa-run23a, C:/tmp/loa-run24, C:/tmp/loa-run24a, C:/tmp/loa-run25, C:/tmp/loa-run25a, C:/tmp/loa-run26, C:/tmp/loa-run26a, C:/tmp/loa-run27, C:/tmp/loa-run27a, C:/tmp/loa-run28, C:/tmp/loa-run28a, C:/tmp/loa-run29, C:/tmp/loa-run29b, C:/tmp/loa-run30a, C:/tmp/loa-run31, C:/tmp/loa-run31a
 
 - `5_2039` SyncRedPointReq
 - `134_2001` BugReportReq
 - `150_2059` SpardaRedPointReq
 
-Expected: `5_2039` SyncRedPointReq and `150_2059` SpardaRedPointReq, both
-without a Res (no answer exists to send). The third entry, `134_2001`
-BugReportReq, is the client's error upload: unregistered by decision (O-R-8,
-O-W16-2 default off, see its row above), so no answer is expected either. It
-appears in `C:/tmp/loa-run22a/logcat-r1-friends.txt` and `logcat-r2-trial.txt`.
+## Name-based sends with no msgIDMap entry
+
+Read from the code, not tested at runtime. The client also calls `sendMsg` with
+12 message names that have no entry in its own `msgIDMap.lua`. The name cannot
+be mapped to an id, so nothing leaves the client and the server never sees these
+requests; they have no id and are not counted in "sent" above. Found by matching
+every live (comment-stripped, the tool's `_strip_comments`) `sendMsg(` /
+`requestServerInfo(` with a quoted first argument under `.stock/assets/scripts`
+whose string is neither an `N_M` id nor a msgIDMap name. Paths are under
+`.stock/assets/scripts/`; the count is the number of live call sites.
+
+| name | first sender | calls |
+|---|---|---|
+| `Usertrace(Req` | `app/game/manager/SystemCheckPointManager.lua:111` | 1 |
+| `BattlefieldBuyFightReq` | `app/game/view/ui/kfArena/KFArenaBottomPanel.lua:244` | 1 |
+| `BattlefieldFightBeginReq` | `app/game/view/ui/KFLine.lua:172` | 2 |
+| `BattlefieldGetEnemyReq` | `app/game/view/ui/kfArena/KFArenaHeroInfoBox.lua:67` | 1 |
+| `BattlefieldMedalPrizeReq` | `app/game/view/ui/kfArena/KFArenaXZPageCell.lua:96` | 1 |
+| `BattlefieldQryFightReq` | `app/game/view/ui/kfArena/KFArenaTopPanel.lua:252` | 1 |
+| `BattlefieldQueryReq` | `app/game/type/FunctionType.lua:1364` | 2 |
+| `BattlefieldResetCdReq` | `app/game/view/ui/kfArena/KFArenaHeroInfoBox.lua:100` | 1 |
+| `HeroCallbackReq` | `app/game/view/ui/kfArena/KFArenaRentHeroPanel.lua:673` | 1 |
+| `HeroRentOutReq` | `app/game/view/ui/kfArena/KFArenaRentHeroPanel.lua:581` | 2 |
+| `QueryHeroMarketReq` | `app/game/view/ui/kfArena/KFArenaTopPanel.lua:258` | 1 |
+| `RefreshMercenariesReq` | `app/game/view/ui/kfArena/KFArenaHireHeroPanel.lua:176` | 1 |
+
+- `Usertrace(Req` is a typo in the client itself (the stray `(` inside the
+  string); the new-player checkpoint trace never leaves the client.
+- The other eleven belong to the cross-server arena (`kfArena`, `KFLine`).
+  msgIDMap has other `Battlefield*` names (the `149_*` team requests), but none
+  of these eleven.
+
+## 5_2909 AngelGloryQueryReq: registered, no sender
+
+`5_2909` has a handler (`server/modules/angelglory.py`) but no sender in the
+client: neither the id nor the name `AngelGloryQueryReq` appears in any live Lua
+outside `msgIDMap.lua` (the `AngelGlory*` hits in `angel/AngelShengHui*.lua` are
+comments quoting the proto). It is the only "registered but not sent" row above
+that neither the indirect pass nor `activity.CLOSED_IDS` accounts for. The other
+five are the indirect-sender ids. 372 registered and sent + 6 registered but
+not sent = 378 handler keys.
+
+## 134_2001 BugReportReq: off by decision
+
+`134_2001` is the client's error upload (`app/GameGlobal.lua:201`). It stays
+unregistered by owner decision O-W16-2 (default off; O-R-8), so it is `silent`
+in the table and no answer is expected. At runtime it appears only in
+`C:/tmp/loa-run22a/logcat-r1-friends.txt` and `logcat-r2-trial.txt` (the
+client's "ERROR report server" path, `GameGlobal.lua:198-201`). That is why the tool's runtime
+list above has three entries.
+
+## Runtime over runs 14-31
+
+Over runs 14-31 the only ids sent without an answer, apart from the
+deliberately off `134_2001`, are `5_2039` SyncRedPointReq and `150_2059`
+SpardaRedPointReq. Neither has a Res in msgIDMap, so there is no answer to
+send. Run 31 confirms it on its own: `C:/tmp/loa-run31/unans-31.txt` reads
+"41 ids sent; without an answer key: ['150_2059', '5_2039']".
