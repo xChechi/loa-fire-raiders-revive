@@ -135,6 +135,87 @@ def test_use_refused_327942_when_short(reg, world) -> None:
     assert session.outbox == []
 
 
+# Class 97 recharge voucher (Wave 18 B2, O-W18-1): 30000154 arg0 30 -> mall
+# 100997 (type 9, price 30).xp 9000 VIP exp each. The client sends amount 1
+# (BagLeftPanel.lua:595-596 skips BagUsePanel; BagUI.lua:379-381).
+VOUCHER = 30000154
+
+
+def _vip(conn, pid) -> tuple[int, int]:
+    row = _player(conn, pid)
+    return int(row["vip"]), int(row["vip_xp"])
+
+
+def test_use_voucher_30_adds_9000_vip_xp_and_no_diamonds(reg, world) -> None:
+    conn, pid, handlers, session = world
+    grant_item(conn, pid, VOUCHER, 2)
+    res = _call(reg, handlers, session, 2131, item=VOUCHER, amount=1)
+    assert (res.status, res.amount, len(res.prizes)) == (0, 1, 0)
+    assert _vip(conn, pid) == (0, 9000)
+    assert int(_player(conn, pid)["diamond"]) == 18888
+    assert _items(conn, pid) == {VOUCHER: 1}
+    assert [list(m.data) for m in _notes(session, 4)] == [[float(VOUCHER), 1.0]]
+    res.SerializeToString()
+
+
+def test_use_three_vouchers_adds_27000(reg, world) -> None:
+    conn, pid, handlers, session = world
+    grant_item(conn, pid, VOUCHER, 3)
+    res = _call(reg, handlers, session, 2131, item=VOUCHER, amount=3)
+    assert (res.status, res.amount) == (0, 3)
+    assert _vip(conn, pid) == (1, 27000)
+    assert _items(conn, pid) == {}
+    assert [list(m.data) for m in _notes(session, 4)] == [[float(VOUCHER), 0.0]]
+
+
+def test_voucher_crossing_18000_pushes_vip_1(reg, world) -> None:
+    conn, pid, handlers, session = world
+    conn.execute("UPDATE players SET vip_xp = 9000 WHERE id = ?", (pid,))
+    conn.commit()
+    grant_item(conn, pid, VOUCHER, 1)
+    assert _call(reg, handlers, session, 2131, item=VOUCHER, amount=1).status == 0
+    assert _vip(conn, pid) == (1, 18000)
+    assert [list(m.data) for m in _notes(session, 1)] == [[1.0, 18000.0]]
+    assert len([m for (_s, c, m) in session.outbox if c == 2046]) == 1
+
+
+def test_voucher_refused_327942_when_short(reg, world) -> None:
+    conn, pid, handlers, session = world
+    grant_item(conn, pid, VOUCHER, 1)
+    for amount in (2, 0):
+        res = _call(reg, handlers, session, 2131, item=VOUCHER, amount=amount)
+        assert res.status == 327942
+    assert _vip(conn, pid) == (0, 0)
+    assert _items(conn, pid) == {VOUCHER: 1}
+    assert session.outbox == []
+
+
+def test_failed_voucher_use_rolls_back(reg, world, monkeypatch) -> None:
+    conn, pid, handlers, session = world
+    grant_item(conn, pid, VOUCHER, 2)
+    session.outbox.append((5, 9999, "queued before"))
+
+    def boom(*_a, **_k):
+        raise RuntimeError("forced failure after take_item")
+
+    monkeypatch.setattr(bag.vip, "settle", boom)
+    with pytest.raises(RuntimeError):
+        _call(reg, handlers, session, 2131, item=VOUCHER, amount=1)
+    assert _items(conn, pid) == {VOUCHER: 2}
+    assert _vip(conn, pid) == (0, 0)
+    assert session.outbox == [(5, 9999, "queued before")]
+
+
+def test_vip_card_class98_still_refused_327948(reg, world) -> None:
+    conn, pid, handlers, session = world
+    grant_item(conn, pid, 101, 1)
+    res = _call(reg, handlers, session, 2131, item=101, amount=1)
+    assert res.status == 327948
+    assert _items(conn, pid) == {101: 1}
+    assert _vip(conn, pid) == (0, 0)
+    assert session.outbox == []
+
+
 def test_item_buy_charges_rate(reg, world) -> None:
     conn, pid, handlers, session = world
     req = reg.message_class("ItemBuyReq")()

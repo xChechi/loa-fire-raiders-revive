@@ -32,10 +32,14 @@ Using. The bag shows a "use" button per item_info.class (BagLeftPanel.lua:
   - 199 goddess lottery box: arg0 0, prizes are real-world goods.
   - 102 gingerbread: arg0 drop id, arg1 a gacha cooldown cut in seconds.
 
-  Only class 45 has its whole effect fixed by item_info columns, so it is the
-  one implemented. Every other class is refused with 327948 未知的道具类型 and
-  nothing is written. The arg1 ceiling of 1150/1160 is not enforced: no
-  status code says "level too high" for an item.
+  Class 45 and class 97 are implemented. Class 97 (Wave 18 B2, O-W18-1)
+  credits vip.voucher_xp VIP exp per voucher and no diamonds; the client skips
+  BagUsePanel for it and sends amount 1 (BagLeftPanel.lua:595-596,
+  BagUI.lua:379-381), and floats 使用成功 on a reply with no prizes
+  (BagCtr.lua:49-58). Class 98 stays refused (O-W18-11). Every other class is
+  refused with 327948 未知的道具类型 and nothing is written. The arg1 ceiling
+  of 1150/1160 is not enforced: no status code says "level too high" for an
+  item.
 
 Item purchase (ItemBuyPanel.lua:89-112,158-171): the client prices an item at
 item_buy_info.rate diamonds per unit, matched on (category, refer). ItemBuyRes
@@ -52,7 +56,7 @@ import time
 
 from server import db
 from server.config import Config
-from server.modules import notify
+from server.modules import notify, vip
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -64,6 +68,7 @@ STATUS_NOT_ENOUGH_ITEMS = 327942   # language.db 没有足够道具
 STATUS_UNKNOWN_ITEM_TYPE = 327948  # language.db 未知的道具类型
 
 CLASS_PLAYER_XP = 45
+CLASS_RECHARGE_VOUCHER = 97  # item_info class 97 充值道具 (O-W18-1)
 CLASS_JUNK = 90          # AllShopUI.lua:1108 "class==90"
 CATEGORY_PLAYER_XP = 11  # ClientPlayer.PLAYER_EXP_TYPE
 CATEGORY_ITEM = 20       # ClientPlayer.ITEM_TYPE
@@ -151,6 +156,8 @@ def handlers(
         entry, amount = int(req.item), int(req.amount)
         info = cfg.item(entry)
         item_class = int(info["class"] or 0) if info is not None else 0
+        if item_class == CLASS_RECHARGE_VOUCHER:
+            return _use_voucher(session, name, pid, entry, amount, info)
         if item_class != CLASS_PLAYER_XP:
             log.info("use %dx %d (class %d) by player %d refused %d: class not"
                      " implemented", amount, entry, item_class, pid,
@@ -179,6 +186,30 @@ def handlers(
         fill_required(res)
         log.info("player %d used %dx %d for %d player xp", pid, amount, entry, xp)
         return res
+
+    def _use_voucher(session: Session, name: str, pid: int, entry: int,
+                     amount: int, info):
+        if amount <= 0 or _have(pid, entry) < amount:
+            log.info("use %dx voucher %d by player %d refused %d", amount, entry,
+                     pid, STATUS_NOT_ENOUGH_ITEMS)
+            return _res(name, status=STATUS_NOT_ENOUGH_ITEMS, amount=amount)
+        xp = vip.voucher_xp(cfg, info) * amount
+        mark = len(session.outbox)
+        try:
+            left = db.take_item(conn, pid, entry, amount, commit=False)
+            conn.execute("UPDATE players SET vip_xp = vip_xp + ? WHERE id = ?",
+                         (xp, pid))
+            level, total = vip.settle(conn, pid, commit=False)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        notify.items_changed(registry, session, [(entry, left)])
+        vip.announce(registry, cfg, session, level, total)
+        log.info("player %d used %dx voucher %d for %d VIP exp (VIP %d, vip_xp %d)",
+                 pid, amount, entry, xp, level, total)
+        return _res(name, status=STATUS_OK, amount=amount)
 
     def item_buy(session: Session, req):
         name = "ItemBuyRes"
