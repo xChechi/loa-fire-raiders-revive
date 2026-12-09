@@ -87,6 +87,7 @@ def test_todays_stable_within_the_day_and_turn_at_0500(cfg) -> None:
     assert divination.todays(cfg, datetime(2026, 11, 25, 23, 59).timestamp()) == day1
     assert divination.todays(cfg, datetime(2026, 11, 26, 4, 59).timestamp()) == day1
     day2 = divination.todays(cfg, datetime(2026, 11, 26, 5, 0).timestamp())
+    assert day2 != day1                             # the 05:00 turn (no collision on these days)
     assert divination.todays(cfg, datetime(2026, 11, 26, 18, 0).timestamp()) == day2
     days = {tuple(divination.todays(cfg, DAY1_10AM + d * 86400)) for d in range(10)}
     assert len(days) > 1
@@ -171,16 +172,32 @@ def test_an_unknown_type_raises(cfg, monkeypatch) -> None:
 
 
 def test_every_pool_row_maps_to_a_grantable_prize(cfg, tmp_path) -> None:
-    prizes = []
-    for group, rows in _pool(cfg).items():
-        for index in range(len(rows)):
-            rolled = divination.roll(cfg, DAY1_10AM, _Forced(cfg, {group: index}))
-            prizes += [(d.category, d.refer, d.amount) for d in rolled]
+    """Each row on its own: forced, mapped as O-W19-4 says, and granted on an
+    empty player (rolled back after each row)."""
+    slots = divination.todays(cfg, DAY1_10AM)
     conn = connect(tmp_path / "player.db")
     pid = create_player(conn, "qa", "qa", guide_id=0)
-    out = item.grant_prizes(conn, cfg, pid, prizes, commit=False)
-    conn.rollback()
-    assert out["items"] or out["heroes"]
+    checked = 0
+    for position, (group, rows) in enumerate(sorted(_pool(cfg).items())):
+        for index, row in enumerate(rows):
+            drop = divination.roll(cfg, DAY1_10AM, _Forced(cfg, {group: index}))[position]
+            kind, k, amount = int(row["type"]), int(row["item_id"]), int(row["amount"])
+            if kind == 20:
+                expected = (20, k, amount)
+            elif kind == 200:
+                expected = (20, int(cfg.hero(slots[k - 1])["item"]), amount)
+            else:
+                assert kind == 300, row["id"]
+                expected = (30, slots[k - 1], 1)
+            assert (drop.category, drop.refer, drop.amount) == expected, row["id"]
+            out = item.grant_prizes(conn, cfg, pid, [expected], commit=False)
+            if expected[0] == 30:
+                assert len(out["heroes"]) == 1, row["id"]
+            else:
+                assert (expected[1], expected[2]) in out["items"], row["id"]
+            conn.rollback()
+            checked += 1
+    assert checked == 89
 
 
 def test_module_imports_in_a_fresh_interpreter() -> None:

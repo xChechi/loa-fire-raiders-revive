@@ -836,15 +836,18 @@ def test_failed_divination_rolls_back(reg, cfg, settings, monkeypatch) -> None:
     conn, pid, handlers, session = _divine_world(reg, cfg, settings, vip=20,
                                                  vip_xp=vip.VIP_EXP[20])
     before = _snapshot(conn, pid)
+    sentinel = (0, 0, "queued before the draw")
+    session.outbox.append(sentinel)                 # mark = 1
 
     def boom(*a, **k):
+        session.queue(5, 2008, "queued inside the transaction")
         raise RuntimeError("take_item failed")
 
     monkeypatch.setattr(db, "take_item", boom)
     with pytest.raises(RuntimeError, match="take_item failed"):
         _draw(reg, handlers, session, DIVINE)
     assert _snapshot(conn, pid) == before            # vip 20 kept: settle rolled back
-    assert session.outbox == []
+    assert session.outbox == [sentinel]
 
 
 def test_failed_divination_in_events_bump_rolls_back(reg, cfg, settings, monkeypatch) -> None:
@@ -853,15 +856,84 @@ def test_failed_divination_in_events_bump_rolls_back(reg, cfg, settings, monkeyp
     conn, pid, handlers, session = _divine_world(reg, cfg, settings, level=30)
     events.refresh(conn, cfg, reg, None, pid, now=DAY1_10AM)  # daily rows exist
     before = _snapshot(conn, pid)
+    sentinel = (0, 0, "queued before the draw")
+    session.outbox.append(sentinel)                 # mark = 1
     real = events.bump
+    grown = []
 
     def bump_then_boom(*a, **k):
         real(*a, **k)
+        grown.append(len(session.outbox))
         raise RuntimeError("bump failed")
 
     monkeypatch.setattr(events, "bump", bump_then_boom)
     with pytest.raises(RuntimeError, match="bump failed"):
         _draw(reg, handlers, session, DIVINE)
+    assert grown and grown[0] > 1                   # bump queued its task notify
     assert _snapshot(conn, pid) == before
     assert _item(conn, pid, 98) == 3
-    assert session.outbox == []
+    assert session.outbox == [sentinel]
+
+
+def test_a_failed_refresh_after_the_commit_only_logs(reg, cfg, settings, monkeypatch) -> None:
+    """events.refresh runs after the commit: its failure is logged, the draw
+    stays committed and the Res still goes out."""
+    from server.modules import events
+
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings)
+
+    def boom(*a, **k):
+        raise RuntimeError("refresh failed")
+
+    monkeypatch.setattr(events, "refresh", boom)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0 and len(res.items) == 6
+    conn.rollback()                                 # nothing pending may vanish
+    assert _item(conn, pid, 98) == 2
+    granted = [(e.category, e.refer) for e in res.items]
+    owned_items = {int(i["entry"]) for i in items_of(conn, pid)}
+    owned_heroes = {int(h["entry"]) for h in heroes_of(conn, pid)}
+    for category, refer in granted:
+        assert refer in (owned_items if category == 20 else owned_heroes)
+
+
+class _ForcedRng:
+    """randrange lands on the row at `picks[group]` (id order) in each
+    gacha_soul_drop group; other groups pay their first row."""
+
+    def __init__(self, cfg, picks):
+        groups = {}
+        for r in cfg.conn("gacha_soul_drop").execute(
+            "SELECT * FROM gacha_soul_drop ORDER BY `group`, id"
+        ):
+            groups.setdefault(int(r["group"]), []).append(r)
+        self.groups = groups
+        self.offsets = [
+            sum(int(r["weight"]) for r in rows[:picks.get(g, 0)])
+            for g, rows in sorted(groups.items())
+        ]
+
+    def randrange(self, total):
+        return self.offsets.pop(0)
+
+
+def test_an_owned_type_300_hero_is_flagged_on_its_own_entry(reg, cfg, settings) -> None:
+    """The conversion flag lands on the GachaRes entry of the type-300 prize:
+    rolled, grant_prizes' checked list and to_prize_entries share indices."""
+    from server.db import grant_hero
+    from server.modules import divination
+
+    probe = _ForcedRng(cfg, {})
+    index, row = next(
+        (i, r) for i, r in enumerate(probe.groups[20000]) if int(r["type"]) == 300
+    )
+    hero = divination.todays(cfg, DAY1_10AM)[int(row["item_id"]) - 1]
+    conn, pid, handlers, session = _divine_world(
+        reg, cfg, settings, rng=_ForcedRng(cfg, {20000: index})
+    )
+    grant_hero(conn, pid, hero, 10)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    assert (res.items[1].category, res.items[1].refer, res.items[1].extra.type) == (30, hero, 1)
+    assert [e.extra.type for i, e in enumerate(res.items) if i != 1] == [0] * 5
+    assert [int(h["entry"]) for h in heroes_of(conn, pid)] == [hero]
