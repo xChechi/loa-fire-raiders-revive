@@ -238,8 +238,18 @@ def _at_vip(conn, pid, level, **cols) -> None:
     _set(conn, pid, vip=level, vip_xp=vip.VIP_EXP[level - 1] if level else 0, **cols)
 
 
-def _boom(*a, **k):
-    raise RuntimeError("grant_prizes failed")
+def _grant_push_then_fail(monkeypatch, reg, session) -> None:
+    """item.grant_prizes really grants, a push is queued, then it raises: the
+    handler must discard both the writes and the push."""
+    real = item.grant_prizes
+
+    def boom(*a, **k):
+        real(*a, **k)
+        notify.player_changed(reg, session, {"gold": 1})
+        assert len(session.outbox) == 2
+        raise RuntimeError("grant_prizes failed")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
 
 
 def test_handlers_answer_the_three_requests(hs) -> None:
@@ -306,7 +316,7 @@ def test_failed_value_pack_rolls_back(reg, hs, session, conn, pid, monkeypatch) 
     _set(conn, pid, vip=0, vip_xp=vip.VIP_EXP[0], diamond=10)   # settles to VIP 1 inside
     before = tuple(_row(conn, pid))
     session.outbox.append((1, 1, None))
-    monkeypatch.setattr(item, "grant_prizes", _boom)
+    _grant_push_then_fail(monkeypatch, reg, session)
     with pytest.raises(RuntimeError):
         _call(reg, hs, session, VALUE, vip=1)
     assert tuple(_row(conn, pid)) == before
@@ -388,6 +398,10 @@ def test_weekly_next_week_buys_again(reg, hs, session, conn, pid, clock) -> None
     _at_vip(conn, pid, 12, diamond=200000)
     _call(reg, hs, session, WEEKLY, vip=12)
     assert session.reply_status == 0
+    clock.now = NEXT_MONDAY - 1                 # Monday 04:59:59: still the old week
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 338014
+    assert _row(conn, pid)["vip_gift_week"] == breakthrough.week_key(WEDNESDAY)
     clock.now = NEXT_MONDAY
     _call(reg, hs, session, WEEKLY, vip=12)
     assert session.reply_status == 0
@@ -409,7 +423,7 @@ def test_failed_weekly_buy_rolls_back(reg, hs, session, conn, pid, monkeypatch) 
          vip_gift_week="2026-11-30", vip_gift_flags=1 << 13)
     before = tuple(_row(conn, pid))
     session.outbox.append((1, 1, None))
-    monkeypatch.setattr(item, "grant_prizes", _boom)
+    _grant_push_then_fail(monkeypatch, reg, session)
     with pytest.raises(RuntimeError):
         _call(reg, hs, session, WEEKLY, vip=12)
     assert tuple(_row(conn, pid)) == before

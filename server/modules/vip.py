@@ -235,10 +235,10 @@ def handlers(
             return int(session.player_id)
         return int(db.find_player(conn, settings.username)["id"])
 
-    def _buy(session: Session, what: str, want: int, weekly: bool) -> int | None:
+    def _buy(session: Session, what: str, res_name: str, want: int, weekly: bool):
         """One transaction: (week roll), settle, the checks, the spend, the
-        prizes, the bit, settle; a refusal rolls back and goes in the header.
-        Returns the new bits, or None on a refusal."""
+        prizes, the bit, settle, the answer built; a refusal rolls back and goes
+        in the header. Only the pushes run after the commit."""
         pid, now = _pid(session), now_of()
         entry, column, min_vip, taken = (
             (WEEKLY_PACK, "vip_gift_flags", WEEKLY_MIN_VIP, STATUS_WEEKLY_TAKEN) if weekly
@@ -246,6 +246,7 @@ def handlers(
         )
         mark = len(session.outbox)
         try:
+            res = M(res_name)()
             if weekly:
                 roll_week(conn, pid, now, commit=False)
             level, _xp = settle(conn, pid, commit=False)
@@ -261,16 +262,20 @@ def handlers(
                 if int(row["diamond"]) < price:
                     status, why = STATUS_NO_DIAMOND, f"diamond {row['diamond']} < {price}"
             if status:
+                fill_required(res)
                 conn.rollback()
                 session.reply_status = status
                 log.info("%s for player %d refused %d: %s", what, pid, status, why)
-                return None
+                return res
             prizes = drops.as_triples(drops.roll(cfg, drop, rng))
             db.spend(conn, pid, diamond=price, commit=False)
             out = item.grant_prizes(conn, cfg, pid, prizes, energy_over_cap=True, commit=False)
             bits |= 1 << want
             conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (bits, pid))
             level, xp = settle(conn, pid, commit=False)
+            if not weekly:
+                res.flags = bits
+            fill_required(res)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -283,16 +288,11 @@ def handlers(
         announce(registry, cfg, session, level, xp)
         log.info("%s player %d bought the VIP %d pack: drop %d for %d diamonds, %s %d,"
                  " VIP %d xp %d", what, pid, want, drop, price, column, bits, level, xp)
-        return bits
+        return res
 
     # -- 5_2915 GetVipGift2Req {vip} -> {flags} ------------------------------
     def value_pack(session: Session, req):
-        res = M("GetVipGift2Res")()
-        bits = _buy(session, "5_2915", int(req.vip), weekly=False)
-        if bits is not None:
-            res.flags = bits
-        fill_required(res)
-        return res
+        return _buy(session, "5_2915", "GetVipGift2Res", int(req.vip), weekly=False)
 
     # -- 5_2559 QueryVipGiftReq -> {vip_gift, reset_time} --------------------
     def query_weekly(session: Session, req):
@@ -305,10 +305,7 @@ def handlers(
 
     # -- 5_2561 GetVipGiftReq {vip} -> {} -------------------------------------
     def weekly_pack(session: Session, req):
-        res = M("GetVipGiftRes")()
-        _buy(session, "5_2561", int(req.vip), weekly=True)
-        fill_required(res)
-        return res
+        return _buy(session, "5_2561", "GetVipGiftRes", int(req.vip), weekly=True)
 
     return {
         (5, 2915): value_pack,
