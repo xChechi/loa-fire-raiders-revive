@@ -28,11 +28,12 @@ under .stock/assets/scripts/app/game/view/ui/):
   (db.day_key(5)), up to FLIP_CARDS_REFRESH_TOTAL_TIMES paid refreshes.
 - A pending card survives a new session: the query keeps it and the client
   restores it at construction (currIndex = the first is_get 2, :19, :568-575).
-- Only the query (5_2895) deals a new day. A flip and a refresh always act on
-  the stored deal, even after 05:00 has passed, so the server keeps matching
-  the board the open window shows (the client never re-queries while it is
-  open); refresh_times also stays until the next query. The next time the
-  window opens, the query deals the new day.
+- Across 05:00 with the window open (the client never re-queries while it is
+  open): a flip always acts on the stored deal, so the server keeps matching
+  the board the window shows. A refresh whose stored day is older than today
+  deals the new board and stamps day = today with refresh_times = 1: the paid
+  board starts today's count, so reopening keeps it. Otherwise the next query
+  deals the new day.
 
 Rebalance (O-W18-9): every amount x FLIP_FACTOR 2, so a perfect-memory player
 gets back ~100.8 % of the flip cost (seeded Monte-Carlo, 20,000 deals, 18.335
@@ -299,6 +300,11 @@ def handlers(
         mark = len(session.outbox)
         try:
             st = _dealt(conn, pid, now, rng)
+            today = db.day_key(vip.RESET_HOUR, now)
+            if st["day"] < today:
+                # A window left open across 05:00: this paid deal starts today's
+                # count (refresh_times 1 below), so the next query keeps it.
+                st["day"], st["refresh_times"] = today, 0
             total = _var(cfg, "FLIP_CARDS_REFRESH_TOTAL_TIMES")
             if st["refresh_times"] >= total:
                 return refuse(STATUS_NO_REFRESH_LEFT, f"{st['refresh_times']}/{total} used")

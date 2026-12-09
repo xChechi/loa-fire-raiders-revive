@@ -356,12 +356,34 @@ def test_flip_across_0500_pays_from_the_dealt_board(w) -> None:
     row = w.row()
     assert row["day"] == old["day"] == "2026-12-08"
     assert row["cards"] == old["cards"] and row["refresh_times"] == 1
-    w.refresh()
-    assert w.session.reply_status == 0
-    assert w.row()["refresh_times"] == 2 and w.row()["day"] == "2026-12-08"
     res = w.query()
     assert res.refresh_times == 0 and list(res.is_get) == [0] * 12
     assert w.row()["day"] == "2026-12-09"
+
+
+def test_refresh_after_0500_starts_the_new_day(w) -> None:
+    """A refresh in a window left open across 05:00 deals the new board and
+    stamps today with refresh_times 1, so reopening keeps the paid board."""
+    w.now = int(datetime(2026, 12, 9, 4, 59).timestamp())
+    w.query()
+    for _ in range(6):
+        w.refresh()
+    assert w.row()["refresh_times"] == 6
+    w.flip(1)  # a pending card on the old board
+    w.now = int(datetime(2026, 12, 9, 5, 1).timestamp())
+    before = w.diamond()
+    res = w.refresh()
+    assert w.session.reply_status == 0
+    assert res.refresh_times == 1
+    assert w.diamond() == before - 1000
+    paid = w.row()
+    assert paid["day"] == "2026-12-09" and paid["refresh_times"] == 1
+    assert paid["opened"] == [0] * 12 and paid["last_idx"] == 0
+    res = w.query()
+    assert res.refresh_times == 1 and list(res.is_get) == [0] * 12
+    assert w.row() == paid
+    assert [(p.category, p.refer, p.amount) for p in res.show_prize] == [
+        _paid(flipcards.FLIP_PRIZES[k]) for k in paid["cards"]]
 
 
 def test_refusal_persists_nothing(w) -> None:
@@ -430,61 +452,132 @@ def test_prize_base_mean_is_615_8_from_stock_prices(cfg) -> None:
     assert round(float(sum(values) / 6), 1) == 615.8
 
 
+def _layout(rng: random.Random) -> list[int]:
+    cards = [i for i in range(6) for _ in (0, 1)]
+    rng.shuffle(cards)
+    return cards
+
+
+def _perfect_memory_deal(rng: random.Random, first, second) -> None:
+    """One clear of a deal by a perfect-memory player (the plan's strategy):
+    both cards of a known pair; else an unknown card, then its known partner,
+    else another unknown card. first(i) / second(i) flip 0-based card i and
+    return its prize index; the rng is drawn exactly as in the plan's script."""
+    known: dict[int, int] = {}
+    matched: set[int] = set()
+    while len(matched) < 12:
+        byp: dict[int, list[int]] = {}
+        for i, p in known.items():
+            byp.setdefault(p, []).append(i)
+        pair = next((v for v in byp.values() if len(v) == 2), None)
+        if pair:
+            first(pair[0])
+            second(pair[1])
+            for i in pair:
+                matched.add(i)
+                del known[i]
+            continue
+        unknown = [i for i in range(12) if i not in matched and i not in known]
+        a = rng.choice(unknown)
+        p = first(a)
+        partner = byp.get(p)
+        b = partner[0] if partner else rng.choice([i for i in unknown if i != a])
+        q = second(b)
+        if q == p:
+            matched.update((a, b))
+            known.pop(b, None)
+        else:
+            known[a] = p
+            known[b] = q
+
+
+def _model(seed: int, deals: int) -> dict:
+    """The O-W18-9 model: a match pays x2 when armed, a x1 match arms, the x2
+    payout disarms, a miss keeps the arm, the arm carries across deals.
+    units[k] = prize k paid, in multiples of its x FLIP_FACTOR amount."""
+    rng = random.Random(seed)
+    m = {"flips": 0, "d": 0, "units": [0] * 6}
+    for _ in range(deals):
+        cards = _layout(rng)
+        shown: list[int] = []
+
+        def first(i):
+            m["flips"] += 1
+            shown[:] = [cards[i]]
+            return cards[i]
+
+        def second(i):
+            m["flips"] += 1
+            if cards[i] == shown[0]:
+                m["units"][cards[i]] += 2 if m["d"] else 1
+                m["d"] = 0 if m["d"] else 1
+            return cards[i]
+
+        _perfect_memory_deal(rng, first, second)
+    return m
+
+
 def test_perfect_memory_return_is_95_to_110_percent(cfg) -> None:
     """The plan's seeded Monte-Carlo (O-W18-9): 20,000 consecutive deals, a
     perfect-memory player, double_next carried from deal to deal, a miss keeps
-    the arm. The player flips both cards of a known pair; else an unknown card,
-    then its known partner, else another unknown card."""
+    the arm. test_handlers_replay_the_model ties this model to the handlers."""
     values = [int(v) * flipcards.FLIP_FACTOR for v in _base_values(cfg)]
     cost = int(cfg.variable("FLIP_CARDS_DIAMOND_COST"))
-    rng = random.Random(20261209)
-    d = 0
-    total_flips = total_paid = 0
-    for _ in range(20000):
-        cards = [i for i in range(6) for _ in (0, 1)]
-        rng.shuffle(cards)
-        known: dict[int, int] = {}
-        matched: set[int] = set()
-        flips = paid = 0
-
-        def match(p):
-            nonlocal d, paid
-            paid += values[p] * (2 if d else 1)
-            d = 0 if d else 1
-
-        while len(matched) < 12:
-            byp: dict[int, list[int]] = {}
-            for i, p in known.items():
-                byp.setdefault(p, []).append(i)
-            pair = next((v for v in byp.values() if len(v) == 2), None)
-            if pair:
-                flips += 2
-                match(cards[pair[0]])
-                for i in pair:
-                    matched.add(i)
-                    del known[i]
-                continue
-            unknown = [i for i in range(12) if i not in matched and i not in known]
-            a = rng.choice(unknown)
-            flips += 1
-            p = cards[a]
-            partner = byp.get(p)
-            b = partner[0] if partner else rng.choice([i for i in unknown if i != a])
-            flips += 1
-            if cards[b] == p:
-                match(p)
-                matched.update((a, b))
-                known.pop(b, None)
-            else:
-                known[a] = p
-                known[b] = cards[b]
-        total_flips += flips
-        total_paid += paid
-    flips_a_deal = total_flips / 20000
-    ret = 100 * total_paid / (total_flips * cost)
+    m = _model(20261209, 20000)
+    paid = sum(v * u for v, u in zip(values, m["units"]))
+    flips_a_deal = m["flips"] / 20000
+    ret = 100 * paid / (m["flips"] * cost)
     assert round(flips_a_deal, 3) == 18.335
     assert 95 <= ret <= 110
     assert round(ret, 1) == 100.8
+
+
+def test_handlers_replay_the_model(w) -> None:
+    """40 seeded deals played through flipcards.handlers by the same strategy
+    on the same layouts (written into the row before each deal), the arm
+    carried by the handler itself: flips, diamonds spent and items paid equal
+    the model's numbers for those layouts."""
+    seed, deals = 20261209, 40
+    m = _model(seed, deals)
+    w.conn.execute("UPDATE players SET diamond = 1000000 WHERE id = ?", (w.pid,))
+    w.conn.commit()
+    w.query()
+    start_diamond, start_items = w.diamond(), w.items()
+    rng = random.Random(seed)
+    flips = [0]
+    for _ in range(deals):
+        cards = _layout(rng)
+        w.conn.execute(
+            "UPDATE flip_cards SET cards = ?, opened = ?, last_idx = 0 WHERE player_id = ?",
+            (json.dumps(cards), json.dumps([0] * 12), w.pid))
+        w.conn.commit()
+        shown: list[int] = []
+
+        def first(i):
+            res = w.flip(i + 1)
+            assert w.session.reply_status == 0 and res.is_get == 2
+            flips[0] += 1
+            w.session.outbox.clear()
+            shown[:] = [cards[i]]
+            return cards[i]
+
+        def second(i):
+            res = w.flip(i + 1)
+            assert w.session.reply_status == 0
+            assert res.is_get == (1 if cards[i] == shown[0] else 0)
+            flips[0] += 1
+            w.session.outbox.clear()
+            return cards[i]
+
+        _perfect_memory_deal(rng, first, second)
+    assert flips[0] == m["flips"]
+    assert start_diamond - w.diamond() == m["flips"] * 600
+    got = {r: n - start_items.get(r, 0) for r, n in w.items().items()}
+    want = {refer: amount * flipcards.FLIP_FACTOR * u
+            for (_c, refer, amount), u in zip(flipcards.FLIP_PRIZES, m["units"]) if u}
+    assert got == want
+    assert sum(m["units"]) > 6 * deals  # some matches paid x2
+    assert w.row()["double_next"] == m["d"]
 
 
 def test_module_imports_in_a_fresh_interpreter() -> None:
