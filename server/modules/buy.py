@@ -21,6 +21,15 @@ costs buy_gold_cost(n) diamonds and pays DigUI:getAddGoldNum
 n ^ GOLD_BUY_TIMES_RATIO, rounded up as DigUI.lua:550 displays it, times a
 crit multiplier 1..5 rolled over vip_info 10020..10060.
 
+Nobility effects 6 and 7 (O-W19-1): the n-th purchase of the day (1-based)
+gets the reached row's effect_value as a bonus when n <= N, N being the
+tip-rule tier nobility.effect(level, vip, type). Energy: ENERGY_BUY_GAIN + 20;
+the client only colours the number green (StrengthUI.lua:262-281), the number
+itself is the server's. Gold: (ceil(raw) + ceil(raw * 0.5)) * crit per
+purchase, which is DigUI.lua:550, 586-614 for a single buy at crit 1; the
+multi-buy preview rounds the sum and shows no crit (DigUI.lua:786, 807, 850),
+so it can be up to n - 1 gold below the payment (accepted in O-W19-1).
+
 At VIP 0 both allowances are 0, so every purchase is refused with 327952
 购买次数不足 (plan settled point 16).
 """
@@ -35,7 +44,7 @@ from datetime import date
 
 from server import db
 from server.config import Config
-from server.modules import events, notify
+from server.modules import events, nobility, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -91,11 +100,40 @@ def handlers(
     def _energy_price(n: int) -> int:
         return _tier_price(cfg.variable("ENERGY_BUY_COST") or "", n)
 
-    def _gold_gain(level: int, n: int) -> int:
+    def _first_n(row, effect_type: int) -> tuple[int, str]:
+        """(N, effect_value) of a nobility first-N-buys effect (O-W19-1);
+        (0, "0") when the player has not reached its row."""
+        rows = nobility.reached(cfg, int(row["nobility_level"]), effect_type)
+        if not rows:
+            return 0, "0"
+        if len(rows) > 1:
+            raise KeyError(f"nobility_level_info has {len(rows)} effect_type"
+                           f" {int(effect_type)} rows; one expected")
+        n = int(nobility.effect(cfg, int(row["nobility_level"]), int(row["vip"]),
+                                effect_type))
+        return n, rows[0]["effect_value"]
+
+    def _energy_gain(row, n: int) -> int:
+        most, value = _first_n(row, nobility.EFFECT_ENERGY_BUY)
+        bonus = int(value) if n <= most else 0
+        return cfg.variable_int("ENERGY_BUY_GAIN", 0) + bonus
+
+    def _gold_raw(level: int, n: int) -> float:
         base = cfg.variable_int("GOLD_BUY_BASE", 0)
         per_level = cfg.variable_int("GOLD_BUY_LEVEL_BASE", 0)
         ratio = float(cfg.variable("GOLD_BUY_TIMES_RATIO") or 0)
-        return math.ceil((base + per_level * level) * n ** ratio)
+        return (base + per_level * level) * n ** ratio
+
+    def _gold_gain(level: int, n: int) -> int:
+        return math.ceil(_gold_raw(level, n))
+
+    def _gold_paid(row, n: int) -> int:
+        """Purchase n's gold before the crit: ceil(raw) plus, for n <= N,
+        ceil(raw * effect_value) (DigUI.lua:586-614)."""
+        level = int(row["level"])
+        most, value = _first_n(row, nobility.EFFECT_GOLD_BUY)
+        bonus = math.ceil(_gold_raw(level, n) * float(value)) if n <= most else 0
+        return _gold_gain(level, n) + bonus
 
     def _crit(vip: int) -> int:
         draw, edge = _roll(), 0.0
@@ -125,7 +163,7 @@ def handlers(
         return _res(
             "QueryBuyEnergyRes", status=STATUS_OK, used=used,
             max=_vip_int(VIP_ENERGY_BUYS, int(row["vip"])),
-            energy=cfg.variable_int("ENERGY_BUY_GAIN", 0),
+            energy=_energy_gain(row, used + 1),
             diamond=_energy_price(used + 1),
         )
 
@@ -134,7 +172,7 @@ def handlers(
         row = _player(session)
         pid, used = int(row["id"]), int(row["buy_energy_used"])
         most = _vip_int(VIP_ENERGY_BUYS, int(row["vip"]))
-        gain = cfg.variable_int("ENERGY_BUY_GAIN", 0)
+        gain = _energy_gain(row, used + 1)
         if used >= most:
             log.info("energy purchase by player %d refused %d: %d/%d used",
                      pid, STATUS_NO_PURCHASES_LEFT, used, most)
@@ -165,7 +203,8 @@ def handlers(
         used += 1
         log.info("player %d bought %d energy for %d diamonds (%d/%d today)",
                  pid, gain, price, used, most)
-        return _res(name, status=STATUS_OK, energy=gain, nextEnergy=gain,
+        return _res(name, status=STATUS_OK, energy=gain,
+                    nextEnergy=_energy_gain(row, used + 1),
                     diamond=_energy_price(used + 1), used=used, max=most)
 
     def query_buy_gold(session: Session, req):
@@ -174,7 +213,7 @@ def handlers(
         return _res(
             "QueryBuyGoldRes", status=STATUS_OK, used=used,
             max=_vip_int(VIP_GOLD_BUYS, int(row["vip"])),
-            gold=_gold_gain(int(row["level"]), used + 1),
+            gold=_gold_paid(row, used + 1),
         )
 
     def buy_gold(session: Session, req):
@@ -197,7 +236,7 @@ def handlers(
         res = _res(name, status=STATUS_OK, used=used + times, max=most)
         for n in range(used + 1, used + times + 1):
             crit = _crit(vip)
-            res.gold.append(_gold_gain(int(row["level"]), n) * crit)
+            res.gold.append(_gold_paid(row, n) * crit)
             res.crit.append(crit)
         mark = len(session.outbox)
         try:
