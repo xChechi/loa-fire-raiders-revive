@@ -37,6 +37,20 @@ to keep the row small. Groups: the entrants shuffled by
 random.Random(f"{arena_seed}:{edition}") into 8 groups of 16; a 15-round
 round-robin (circle method), round k at 14:30 + k x MAGIC_GROUP_INTERVAL.
 
+Bot strength (O-W18-14, run 32 row 13). Stock bots are built at the player's
+level from random stock heroes, so their team power scatters far more than
+bots.scale's 0.8-1.05 over ranks 1000-1997 (level 72: per team 6,354-13,870,
+rank 1000's total above rank 1997's in run 32) and does not follow the
+player's real strength; a level-72 account in the middle of that field came
+59th of 128. Default: when the player joined, fit_bots cuts each bot's team k
+to at most the player's team k x bots.scale(rank) (a bot keeps its own power
+when it is weaker). The player then meets bots of its own strength: about 25
+bots are stronger (scale > 1 above rank ~1200), and a mid-strength account
+qualifies in 69 of 100 seeds; a stronger account still wins outright, since
+no bot is raised. Alternative: scale every bot's total to the player's total
+x scale(rank), keeping the bot's own team shape (80 of 100 for an even
+account, 28 of 100 for a 32k/41k/50k account, so it was not taken).
+
 Bouts (O-W11-3). A match is three bouts, team k against team k. Side A (the
 lower group slot, the lower bracket position) wins a bout iff P_A' >= P_B';
 the winner keeps max(1, min(n, (2n(P_w'-P_l') + P_w') // (2 P_w'))) of its n
@@ -357,6 +371,38 @@ def owner_of(entrant: dict, pid: int) -> int:
     return int(pid) if r == 0 else bots.BOT_OBJ_BASE + r
 
 
+def _scaled_rows(registry: Registry, team: list, f: float) -> list[dict]:
+    """A team's unit rows with power and fight stats x f (bots.routed)."""
+    out = []
+    for row, u in zip(team, _parse_units(registry, team)):
+        scaled = bots.routed(SimpleNamespace(units=(u,)), f)[0]
+        scaled.ability = round(int(row["power"]) * f)
+        out.append({**row, "power": int(scaled.ability),
+                    "fight": base64.b64encode(scaled.SerializeToString()).decode()})
+    return out
+
+
+def fit_bots(registry: Registry, cfg: Config, entrants: list) -> list:
+    """O-W18-14: entrant 0 is the player; a bot's team k keeps its own power
+    unless it exceeds the player's team k x bots.scale(rank), where it is cut
+    to that (unit rows and fight stats cut alike). Returns new entrants."""
+    me = entrants[0]
+    out = [me]
+    for e in entrants[1:]:
+        s = bots.scale(cfg, int(e["rank"]))
+        power, teams = [], []
+        for k, team in enumerate(e["teams"]):
+            natural, cap = int(e["power"][k]), round(int(me["power"][k]) * s)
+            if natural <= cap:
+                power.append(natural)
+                teams.append(team)
+            else:
+                power.append(cap)
+                teams.append(_scaled_rows(registry, team, cap / natural))
+        out.append({**e, "power": power, "teams": teams})
+    return out
+
+
 # -- the bout model (O-W11-3) ----------------------------------------------------------
 
 
@@ -534,6 +580,8 @@ def form(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
                                  teams=_teams(row["signed"] or row["lineup"])))
     for r in lead_ranks(total - len(entrants)):
         entrants.append(_entrant(registry, cfg, conn, pid, r, cache))
+    if joined:
+        entrants = fit_bots(registry, cfg, entrants)
     groups = make_groups(seed, s.edition, len(entrants), size)
     matches = group_matches(entrants, groups)
     scores = group_scores(entrants, groups, len(matches), matches)
