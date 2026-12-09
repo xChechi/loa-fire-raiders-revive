@@ -306,8 +306,10 @@ def test_store2_below_level16_refused_327957(reg, merchant) -> None:
 def test_vip14_store2_has_no_stay(reg, merchant) -> None:
     conn, pid, handlers, session, clock, appear = merchant
     # VIP >= vip_buy_level 14 skips the level unlock (FunctionType.lua:1184-1193)
-    # and keeps the store open (stay_time 0, FunctionType.lua:598-620).
-    conn.execute("UPDATE players SET level = 1, vip = 14 WHERE id = ?", (pid,))
+    # and keeps the store open (stay_time 0, FunctionType.lua:598-620), once
+    # bought with 5_2133 (O-W19-2).
+    conn.execute("UPDATE players SET level = 1, vip = 14, mystery_bought = 1 WHERE id = ?",
+                 (pid,))
     conn.commit()
     clock["now"] = T0 + 10 * 86400
     res = _query(reg, handlers, session, store=2)

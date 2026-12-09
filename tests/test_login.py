@@ -582,9 +582,10 @@ def test_login_after_the_stay_resends_no_5_2020(reg, settings, cfg) -> None:
 
 
 def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, settings, cfg) -> None:
-    """VIP >= vip_buy_level 14 has store 2 permanently (FunctionType.lua:
-    1184-1193), so an old timed stay that ran out is no leave: no 5_2022 {2}
-    at login, the stay is kept, and 5_2129 still opens it with its lastappear."""
+    """VIP >= vip_buy_level 14 and bought (O-W19-2) has store 2 permanently
+    (FunctionType.lua:1184-1193), so an old timed stay that ran out is no
+    leave: no 5_2022 {2} at login, the stay is kept, and 5_2129 still opens it
+    with its lastappear."""
     import time
 
     from server.modules import player, shop
@@ -592,7 +593,8 @@ def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, set
     conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
     appeared = int(time.time()) - 7200
     conn.execute(
-        "UPDATE players SET vip = 14, mystery_appear = ?, mystery_stay = 3600 WHERE id = ?",
+        "UPDATE players SET vip = 14, mystery_bought = 1, mystery_appear = ?,"
+        " mystery_stay = 3600 WHERE id = ?",
         (appeared, pid),
     )
     conn.commit()

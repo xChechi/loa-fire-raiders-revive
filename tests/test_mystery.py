@@ -5,6 +5,7 @@ appeared_rate 0.05, stay_time 3600, vip_buy_level 14. MAX_SHOW_STORE_TIMES is
 1 and function(10350).unlock_level is 16. The push is 5_2020 ShowStoreNotify
 {store, onEnergyCost} (RPGGame.lua:846-885)."""
 
+import json
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -151,7 +152,8 @@ def test_appearance_queues_5_2020_with_12_slots_and_onEnergyCost(reg, cfg, world
 
 def test_vip14_appearance_has_no_stay(reg, cfg, world) -> None:
     conn, pid, session = world
-    conn.execute("UPDATE players SET vip = 14 WHERE id = ?", (pid,))
+    # O-W19-2: permanence needs the 5_2133 purchase too.
+    conn.execute("UPDATE players SET vip = 14, mystery_bought = 1 WHERE id = ?", (pid,))
     conn.commit()
     assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
     assert session.outbox[0][2].store.stay_time == 0
@@ -348,10 +350,11 @@ def test_restore_with_no_soul_stone_logs_the_skip(reg, cfg, world, monkeypatch, 
 
 
 def test_restore_vip_permanent_store2_resends_stay_0(reg, cfg, world) -> None:
-    """VIP >= vip_buy_level 14 keeps store 2 with stay 0 (permanent): restore
-    re-sends it at any later time, with stay_time 0 and onEnergyCost false."""
+    """VIP >= vip_buy_level 14 and bought (O-W19-2) keeps store 2 with stay 0
+    (permanent): restore re-sends it at any later time, with stay_time 0 and
+    onEnergyCost false."""
     conn, pid, session = world
-    conn.execute("UPDATE players SET vip = 14 WHERE id = ?", (pid,))
+    conn.execute("UPDATE players SET vip = 14, mystery_bought = 1 WHERE id = ?", (pid,))
     conn.commit()
     assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
     session.outbox.clear()
@@ -436,3 +439,200 @@ def test_on_energy_spent_without_guild_adds_nothing(reg, cfg, world) -> None:
     _spend(conn, cfg, reg, session, pid, 12, FixedRng(1.0))
     assert conn.execute("SELECT * FROM guild_daily").fetchall() == []
     assert int(_row(conn, pid)["energy_use"]) == 12
+
+
+# --- Wave 19 B2: keep the merchant, 5_2133 BuyStoreReq (O-W19-2) -------------
+# store_info(2): buy_cost_type 9 (diamond), buy_cost 6880, vip_buy_level 14.
+
+KEEP = (5, 2133)
+
+
+def _keep_handlers(reg, cfg, conn, tmp_path, now=T0):
+    from server.settings import Settings
+
+    settings = Settings(
+        stock_dir=STOCK, db_path=tmp_path / "player.db", host="127.0.0.1",
+        bind="127.0.0.1", port=0, username="stefan", guide_id=0,
+    )
+    return mystery.handlers(reg, settings, conn, cfg, rng=FixedRng(0.99), clock=lambda: now)
+
+
+def _keep(reg, hs, session):
+    session.reply_status = 0
+    return hs[KEEP](session, reg.message_class("BuyStoreReq")())
+
+
+def _at_vip(conn, pid, level, **cols) -> None:
+    from server.modules import vip
+
+    cols = {"vip": level, "vip_xp": vip.VIP_EXP[level - 1], **cols}
+    sets = ", ".join(f"{k} = ?" for k in cols)
+    conn.execute(f"UPDATE players SET {sets} WHERE id = ?", (*cols.values(), pid))
+    conn.commit()
+
+
+def test_handlers_answer_5_2133(reg, cfg, world, tmp_path) -> None:
+    conn, _pid, _s = world
+    assert set(_keep_handlers(reg, cfg, conn, tmp_path)) == {KEEP}
+
+
+def test_keep_below_vip14_refused_327951(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 13, diamond=10000)
+    before = tuple(_row(conn, pid))
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 327951
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == []
+    assert not conn.in_transaction
+    res.SerializeToString()
+
+
+def test_keep_settles_vip_first(reg, cfg, world, tmp_path) -> None:
+    """Stored VIP 13 with vip_xp at the VIP 14 threshold settles to 14 inside
+    the handler and is accepted."""
+    from server.modules import vip
+
+    conn, pid, session = world
+    _at_vip(conn, pid, 13, vip_xp=vip.VIP_EXP[13], diamond=10000)
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 0
+    row = _row(conn, pid)
+    assert int(row["vip"]) >= 14
+    assert int(row["mystery_bought"]) == 1
+
+
+def test_keep_short_refused_327938(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=6879)
+    before = tuple(_row(conn, pid))
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 327938
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == []
+
+
+def test_keep_charges_6880_sets_bought_and_stay_0(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000)
+    before = _row(conn, pid)
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 0 and session.reply_status == 0
+    res.SerializeToString()
+    row = _row(conn, pid)
+    assert int(row["diamond"]) == 10000 - 6880
+    assert int(row["vip_xp"]) == int(before["vip_xp"]) + 6880
+    assert int(row["mystery_bought"]) == 1
+    # No stay running: a new one starts now, permanent.
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (int(T0), 0)
+    assert not conn.in_transaction
+    assert mystery.is_permanent(cfg.store(2), row)
+
+
+def test_keep_makes_a_running_stay_permanent(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000, mystery_appear=int(T0) - 7200, mystery_stay=3600)
+    assert _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session).status == 0
+    row = _row(conn, pid)
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (int(T0) - 7200, 0)
+
+
+def test_keep_twice_refused_329987(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=20000)
+    hs = _keep_handlers(reg, cfg, conn, tmp_path)
+    assert _keep(reg, hs, session).status == 0
+    session.outbox.clear()
+    before = tuple(_row(conn, pid))
+    assert _keep(reg, hs, session).status == 329987
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == []
+
+
+def test_keep_without_a_stores_row_generates_12_slots(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000)
+    assert conn.execute("SELECT * FROM stores WHERE player_id = ? AND store = 2",
+                        (pid,)).fetchone() is None
+    assert _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session).status == 0
+    saved = conn.execute("SELECT * FROM stores WHERE player_id = ? AND store = 2",
+                         (pid,)).fetchone()
+    assert saved is not None
+    assert int(saved["lastupdate"]) == int(T0)
+    assert len(json.loads(saved["slots"])) == int(cfg.store(2)["merchandise_amount"]) == 12
+
+
+def test_keep_keeps_an_existing_stores_row(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000)
+    assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True   # timed stay
+    saved = tuple(conn.execute("SELECT * FROM stores WHERE player_id = ? AND store = 2",
+                               (pid,)).fetchone())
+    session.outbox.clear()
+    assert _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path, now=T0 + 60), session).status == 0
+    assert tuple(conn.execute("SELECT * FROM stores WHERE player_id = ? AND store = 2",
+                              (pid,)).fetchone()) == saved
+
+
+def test_keep_queues_5_2020_stay_0_after_the_res(reg, cfg, world, tmp_path) -> None:
+    """Run 35a P1: without 5_2020 {stay_time 0} the client keeps its expired
+    stay and the shop does not open; with it the shop opens."""
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000)
+    assert _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session).status == 0
+    keys = [(s, c) for s, c, _m in session.outbox]
+    assert keys.index((5, 2008)) < keys.index((5, 2020))
+    (msg,) = _pushed(session, 2)
+    assert msg.onEnergyCost is False
+    assert (msg.store.lastappear, msg.store.stay_time) == (int(T0), 0)
+    assert len(msg.store.merchandise) == 12
+    msg.SerializeToString()
+    # The diamond balance goes out: 10000 - 6880.
+    diamonds = [m for s, c, m in session.outbox if (s, c) == (5, 2008) and m.ident == 1]
+    assert any(3120.0 in m.data for m in diamonds)
+
+
+def test_failed_keep_rolls_back(reg, cfg, world, tmp_path, monkeypatch) -> None:
+    """db.spend really spends, a push is queued, then it raises: the handler
+    must discard the writes and the push."""
+    from server import db
+    from server.modules import notify
+
+    conn, pid, session = world
+    _at_vip(conn, pid, 14, diamond=10000)
+    before = tuple(_row(conn, pid))
+    session.outbox.append((1, 1, None))
+    real = db.spend
+
+    def boom(*a, **k):
+        real(*a, **k)
+        notify.player_changed(reg, session, {"gold": 1})
+        raise RuntimeError("spend failed")
+
+    monkeypatch.setattr(db, "spend", boom)
+    with pytest.raises(RuntimeError):
+        _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert tuple(_row(conn, pid)) == before
+    assert int(_row(conn, pid)["mystery_bought"]) == 0
+    assert session.outbox == [(1, 1, None)]
+    assert conn.execute("SELECT * FROM stores WHERE player_id = ?", (pid,)).fetchall() == []
+
+
+def test_vip14_unbought_appearance_is_timed(reg, cfg, world) -> None:
+    conn, pid, session = world
+    conn.execute("UPDATE players SET vip = 14 WHERE id = ?", (pid,))
+    conn.commit()
+    assert _spend(conn, cfg, reg, session, pid, 600, FixedRng(0.99)) is True
+    assert session.outbox[0][2].store.stay_time == 3600
+    assert int(_row(conn, pid)["mystery_stay"]) == 3600
+
+
+def test_handlers_import_in_a_fresh_interpreter() -> None:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parent.parent
+    proc = subprocess.run(
+        [sys.executable, "-c", "from server.modules import mystery; mystery.handlers"],
+        cwd=root, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
