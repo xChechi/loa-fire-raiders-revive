@@ -2,6 +2,7 @@
 settlement, bouts, the bracket, views and reports."""
 
 import json
+import statistics
 import subprocess
 import sys
 import time
@@ -875,24 +876,101 @@ def test_qualified_flags_the_32_only(reg, cfg, conn, pid, monkeypatch, template)
     assert magic.qualified(ed, pid) and not magic.qualified(ed, pid + 1)
 
 
-def test_mid_strength_player_reaches_knockout(reg, cfg, conn, pid, monkeypatch, template):
-    # O-W17-8: a player as strong as a bot at bots.scale 1.0 (about rank 1200)
-    # qualifies in the top 32 once the bots spread from rank 1000. 26 bots are
-    # stronger; the group draw decides the rest, so the seed is pinned: arena
-    # seed 1 ends 22nd (the old 1..1998 spread: 84th).
-    base = 100_000
-    fixed(monkeypatch, template, self_power=lambda teams: base,
-          bot_power=lambda r: round(base * bots.scale(cfg, r)))
-    conn.execute("UPDATE players SET arena_seed = 1 WHERE id = ?", (pid,))
+@pytest.mark.parametrize("share, lo, hi", [
+    (None, 60, 75),     # the account's own teams, at the field median (7,728-7,839 vs 7,782)
+    (0.01, 0, 0),       # near empty
+    (0.5, 0, 10),       # weak
+    (1.0, 60, 75),      # mid-strength
+    (1.5, 100, 100),    # strong: wins outright
+])
+def test_qualify_rate_follows_strength(reg, cfg, conn, pid, share, lo, hi):
+    # O-W17-8, O-W18-14 (run 32 row 13): the real-account model. A level-72
+    # player whose three teams are built from its own heroes (or scaled to
+    # `share` x the median bot team), against the 127 real stock bots built
+    # for it; the group draw varies over 100 edition seeds. Unfitted the
+    # account sits in the middle of the scattered stock field and qualifies
+    # in 2 of 100.
+    conn.execute("UPDATE players SET level = 72 WHERE id = ?", (pid,))
+    conn.execute("UPDATE heroes SET level = 72 WHERE player_id = ?", (pid,))
     conn.commit()
+    cache = {}
+    me = magic._entrant(reg, cfg, conn, pid, 0, cache, teams=magic._teams(json.dumps(_lineup(cfg))))
+    field = [magic._entrant(reg, cfg, conn, pid, r, cache) for r in magic.lead_ranks(127)]
+    if share is not None:
+        median = statistics.median(p for e in field for p in e["power"])
+        me = {**me, "power": [round(share * median)] * 3}
+    fitted = magic.fit_bots(reg, cfg, [me] + field)
+    n = 100
+    got = sum(0 in magic.qualifiers(fitted, magic.make_groups(seed, E, 128, 16))
+              for seed in range(n))
+    assert lo <= got <= hi, f"{got}/{n} qualify"
+
+
+def test_run32_account_power_reaches_knockout(reg, cfg, conn, pid, monkeypatch, template):
+    # Run 32 row 13: the account's teams are about 41k each; the stock bots'
+    # teams totalled 104,124 at rank 1000 and 138,441 at rank 1997, so per
+    # team 34,708-46,147 and not ordered by rank. Unfitted the account came
+    # 59th; fitted it qualifies, and no bot team is above 41,444 x scale.
+    mine = 41_444
+    lo, hi = 104_124 // 3, 138_441 // 3
+    fixed(monkeypatch, template, self_power=lambda teams: mine,
+          bot_power=lambda r: lo + (r * 7919) % (hi - lo + 1))
     _join(reg, cfg, conn, pid)
     _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
     assert magic.qualified(ed, pid)
-    assert 0 in json.loads(ed["ko"])["bracket"]
+    for e in json.loads(ed["entrants"])[1:]:
+        cap = round(mine * bots.scale(cfg, e["rank"]))
+        assert all(p <= cap for p in e["power"])
+
+
+def test_not_joined_edition_keeps_stock_bots(reg, cfg, conn, pid, monkeypatch, template):
+    # O-W18-14 fits only when the player joined: far above any cap, kept.
+    fixed(monkeypatch, template, bot_power=lambda r: 10**9 + r)
+    magic.load(reg, conn, cfg, pid, at(4, 12))
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    entrants = json.loads(ed["entrants"])
+    assert [e["power"] for e in entrants] == [[10**9 + r] * 3 for r in magic.lead_ranks(128)]
+
+
+def test_knockout_uses_power_frozen_at_form(reg, cfg, conn, pid, monkeypatch, template):
+    # O-W18-14: a line-up refilled after the formation gains nothing in the
+    # knock-out; the bots were fitted to the power stored in entrants[0].
+    power = {"now": 200_000}
+    fixed(monkeypatch, template, self_power=lambda teams: power["now"])
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    assert json.loads(ed["entrants"])[0]["power"] == [200_000] * 3
+    power["now"] = 10**9
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    ko = _ko(ed)
+    k, i = ko["own"][0]
+    rec = ko["matches"][k][i]
+    assert rec["power"] == [200_000] * 3
+    assert all(200_000 in (b["p_a"], b["p_b"]) for b in rec["bouts"])
+
+
+def test_fit_bots_never_raises_a_bot(reg, cfg, template):
+    team = json.loads(json.dumps(template))
+    me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}
+    weak = {"rank": 1000, "power": [50, 50, 50], "teams": [team] * 3}
+    strong = {"rank": 1000, "power": [500, 50, 500], "teams": [team] * 3}
+    out = magic.fit_bots(reg, cfg, [me, weak, strong])
+    cap = round(100 * bots.scale(cfg, 1000))
+    assert out[0] is me and out[1]["power"] == [50, 50, 50]
+    assert out[2]["power"] == [cap, 50, cap]
+    assert out[2]["teams"][1] == team
+    f = cap / 500
+    assert [u["power"] for u in out[2]["teams"][0]] == [round(u["power"] * f) for u in team]
+    units = magic._parse_units(reg, out[2]["teams"][0])
+    assert [int(u.ability) for u in units] == [u["power"] for u in out[2]["teams"][0]]
+    # the floor: 0.8 x the field median (50) = 40, above a 10-power player's cap
+    low = magic.fit_bots(reg, cfg, [{**me, "power": [10, 10, 10]}, weak, strong])
+    assert low[1]["power"] == [40, 40, 40] and low[2]["power"] == [40, 40, 40]
 
 
 def test_not_qualified_when_weak(reg, cfg, conn, pid, monkeypatch, template):
-    fixed(monkeypatch, template, self_power=lambda teams: 1)
+    # Power 0 loses every bout to the floored bots (O-W18-14), whatever the draw.
+    fixed(monkeypatch, template, self_power=lambda teams: 0)
     _join(reg, cfg, conn, pid)
     _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20, 30))
     assert not magic.qualified(ed, pid) and not magic.still_in(ed, pid, at(5, 20, 30))
