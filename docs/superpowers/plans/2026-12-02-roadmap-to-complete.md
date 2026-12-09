@@ -24,9 +24,9 @@
 | O-R-3 | Who the other guilds are in the island wars (`150_*`, `148_*`) and the crusade (`152_*`). | Bot guilds built from arena bots. A room holds `GUILDWAR_ROOM_LIMIT` 8 guilds (`variables.db`), so 7 are bots. A bot guild's members are arena bots at consecutive ranks; bots never attack. **Built in W12, 7 bot guilds of 6 around the arena rank** (O-W12-2/3; run 27: ranks 1785-1826 around 1805). **Built in W14: one bot guild of 6 per crusade round** (O-W14-3; run 29: ranks 1803-1808, crystal level 14). | W12-W15 |
 | O-R-4 | Where nobility (`nobility_level_info`, always 0 today, `server/modules/player.py:86-87`) comes from. | Re-scoped by O-W10-4 (Wave 10 plan): nobility exp from the guild-donation 功勋 (level 0's `des1` "赶紧到公会捐献升级爵位吧！"; a donation pays 300, `GUILD_TECH_DONATE_GOLD` / `_DIAMOND`) **plus** island-war merit as the stock client shows it (`view/scenes/GuildBattleScene.lua:699-706`), built **with** the level effects (hero stats, shop, trial potions, arena attempts, `arena.py:78-80`). This also closes the Hall of Merit 0/300 (the nobility panel, `SociatyBanneretUI.lua:98-100, 161-166`). **Built in W13: merit and donation 功勋 → nobility; arena bonus; other effects open** (O-W13-2; run 28: the Hall of Merit reads 骑士 1★, Arena 6/5 at level 28). | W13 |
 | O-R-5 | Card Master leaves the city when the red-point push sends slot 24 = 0 (TODO line 256). | Stays hidden (function 90010 blacklisted, `server/modules/activity.py:69-74`). | — |
-| O-R-6 | The 31 server-run activities in `activity.CLOSED_IDS` (`server/modules/activity.py:48-64`). | **Stay closed.** The client ships none of their numbers. Only `money_cat_info` and `open_server_prize` exist, and both functions are blacklisted. Alternative: a wave of invented-number activities. | — |
-| O-R-7 | VIP never rises (no payment path). | **No VIP progression.** VIP-gated content stays locked: mystic divination card 3, VIP Pack, energy purchases at VIP 0 (TODO line 484). | — |
-| O-R-8 | Client Lua error upload `134_2001` (dropped by run 22a: `protobuf.encode` raises in the error handler). | **Off.** Alternative: a client patch that fixes the encode (`attachments` sent as `""` for a repeated field), then Wave 7's O-W7-2. **Settled in W16 (O-W16-2, default, 08-12-2026): off.** No patch, `134_2001` unregistered, 378 handlers; it stays in the inventory as out of scope (`docs/protocol-coverage-2026-12-07.md`). | W16: off |
+| O-R-6 | The 31 server-run activities in `activity.CLOSED_IDS` (`server/modules/activity.py:63-75` since W18). | **Stay closed.** The client ships none of their numbers. Only `money_cat_info` and `open_server_prize` exist, and both functions are blacklisted. Alternative: a wave of invented-number activities. **Reversed 09-12-2026; W18 built the VIP packs, launch fund, money cat and flip cards (10 ids); 21 closed (O-W18-10).** Runs 33-34, `docs/protocol-coverage-2026-12-09-w18.md`. | W18 |
+| O-R-7 | VIP never rises (no payment path). | **No VIP progression.** VIP-gated content stays locked: mystic divination card 3, VIP Pack, energy purchases at VIP 0 (TODO line 484). **Reversed 09-12-2026; W18: VIP exp from spending plus sign-in vouchers, ladder O-W18-2.** Mystic divination and "keep the merchant" stay unbuilt (O-W18-12). | W18 |
+| O-R-8 | Client Lua error upload `134_2001` (dropped by run 22a: `protobuf.encode` raises in the error handler). | **Off.** Alternative: a client patch that fixes the encode (`attachments` sent as `""` for a repeated field), then Wave 7's O-W7-2. **Settled in W16 (O-W16-2, default, 08-12-2026): off.** No patch, `134_2001` unregistered, 378 handlers; it stays in the inventory as out of scope (`docs/protocol-coverage-2026-12-07.md`). **Built in W17 (O-W17-11):** patch 42, function 40020 blacklisted, `server/modules/clientlog.py` (B7, merge `c63f6b8`), 379 handlers; run 32 row 15 (`docs/protocol-coverage-2026-12-09.md`). | W16: off; W17: built |
 | O-R-9 | Demon Onslaught roster (TODO 197), divinity applied flat (TODO 250). | Accept as is. | — |
 | O-R-10 | The old island war and guild boss (`148_*`). Wave 6 settled 6: reachable only from a `GUILD_BATTLE_RES` return into `Sociaty_Wharf` (55006). | Probe first; build only the sub-flows a solo player reaches. **Settled in W15 (run 30a, 07-12-2026): unreachable.** The scene opens only from a `148_2006` (`FunctionType.lua:875-879`), the loop closes through `Sociaty_Wharf` 55006 and fight types 9/10/11 (`:289-306`), no stock row names 55006. Nothing built; the server-push door is not used (O-W15-1). | W15 |
 | O-R-11 | Red envelopes (`5_2079`-`5_2091`). | Not built (O-W7-8: the window never opens, no config). | — |
@@ -63,12 +63,12 @@ comm -23 $S/sent.txt $S/reg_ids.txt   # 133
 
 | Ids | Why | Disposition |
 |---|---|---|
-| `134_2001` | Client error upload; the encode raises inside the error handler (run 22a) | O-R-8: off; optional client patch in W16 |
+| `134_2001` | Client error upload; the encode raises inside the error handler (run 22a) | O-R-8: off; optional client patch in W16; **built in W17** (O-W17-11, `clientlog`) |
 | `211_2253` | Needs `reporterId`, which no Lua sets (Wave 7 Triage, run 17a) | unreachable |
 | `211_2255`, `211_2261` | Debug battle tester (`^testFight` cheat) | unreachable in play |
 | `5_2021`, `5_2311` | No `msgIDMap.lua` entry, so nothing leaves the client | unreachable |
 | `5_2079`-`5_2091` (7) | Red envelopes; the window never opens | O-R-11 / O-W7-8: not built |
-| `5_2133` | "Keep the merchant": VIP ≥ 14 | O-R-7: locked |
+| `5_2133` | "Keep the merchant": VIP ≥ 14 | O-R-7: locked; reachable since W18 (VIP rises), not built (O-W18-12) |
 | `5_2853`-`5_2859` (4) | Charity; opener commented out, 90230 blacklisted | unreachable |
 | `5_2903` | Facebook invite (SDK) | unreachable |
 | `5_2917`-`5_2929` (7) | Gemstones, function 90300 at level 999 | unreachable |
@@ -79,7 +79,7 @@ The seven `Battlefield*Req` name sends (`149_*`) have no `msgIDMap.lua` entry an
 
 ### 3. Registered but placeholder
 
-- `activity.CLOSED_IDS` (31 ids, `server/modules/activity.py:48-64`): O-R-6, stay closed. `150_2059` stays "no red point" until W13.
+- `activity.CLOSED_IDS` (21 ids since W18, `server/modules/activity.py:63-75`): O-R-6 reversed 09-12-2026; W18 built 10 of the 31 (VIP packs, launch fund, money cat, flip cards), 21 stay closed (O-W18-10). `150_2059` stays "no red point" until W13.
 - `151_2041` (season state 0, `player.py:388-391`): replaced in W9 (moved to the tournament).
 - `153_2001` (off-season 99, `player.py:383-386`): replaced in W11.
 - `150_2071` (otherplayer, any-player artifact view): unchanged.
@@ -96,7 +96,7 @@ The seven `Battlefield*Req` name sends (`149_*`) have no `msgIDMap.lua` entry an
 | `148_*` | W15 (probe) |
 | Cross-server `153_*` | W11 |
 | Red envelopes (O-W7-8); battlefield `149_*` | not built (O-R-11; no `msgIDMap` entries) |
-| Mystic divination daily/weekly souls if VIP rises | not built (O-R-7) |
+| Mystic divination daily/weekly souls if VIP rises | not built (O-R-7 reversed in W18, VIP rises; divination still not built, O-W18-12) |
 
 ### 5. Open items of `docs/TODO.md` → disposition
 
@@ -130,7 +130,7 @@ The seven `Battlefield*Req` name sends (`149_*`) have no `msgIDMap.lua` entry an
 | 474 | O-W8-2 kind 4 | default kept (table above) |
 | 477 | `guild.py:158-162` docstring stale after patch 36 | **W9 B5** |
 | 480 | Cosmetics: Add Friend hint width, rent "From" line overlap, carnival "Yesterday" wording | W16 client sweep |
-| 484 | Energy purchases need VIP ≥ 1 | O-R-7 |
+| 484 | Energy purchases need VIP ≥ 1 | O-R-7; **W18**: VIP 1 is reachable, run 33 row 5 bought three at VIP 1 |
 | 527 | Phone build | owner, out |
 | 531 | "Wave 4: rune engraving" | **stale** (`5_2841` registered in `runeseal`); W9 ACC closes it |
 | 534 | "Restore guides 11700/14202" | **stale** (14202 restored by Wave 5 C2; 11700 stays reported, run 22a); W9 ACC closes it |
@@ -200,6 +200,14 @@ Order: by what the player meets next, then by what a wave unlocks. The player is
 - A last full inventory run that lists every still-unanswered id with its reason.
 - **Status 08-12-2026:** built (plan `2026-12-07-plan-b2-wave16.md`, `50f3899` with pre-flight `399e7ee`; probe run 31a `4a4e083`). B1 island-war nits `70b75bb` (merge `89a7055`); B2 docs-only (O-W16-3: the banquet host keeps the rolled contents); B3 chores `5a15563` (merge `e0105e1`); B4 client patches 37-41 and patch 35 at font 17 `9702bd3` (merge `baf80ad`; patch 42 not built, run 31a showed the x12024 float for about 2.4 s); B5 `tools/coverage.py` `e8b558c`, `4002e4e`, `446de0d` (merge `3ee1654`); 378 handlers. Run 31 (ACC-W16, `docs/dev-loop.md` §7, `88112e8`): all 14 rows PASS, row 9 (patch 42) not built; server greps 0, logcat `LUA ERROR` 0, unanswered `150_2059` and `5_2039` only. The final inventory is `docs/protocol-coverage-2026-12-07.md` (C2, `02bbc78`). TODO hygiene (C3): every open box has its disposition; still open are the owner decisions O-W16-1, 4, 5, 6, 7, 8 and 9 on their defaults (O-W16-2 settled off, O-R-8 above; O-W16-3 closed with TODO 446) and the store-22 entry, which needs a re-check after run 31a saw a "Peak Shop" tab in the Ancient Arena shop. Ready for the owner's emulator pass, not shipped.
 
+### Wave 17: nobility effects, real hero power, crusade bots, stamina over the cap, client error upload
+
+- **Status 09-12-2026:** built (plan `2026-12-08-plan-b2-wave17.md`; merges A2 `a1a03da`, B1 `44aa125`, B2 `efb65f5`, B3 `8c30286`, B4 `f1c9f02`, B5 `441fca1`, B6a `89e1244`, B6b `7ebd2b5`, B7 `c63f6b8`, B8 `dc530ce`, B9 `a8027c2`, B10 `b159ce7`; into `master` at `d7159ff`); 379 handlers (`134_2001` added, O-R-8 built). Probe run 32a and run 32 (ACC-W17, `docs/dev-loop.md` §7, `b159ce7`): 16 of 19 rows PASS; row 7 (goddess free chest) not observable on stock data; row 13 (peak knock-out) FAILED and passed in run 34 after O-W18-14; row 17 PASS except a logcat count from input the run did not send (the `TaskBaseCell.lua:211` part fixed by patch 48 in W18). Inventory `docs/protocol-coverage-2026-12-09.md` (C2, `2a898a4`). Not built on purpose: the nobility battle specials (O-W17-2) and effects 6 and 7 (O-W17-3, now O-W18-12). Ready for the owner's emulator pass, not shipped.
+
+### Wave 18: VIP progression without payment and five server-run activities
+
+- **Status 09-12-2026:** built (plan `2026-12-09-plan-b2-wave18.md`; merges B7 `ad7e31b`, B1 `7ea6593`, B2 `2c029e6`, B3 `021d5a3`, B4 `f533980`, B5 `803fbc2`, B6 `b3e31dc`, C1 `4a88777`; the peak ladder fit `6c09268` (O-W18-14); client fixes `d45333a`); 379 handlers. O-R-6 and O-R-7 reversed: VIP exp from every diamond spent plus sign-in vouchers on the O-W18-2 ladder, a view-only VIP window, value and weekly VIP packs, the launch fund, the money cat and the flip cards (10 ids out of `CLOSED_IDS`, 21 stay closed). Run 33 (ACC-W18, `4a88777`): P1, P3, P4, P7 and rows 1-5, 9-12 PASS, P2 FAILED (icon clone), so the money cat and flip cards passed on the server only. Run 34 (`d45333a`, patches 47-49 and the fund price line): every row PASS, the flip cards and money cat in the client, and the level-72 copy reaches the peak knock-out (run 32 row 13). Inventory `docs/protocol-coverage-2026-12-09-w18.md` (handled 350, placeholder 23). Open: the peak field may be easy now (owner balance call), weekly-pack bits above VIP 12 not shown by the client, the O-W18-12 follow-ups. Ready for the owner's emulator pass, not shipped.
+
 ---
 
 ## Risks
@@ -212,6 +220,6 @@ Order: by what the player meets next, then by what a wave unlocks. The player is
 
 ## Out of scope (for the whole roadmap)
 
-- Anything server-to-server, real other players, payments and VIP progression (O-R-7), the server-run activities without data (O-R-6), red envelopes and battlefield (O-R-11).
+- Anything server-to-server, real other players, payments, the server-run activities without data (O-R-6: the 21 left closed after W18), red envelopes and battlefield (O-R-11). VIP progression (O-R-7) left this list on 09-12-2026: W18 built it without payment.
 - The owner's own emulator pass and the phone build (TODO 62, 527).
 - `git push` (never by an agent).
