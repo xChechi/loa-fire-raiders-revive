@@ -191,6 +191,10 @@ KEY_OVERRIDES = {
     "z00201": "Drops",         # 可能掉落: item source panel, 120 px box
     "z00221": "Cost:",         # 消耗体力: stage info, 120 px box, stamina icon follows
     "c00042": "Subject:",      # 主题：: mailbox row, the subject follows (cache: "Theme:")
+    # 累计充值30元，花费%d钻购买开服基金: launch fund window, the Buy button sits 100
+    # past the line's end (OpenFundUI.lua:88); the cached sentence pushed it off
+    # screen (run 33 P4). The window title already names the Launch Fund.
+    "f00371": "Top-up 30: buy for %d Diamonds",
 }
 
 # g_lan:getTxt("key") .. value  /  value .. g_lan:getTxt("key")
