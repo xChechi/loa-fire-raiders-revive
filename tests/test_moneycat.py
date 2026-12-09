@@ -266,11 +266,34 @@ def test_failed_spin_rolls_back(reg, world, monkeypatch):
     w.conn.commit()
     before = dict(_row(w))
     w.session.outbox.clear()
+    notify.player_changed(reg, w.session, {"gold": 1})     # queued before the handler: kept
+    kept = list(w.session.outbox)
+    real = item.grant_prizes
+
+    def boom(*a, **kw):
+        out = real(*a, **kw)
+        notify.player_changed(reg, w.session, {"diamond": 1})   # queued inside: trimmed
+        assert len(w.session.outbox) == len(kept) + 1
+        raise RuntimeError("forced")
+
+    monkeypatch.setattr(item, "grant_prizes", boom)
+    with pytest.raises(RuntimeError):
+        _spin(w, reg, 1)
+    assert dict(_row(w)) == before
+    assert w.session.outbox == kept
+
+
+def test_failed_answer_build_rolls_back_the_spin(reg, world, monkeypatch):
+    """Building the Res happens before the commit: a failure there leaves the
+    spin unpaid and uncounted."""
+    w = world()
+    before = dict(_row(w))
+    w.session.outbox.clear()
 
     def boom(*a, **kw):
         raise RuntimeError("forced")
 
-    monkeypatch.setattr(item, "grant_prizes", boom)
+    monkeypatch.setattr(drops, "to_prize_entries", boom)
     with pytest.raises(RuntimeError):
         _spin(w, reg, 1)
     assert dict(_row(w)) == before

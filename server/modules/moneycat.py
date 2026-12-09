@@ -159,6 +159,10 @@ def handlers(
                     (pid,),
                 )
                 level, xp = vip.settle(conn, pid, commit=False)
+                res = M("MoneyCatRes")(times=want)
+                for p in drops.to_prize_entries(registry, rolled):
+                    res.award.add().CopyFrom(p)
+                fill_required(res)
                 conn.commit()
         except Exception:
             conn.rollback()
@@ -174,10 +178,6 @@ def handlers(
             "SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0])
         notify.player_changed(registry, session, {"diamond": diamond})
         vip.announce(registry, cfg, session, level, xp)
-        res = M("MoneyCatRes")(times=want)
-        for p in drops.to_prize_entries(registry, rolled):
-            res.award.add().CopyFrom(p)
-        fill_required(res)
         log.info("player %d spun the money cat %d/%d for %d diamonds: %d",
                  pid, want, cap, cost, rolled[0].amount)
         return res
