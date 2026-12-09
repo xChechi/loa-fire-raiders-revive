@@ -931,6 +931,15 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tself:updatePanelData();\n"
           "\t\treturn;\n"
           "\tend\n"),
+    # 49. RechargePage:resetCurPage (:93-110) opens the VIP window on the
+    #     player's VIP page (page i is VIP i + 1), but sends VIP 0 to
+    #     min_vip_level (MyApp.lua:7, 12), so every VIP-0 opener landed on
+    #     the VIP 12 page (run 33 P1). VIP 0 has no page; it now opens on VIP
+    #     1, the level it works towards. VIP 1+ is unchanged, and VIPGiftUI
+    #     keeps min_vip_level for the VIP 12 weekly pack.
+    Patch("scripts/app/game/view/ui/recharge/RechargePage.lua",
+          "  local curVip = (g_roleData.player.vip) == 0 and min_vip_level or g_roleData.player.vip\n",
+          "  local curVip = (g_roleData.player.vip) == 0 and 1 or g_roleData.player.vip\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

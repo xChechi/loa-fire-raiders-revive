@@ -46,6 +46,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
     "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
     "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
+    "scripts/app/game/view/ui/recharge/RechargePage.lua",
 )
 
 
@@ -1087,5 +1088,32 @@ def test_patch48_keeps_the_stock_flash_when_no_load_runs(assets: Path) -> None:
     assert "self:showFlash(removeEntry, index, pt);" in body
 
 
-def test_patch_count_is_59() -> None:
-    assert len(PATCHES) == 59
+def test_patch49_vip_window_opens_on_the_players_page(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/recharge/RechargePage.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+max_vip_level, min_vip_level = 23, 12      -- MyApp.lua:6-7
+LOADED["recharge.RechargePageCell"] = {{}}
+uf_eventManager = {{dispatchEvent = function(_, _, _, _, _, data) TURN = data.idx end}}
+local Page = loadfile("{lua_path(assets / rel)}")()
+for _, vip in ipairs({{0, 1, 5, 23, 30}}) do
+    g_roleData = {{player = {{vip = vip}}}}
+    local p = setmetatable({{cells = {{}}, setCurPage = function(_, i) PAGE = i end}}, {{__index = Page}})
+    p:resetCurPage()
+    io.write(vip, ":", PAGE, ":", TURN, " ")
+end
+""")
+    # pages 0..22 are VIP 1..23; stock sent VIP 0 to min_vip_level, the VIP 12
+    # page (run 33 P1: logcat "当前的vip值为 ... 12" for every VIP-0 opener).
+    # VIP 0 has no page, so it opens on VIP 1, the next level; VIP n opens on
+    # its own page as stock, capped at max_vip_level
+    assert out == "0:0:1 1:0:1 5:4:5 23:22:23 30:22:23 "
+    text = (assets / rel).read_text(encoding="utf-8")
+    assert "min_vip_level" not in text
+    # VIPGiftUI keeps min_vip_level for the VIP 12 weekly pack
+    gift = (STOCK_SCRIPTS / "app/game/view/ui/VIPGiftUI.lua").read_text(encoding="utf-8")
+    assert "self.curVip=math.max(min_vip_level,math.min(max_vip_level,vip));" in gift
+
+
+def test_patch_count_is_60() -> None:
+    assert len(PATCHES) == 60
