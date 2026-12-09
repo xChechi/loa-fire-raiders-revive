@@ -454,6 +454,31 @@ def test_weekly_twice_same_week_refused_338014(reg, hs, session, conn, pid) -> N
     assert _row(conn, pid)["diamond"] == 200000 - 58888
 
 
+def test_weekly_vip13_twice_same_week_refused_338014(reg, hs, session, conn, pid,
+                                                     cfg) -> None:
+    # TODO 942-945, O-W19-9: the bit test covers the bits above VIP 12 too.
+    _at_vip(conn, pid, 13, diamond=200000)
+    price = vip.pack(cfg, vip.WEEKLY_PACK, 13)[1]
+    _call(reg, hs, session, WEEKLY, vip=13)
+    assert session.reply_status == 0
+    _call(reg, hs, session, WEEKLY, vip=13)
+    assert session.reply_status == 338014
+    row = _row(conn, pid)
+    assert row["diamond"] == 200000 - price
+    assert row["vip_gift_flags"] == 1 << 13
+
+
+def test_weekly_query_sends_bits_above_12(reg, hs, session, conn, pid) -> None:
+    # Run 35a P3: VIPGiftUI reads isVipGiftGet over every bit of vip_gift.
+    _at_vip(conn, pid, 13, diamond=200000)
+    _call(reg, hs, session, WEEKLY, vip=13)
+    assert session.reply_status == 0
+    res = _call(reg, hs, session, QUERY)
+    assert session.reply_status == 0
+    assert res.vip_gift == 1 << 13
+    assert res.vip_gift >> 13 & 1 and not res.vip_gift >> 12 & 1
+
+
 def test_weekly_short_refused_327938(reg, hs, session, conn, pid) -> None:
     _at_vip(conn, pid, 12, diamond=58887)
     _call(reg, hs, session, WEEKLY, vip=12)
