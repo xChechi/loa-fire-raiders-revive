@@ -80,7 +80,6 @@ REASONS: dict[Key, str] = {
     (5, 2021): _NO_MAP,
     (5, 2311): _NO_MAP,
     **{(5, c): _RED for c in range(2079, 2092, 2)},
-    (5, 2133): "out of scope: O-R-7 (keep the merchant, VIP >= 14)",
     **{(5, c): _CHARITY for c in range(2853, 2860, 2)},
     (5, 2903): "unreachable: Facebook invite (SDK)",
     **{(5, c): _GEMS for c in range(2917, 2930, 2)},
