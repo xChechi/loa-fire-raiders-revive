@@ -746,6 +746,7 @@ def handlers(
                 need = int(nxt["exp"])
             if need <= 0:
                 exp = 0
+        mark = len(session.outbox)
         try:
             conn.execute(
                 "INSERT INTO guild_techs (guild_id, building, effect_type, level, exp)"
@@ -759,18 +760,27 @@ def handlers(
             change = nobility.add(conn, cfg, pid, money, commit=False)
             counters[count] += 1
             _save_daily(conn, pid, counters, now)
-            if req.donate_type == DONATE_GOLD:        # commits the writes with the spend
-                db.spend(conn, pid, gold=cost)
+            if req.donate_type == DONATE_GOLD:
+                db.spend(conn, pid, gold=cost, commit=False)
             else:
-                db.spend(conn, pid, diamond=cost)
+                db.spend(conn, pid, diamond=cost, commit=False)
+            player = _player(session)
+            paid = "gold" if req.donate_type == DONATE_GOLD else "diamond"
+            notify.player_changed(registry, session, {
+                paid: int(player[paid]), "guild_money": int(player["guild_money"])})
+            nobility.announce(registry, session, change)
+            # O-W17-15: only this merit source re-pushes the heroes live, when
+            # the new level reached a type-1 (all-hero stat) row.
+            if (len(nobility.reached(cfg, change["level"], nobility.EFFECT_HERO_STAT))
+                    > len(nobility.reached(cfg, change["old"], nobility.EFFECT_HERO_STAT))):
+                from server.modules import hero     # lazily, as hero reaches nobility
+
+                hero.push_all(registry, cfg, conn, session, pid)
+            conn.commit()
         except Exception:
             conn.rollback()
+            del session.outbox[mark:]
             raise
-        player = _player(session)
-        paid = "gold" if req.donate_type == DONATE_GOLD else "diamond"
-        notify.player_changed(registry, session, {
-            paid: int(player[paid]), "guild_money": int(player["guild_money"])})
-        nobility.announce(registry, session, change)
         events.bump(conn, cfg, registry, session, pid, events.KIND_GUILD_DONATE, now=now)
         res.tech.level, res.tech.exp = level, exp
         log.info("player %d donated %d (%s) to tech (%d, %d): level %d exp %d, +%d guild_money,"

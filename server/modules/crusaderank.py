@@ -31,17 +31,19 @@ Rules (O-W14-8, O-W14-11, O-W14-12; pre-flight 07-12-2026):
   transaction (standing rule 9): crusade.load(commit=False), mail_arrived
   when it settled, the body, one commit; a refusal after load commits load's
   writes; on any error a rollback and the outbox trimmed to its mark.
-- 152_2009 answers in every state. The list holds the player alone (rank 1)
-  when the round's 战功 > 0, else it is empty and `my_rank` is 0 (bots never
-  earn any, O-W14-12). Outside Rest it reads the current round's row; in
-  Rest it reads `last`, the finished round snapshotted at the round roll.
+- 152_2009 answers in every state. The list is crusade.ranking (Wave 17
+  B6a, O-W17-8): the player when the round's 战功 > 0 and the bot members
+  whose simulated attacks earned 战功, by 战功 then kills; `my_rank` is the
+  player's place, 0 when not listed. Outside Rest it reads the current
+  round's row; in Rest it reads `last`, the finished round snapshotted at the
+  round roll.
 - 152_2013 in Rest reads `last` and refuses 338085 only when there is no
   last round to show; outside Rest a player not joined in this round refuses
   338085. `my_account` holds the scores and maxima of crusade.scores,
-  `fight_result` = guild_point > 0, `last_fight_time`, the own guild's name;
-  `defence_account` holds zero scores (bots never attack, O-W14-3), the
-  maxima of an untouched camp, the opposite result, 0 and the bot guild's
-  name.
+  `fight_result` = guild_point > the bots' (a tie loses), `last_fight_time`, the own guild's name;
+  `defence_account` (GVGFightResultView.lua:50-69, 103-119: the right-hand
+  side, the bot guild) holds the bots' scores on the own camp and its maxima,
+  the opposite result, the bots' last attack time and the bot guild's name.
 - `last` is shown only when its `round` is the round right before the
   current one (decided for both handlers alike): a player who joined a round
   and came back weeks later gets that round snapshotted into `last` by the
@@ -82,7 +84,6 @@ from server.settings import Settings
 
 log = logging.getLogger("loa.crusaderank")
 
-RANK_FIRST = 1                  # the list is the player alone (O-W14-12)
 ROAD_FIELDS = ("top", "mid", "bot")   # CrusadeClientAccountInfo road_*/angel_* by road 1-3
 
 
@@ -116,11 +117,14 @@ def current_round(row, c: crusade.Cycle) -> dict:
     if row is None or str(row["round"]) != c.round or not int(row["joined"]):
         return {}
     battle = crusade.battle_of(row)
+    own = crusade.own_of(battle)
     return {"round": c.round, "joined": 1, "number": int(row["number"]),
             "enemy": str(crusade.enemy_of(row).get("name", "")),
             "guild_point": crusade.guild_point(battle), "exploit": int(row["exploit"]),
             "kills": int(row["kills"]), "last_fight": int(row["last_fight"]),
-            "battle": battle}
+            "battle": battle, "bot_point": crusade.guild_point(own),
+            "bot_last_fight": int(own.get("last", 0)) if own else 0,
+            "bots": crusade.bot_ranking_rows(crusade.enemy_of(row), own)}
 
 
 def handlers(
@@ -157,6 +161,7 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
+            crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"])
             status, why = body(pid, now, row, c, res)
             conn.commit()
         except Exception:
@@ -179,6 +184,13 @@ def handlers(
             return rnd["scores"]
         return crusade.scores(cfg, rnd["battle"])
 
+    def _bot_scores(rnd: dict) -> dict:
+        if "bot_scores" in rnd:
+            return rnd["bot_scores"]
+        if "battle" in rnd:
+            return crusade.scores(cfg, crusade.own_of(rnd["battle"]))
+        return crusade.scores(cfg, {})          # a `last` from before Wave 17
+
     def _guild_name(pid: int) -> str:
         g = crusade.own_guild(conn, pid)
         return str(g["name"]) if g is not None else ""
@@ -190,16 +202,21 @@ def handlers(
             rnd = _round_of(row, c)
             exploit = int(rnd.get("exploit", 0))
             kills = int(rnd.get("kills", 0))
-            if exploit > 0:
-                owner = crusade.player_owner(conn, pid)
-                e = res.rankList.add(rank=RANK_FIRST, name=owner["name"],
-                                     guild_name=_guild_name(pid), rank_value_1=exploit,
-                                     rank_value_2=kills, rank_value_3=0, rank_value_4=0)
-                e.guid.CopyFrom(crusade.uint64(registry, pid))
+            rows = crusade.ranking(exploit, kills, rnd.get("bots", []))
+            owner = crusade.player_owner(conn, pid)
+            for n, r in enumerate(rows, 1):
+                if r["player"]:
+                    name, guild, guid = owner["name"], _guild_name(pid), pid
+                else:
+                    name, guild = r["name"], str(rnd.get("enemy", ""))
+                    guid = crusade.bots.BOT_OBJ_BASE + int(r["rank"])
+                e = res.rankList.add(rank=n, name=name, guild_name=guild,
+                                     rank_value_1=int(r["exploit"]),
+                                     rank_value_2=int(r["kills"]), rank_value_3=0,
+                                     rank_value_4=0)
+                e.guid.CopyFrom(crusade.uint64(registry, guid))
                 fill_required(e)
-                res.my_rank = RANK_FIRST
-            else:
-                res.my_rank = 0
+            res.my_rank = crusade.player_rank(rows)
             res.my_rank_value_1, res.my_rank_value_2 = exploit, kills
             res.my_rank_value_3 = res.my_rank_value_4 = 0
             log.info("152_2009 player %d: state %d, round %s, rank %d, 战功 %d, kills %d",
@@ -231,11 +248,11 @@ def handlers(
                 why = ("no last round to show" if c.state == crusade.REST
                        else "not joined in this round")
                 return crusade.STATUS_NOT_JOINED, why
-            win = int(rnd["guild_point"]) > 0
+            win = int(rnd["guild_point"]) > int(rnd.get("bot_point", 0))   # a tie loses
             _account(res.my_account, _scores(rnd), win, rnd["last_fight"], _guild_name(pid))
-            # Bots never attack (O-W14-3): the defender scored nothing on an
-            # untouched camp, whose goddess maxima are by road.
-            _account(res.defence_account, crusade.scores(cfg, {}), not win, 0, rnd["enemy"])
+            # the bot guild's attacks on the own camp (O-W17-8)
+            _account(res.defence_account, _bot_scores(rnd), not win,
+                     int(rnd.get("bot_last_fight", 0)), rnd["enemy"])
             log.info("152_2013 player %d: state %d, round %s, guild point %d, %s", pid,
                      c.state, _dmy(str(rnd["round"])), int(rnd["guild_point"]),
                      "win" if win else "loss")

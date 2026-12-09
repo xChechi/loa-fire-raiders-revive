@@ -118,7 +118,8 @@ def handlers(
     def _run(session: Session, what: str, res_name: str, body):
         """The gate, then one transaction around load and `body(pid, now,
         player, row, c, res)`, which returns (status, why) to refuse; load's
-        own writes are kept on a refusal (spardaworld.py:112-142)."""
+        own writes are kept on a refusal (spardaworld.py:112-142). The bot
+        events load applied are pushed after the reply (Wave 17 B6a)."""
         player = _player(session)
         pid, now = int(player["id"]), int(now_of())
         res = M(res_name)()
@@ -133,6 +134,7 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
+            crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"])
             status, why = body(pid, now, player, row, c, res)
             conn.commit()
         except Exception:

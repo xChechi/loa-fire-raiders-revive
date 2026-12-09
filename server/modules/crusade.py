@@ -44,8 +44,21 @@ its order), activation order and score, and `fights`, the caller's fight
 counter for the stored-seed rng: fight_rng(row, battle) adds 1 and returns
 random.Random(f"{seed}:{round}:{n}"). A point fight is decided by power, a tie to the
 attacker (Wave 5 amendment); the crystal and the goddesses take
-gve.estimate_damage of their HP. Bots never attack (O-R-3): the own camp is
-never damaged.
+gve.estimate_damage of their HP.
+
+Bots attack (plan B2 Wave 17 B6a, O-W17-8 "it should just work normally",
+O-W17-14). `battle["own"]`, written at the match roll, is the own camp under
+the bot guild's attacks: crystal and goddess HP and score, per road the
+player's teams killed in defence (a record apart from crusade_teams.dead, so
+a bot kill never costs a refill), each member's 战功 and kills, the defence powers and goddess
+level (recorded at the match roll, refreshed by record_defence until the
+Fight start, then fixed) and the count of applied events. Each member attacks
+BOT_ATTACKS_PER_MEMBER times, attack k with team k on road k + 1, at a time
+drawn uniformly inside the Fight window from
+random.Random(f"{seed}:{number}:{rank}:{k}") (the stored seed). load applies
+every due event lazily (before settle, and again after a roll), as the
+island war settles. A battle matched before Wave 17 has no `own` and is left
+alone. The round is won on guild point > the bots' (a tie loses, O-W14-11).
 
 Report and write helpers. gve._attacker/_defender are closures inside
 gve.handlers (server/modules/gve.py:617-654) and cannot be imported, so
@@ -121,6 +134,7 @@ SIGNUP_LEVEL = 65               # O-W14-20 (h06005, Language_cn.lua:2813)
 MAX_TEAMS = 3                   # gvg000043 最多可创建3只队伍
 POINT_MAX_TEAMS = 30            # O-W14-4
 BOT_MEMBERS = 6                 # O-W14-3
+BOT_ATTACKS_PER_MEMBER = 3  # O-W17-14
 # A bot team on road r has team id BOT_TEAM_BASE + r (4-6): the client takes a
 # defender whose teamId equals one of the player's (1-MAX_TEAMS) for its own
 # and raises (GVGDataHelp.lua:1001-1016, 1436; run 29 finding 1).
@@ -523,11 +537,15 @@ def roll_round(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row
     last = {}
     if int(row["joined"]):
         battle = battle_of(row)
+        own = own_of(battle)
         last = {"round": str(row["round"]), "joined": 1, "number": int(row["number"]),
                 "enemy": str(enemy_of(row).get("name", "")),
                 "guild_point": guild_point(battle), "exploit": int(row["exploit"]),
                 "kills": int(row["kills"]), "last_fight": int(row["last_fight"]),
-                "scores": scores(cfg, battle)}
+                "scores": scores(cfg, battle),
+                "bot_point": guild_point(own), "bot_scores": scores(cfg, own),
+                "bot_last_fight": int(own.get("last", 0)) if own else 0,
+                "bots": bot_ranking_rows(enemy_of(row), own)}
     conn.execute(
         "UPDATE crusade SET round = ?, matched = 0, joined = 0, enemy = '{}', battle = '{}',"
         " exploit = 0, kills = 0, last_fight = 0, settled = 0, last = ? WHERE player_id = ?",
@@ -602,6 +620,9 @@ def roll_match(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: i
     own_level = crystal_level(cfg, sum(team_power(registry, cfg, conn, pid, units_of(t))
                                        for t in dispatched(conn, pid)))
     battle = new_battle(cfg, level, own_level)
+    battle["own"] = new_own(cfg, own_level)
+    battle["own"].update(defence=defence_of(registry, cfg, conn, pid),
+                         angel_level=int(row["angel_level"]))    # B6a review 4
     conn.execute(
         "UPDATE crusade SET matched = 1, joined = 1, number = number + 1, seed = ?, enemy = ?,"
         " battle = ? WHERE player_id = ?", (seed, json.dumps(enemy), json.dumps(battle), pid))
@@ -660,10 +681,11 @@ def rank_band(cfg: Config, rank: int) -> int:
 def settle(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, now: float,
            commit: bool = True) -> int:
     """When the stored round was joined, is not settled and its End has
-    ended: mail 101070 (guild_point > 0) or 101090 (a tie is a loss), then
-    101080 "<rank>" when ranked (战功 > 0, O-W14-12: the list is the player
-    alone), push the round into `history` (HISTORY_KEEP) and set settled.
-    Returns the mails sent."""
+    ended: mail 101070 (guild_point > the bots' guild point) or 101090 (a tie
+    is a loss, O-W14-11), then 101080 "<rank>" when ranked (战功 > 0) at the
+    player's place in the merged 战功 list (the player and the bot members,
+    ranking()), push the round into `history` (HISTORY_KEEP) and set settled.
+    The caller applies the round's bot events first. Returns the mails sent."""
     pid, now = int(pid), int(now)
     if row is None or not int(row["joined"]) or int(row["settled"]) or not str(row["round"]):
         return 0
@@ -673,7 +695,7 @@ def settle(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, no
     try:
         battle = battle_of(row)
         point = guild_point(battle)
-        win = point > 0
+        win = point > guild_point(own_of(battle))
         award = _ints(cfg, RESULT_AWARD_KEY)
         if len(award) != 4:
             raise ValueError(f"variables.{RESULT_AWARD_KEY} has {len(award)} values, want 4")
@@ -683,7 +705,8 @@ def settle(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, no
                      commit=False)
         sent += 1
         if int(row["exploit"]) > 0:
-            rank = 1
+            rank = player_rank(ranking(int(row["exploit"]), int(row["kills"]),
+                                       bot_ranking_rows(enemy_of(row), own_of(battle))))
             band = rank_band(cfg, rank)
             if band:
                 mail.deliver(conn, cfg, pid, MAIL_RANK, [(CATEGORY_POINT, 0, band)], now,
@@ -705,16 +728,279 @@ def settle(conn: sqlite3.Connection, cfg: Config, pid: int, row: sqlite3.Row, no
     return sent
 
 
+# -- bot attacks (plan B2 Wave 17 B6a, O-W17-8, O-W17-14) ----------------------------------------
+
+
+def new_own(cfg: Config, own_level: int) -> dict:
+    """The own camp under the bots' attacks at the match roll: the crystal at
+    full HP of `own_level`, no road scored, the goddesses not activated, no
+    member 战功, the defence powers not yet frozen (None), nothing applied."""
+    return {"crystal": {"hp": building_hp(cfg, TARGET_CRYSTAL, own_level, 0), "score": 0},
+            "points": {str(r): {"dead": [], "score": 0, "broken": False} for r in ROADS},
+            "angels": {str(r): {"hp": None, "order": 0, "score": 0} for r in ROADS},
+            "members": {}, "defence": None, "applied": 0, "last": 0}
+
+
+def own_of(battle: dict) -> dict:
+    """battle["own"], {} for an unmatched battle or one matched before Wave 17."""
+    return (battle.get("own") or {}) if battle else {}
+
+
+def bot_schedule(cfg: Config, row) -> list[tuple[int, int, int]]:
+    """(time, rank, k) of every bot attack of the stored round, in apply
+    order: member `rank` attacks with its team k (0-2) at a time drawn
+    uniformly inside the round's Fight window from
+    random.Random(f"{seed}:{number}:{rank}:{k}") (O-W17-14)."""
+    start, end = round_cycle(cfg, str(row["round"])).states[FIGHT]
+    out = []
+    for m in enemy_of(row).get("members", []):
+        rank = int(m["rank"])
+        for k in range(BOT_ATTACKS_PER_MEMBER):
+            rng = random.Random(f"{int(row['seed'])}:{int(row['number'])}:{rank}:{k}")
+            out.append((start + int(rng.random() * (end - start)), rank, k))
+    out.sort()
+    return out
+
+
+def _bot_point(cfg: Config, own: dict, road: int, power: int) -> dict:
+    """One bot attack on the own point `road`: the first of the player's
+    dispatched teams there still alive in defence, decided by power against
+    its frozen power (wins, a tie to the attacker); score and 战功 as
+    point_kill. A road without a living defender is taken without a fight."""
+    p = own["points"][str(road)]
+    teams_on = [(int(t), int(pw)) for t, pw in own["defence"].get(str(road), [])]
+    alive = [(t, pw) for t, pw in teams_on if t not in p["dead"]]
+    out = {"target": TARGET_POINT, "road": road, "win": True, "score": 0, "exploit": 0,
+           "kill": None, "broken": False}
+    if not alive:
+        out["score"] = point_score_max(cfg) - int(p["score"])
+    else:
+        tid, dpower = alive[0]
+        if not wins(power, dpower):
+            out["win"] = False
+            return out
+        total = sum(pw for _t, pw in teams_on)
+        score = _int(cfg, POINT_KILL_SCORE_KEY) // len(teams_on)
+        if total > 0:
+            score += _int(cfg, POINT_ABILITY_SCORE_KEY) * dpower // total
+        p["dead"].append(tid)
+        if len(p["dead"]) >= len(teams_on):
+            score = point_score_max(cfg) - int(p["score"])
+        out.update(score=score, exploit=kill_exploit(cfg, dpower), kill=tid)
+    if not alive or len(p["dead"]) >= len(teams_on):
+        out["broken"] = p["broken"] = True
+        activate_angel(own, road)
+    p["score"] = int(p["score"]) + out["score"]
+    return out
+
+
+def _bot_attack(cfg: Config, battle: dict, own: dict, row, rank: int, k: int, road: int,
+                power: int) -> dict:
+    """Bot member `rank`'s attack k with `power`, the player's preconditions
+    (crusadefight._check_fight): the crystal while it stands; then its road's
+    point, else that road's activated goddess, then the other roads in order.
+    Buildings take building_hit at the own crystal level and the goddess
+    level frozen with the defence (O-W14-5; B6a review 3). Mutates `own`."""
+    rng = random.Random(f"{int(row['seed'])}:{int(row['number'])}:{rank}:{k}:hit")
+
+    def hit(target: int, r: int, level: int) -> dict:
+        view = {"level": level, "crystal": own["crystal"], "angels": own["angels"]}
+        out = building_hit(cfg, view, target, r, power, rng)
+        return {"target": target, "road": r, "win": True, "score": out["score"],
+                "exploit": out["exploit"], "kill": None, "broken": out["broken"]}
+
+    if int(own["crystal"]["hp"]) > 0:
+        return hit(TARGET_CRYSTAL, 0, int(battle["own_level"]))
+    angel_level = int(own.get("angel_level", row["angel_level"]))
+    for r in [road] + [x for x in ROADS if x != road]:
+        if not own["points"][str(r)]["broken"]:
+            return _bot_point(cfg, own, r, power)
+        view = {"level": angel_level, "angels": own["angels"]}
+        if angel_hp(cfg, view, r)[0] > 0:
+            return hit(TARGET_ANGEL, r, angel_level)
+    return {"target": None, "road": 0, "win": False, "score": 0, "exploit": 0, "kill": None,
+            "broken": False}
+
+
+def advance_bots(cfg: Config, row, now: float) -> dict:
+    """Apply the stored round's bot events due by `now` (time <= now) that
+    are not applied yet, in bot_schedule order; pure: reads the row (its
+    battle's `own` must hold the frozen `defence`), returns {"battle": the
+    new battle, "events": [outcome per applied event]}. Idempotent through
+    own["applied"]. Nothing for an unjoined, settled or pre-Wave-17 round."""
+    battle = battle_of(row)
+    own = own_of(battle)
+    if not own or not int(row["joined"]) or int(row["settled"]):
+        return {"battle": battle, "events": []}
+    due = [e for e in bot_schedule(cfg, row)[int(own["applied"]):] if e[0] <= int(now)]
+    if due and own.get("defence") is None:
+        raise ValueError("crusade bot events due before the defence powers were frozen")
+    enemy = enemy_of(row)
+    events = []
+    for when, rank, k in due:
+        team = member_of(enemy, rank)["teams"][k]
+        power = member_power(enemy, rank, int(team["team_id"]))
+        out = _bot_attack(cfg, battle, own, row, rank, k, int(team["road"]), power)
+        stats = own["members"].setdefault(str(rank), {"exploit": 0, "kills": 0})
+        stats["exploit"] = int(stats["exploit"]) + int(out["exploit"])
+        stats["kills"] = int(stats["kills"]) + (1 if out["kill"] is not None else 0)
+        own["applied"] = int(own["applied"]) + 1
+        own["last"] = int(when)
+        events.append({"time": int(when), "rank": rank, "k": k, **out})
+    return {"battle": battle, "events": events}
+
+
+def defence_of(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int) -> dict:
+    """{road: [[team_id, team_power]]} of the player's dispatched teams, by
+    team id: the defenders' power, frozen once in the Fight phase (teams can
+    neither be edited nor dispatched then)."""
+    out = {str(r): [] for r in ROADS}
+    for t in dispatched(conn, pid):
+        out[str(int(t["road"]))].append(
+            [int(t["team_id"]), team_power(registry, cfg, conn, pid, units_of(t))])
+    return out
+
+
+def record_defence(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
+                   now: float) -> bool:
+    """Before the stored round's Fight start, rewrite own["defence"] and
+    own["angel_level"] from the player's dispatched teams and trained goddess
+    (B6a review 4): the match roll records them, and every crusadeteam and
+    crusadetrain request refreshes them until the Fight starts, after which
+    they are fixed. Returns whether it wrote. Never commits."""
+    row = row_of(conn, pid)
+    if row is None or not int(row["joined"]) or int(row["settled"]):
+        return False
+    battle = battle_of(row)
+    own = own_of(battle)
+    if not own or int(now) >= round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
+        return False
+    own["defence"] = defence_of(registry, cfg, conn, pid)
+    own["angel_level"] = int(row["angel_level"])
+    save_battle(conn, pid, battle)
+    return True
+
+
+def apply_bots(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, row,
+               now: float) -> list[dict]:
+    """Apply the stored round's due bot events (advance_bots) and store the
+    battle. The defence and the goddess level are those recorded by the match
+    roll and record_defence; only an own camp with none recorded freezes them
+    here, at the first call in or after the Fight phase (a fallback). Returns
+    the applied outcomes. Never commits."""
+    if row is None or not int(row["joined"]) or int(row["settled"]):
+        return []
+    battle = battle_of(row)
+    own = own_of(battle)
+    if not own:
+        return []
+    frozen = False
+    if own.get("defence") is None:
+        if int(now) < round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
+            return []
+        own["defence"] = defence_of(registry, cfg, conn, pid)
+        frozen = True
+    if "angel_level" not in own:
+        if int(now) < round_cycle(cfg, str(row["round"])).states[FIGHT][0]:
+            return []
+        own["angel_level"] = int(row["angel_level"])
+        frozen = True
+    view = dict(row)
+    view["battle"] = json.dumps(battle)
+    out = advance_bots(cfg, view, now)
+    if frozen or out["events"]:
+        save_battle(conn, pid, out["battle"])
+    for e in out["events"]:
+        log.info("crusade %s player %d: bot %d attack %d on target %s road %d: %s, score %d,"
+                 " 战功 %d%s%s", _dmy(str(row["round"])), int(pid), e["rank"], e["k"],
+                 e["target"], e["road"], "win" if e["win"] else "loss", e["score"],
+                 e["exploit"], f", kills team {e['kill']}" if e["kill"] is not None else "",
+                 ", broken" if e["broken"] else "")
+    return out["events"]
+
+
+def queue_bot_pushes(registry: Registry, conn: sqlite3.Connection, pid: int, session,
+                     row, events: list[dict], held_road: int | None = None) -> None:
+    """The pushes of bot events applied during a request (run 32a row (i),
+    outcome rule 8), queued so they leave after the reply: 152_2040 per own
+    defence team killed, 152_2036 per own building broken, one 152_2042 with
+    the bot guild's point. The client applies 152_2040 as a delta
+    (rest_teams - 1, team_be_kill_num + 1; GVGDataHelp.lua:227-241), so a
+    kill the reply draws is held back: 152_2003 (the whole camp) never calls
+    this, and `held_road` skips the 152_2040 of that road's kills (152_2005 on
+    the own point: its reply carries that point's rest_teams; the
+    camp-level kill count then misses them until the next 152_2003, accepted).
+    152_2036 and 152_2042 are idempotent and always queued."""
+    if not events:
+        return
+    g = own_guild(conn, pid)
+    if g is None:
+        return
+    M = registry.message_class
+    for e in events:
+        if e["kill"] is not None and int(e["road"]) != held_road:
+            push = M("CrusadeBreakPointTeamNotify")(team_id=int(e["kill"]), road=int(e["road"]))
+            push.guild_id.CopyFrom(uint64(registry, int(g["id"])))
+            push.guid.CopyFrom(uint64(registry, int(pid)))
+            fill_required(push)
+            session.queue(152, 2040, push)
+        if e["broken"]:
+            push = M("CrusadeBreakNotify")(target=int(e["target"]), road=int(e["road"]))
+            push.guild_id.CopyFrom(uint64(registry, int(g["id"])))
+            fill_required(push)
+            session.queue(152, 2036, push)
+    if any(int(e["score"]) > 0 for e in events):
+        push = M("CrusadeGuildPointChangedNotify")(
+            point=guild_point(own_of(battle_of(row))))
+        push.guild.CopyFrom(uint64(registry, ENEMY_GUILD_ID))
+        fill_required(push)
+        session.queue(152, 2042, push)
+
+
+def bot_ranking_rows(enemy: dict, own: dict) -> list[dict]:
+    """[{"rank", "name", "exploit", "kills"}] of the bot members with 战功 > 0."""
+    stats = own.get("members", {}) if own else {}
+    out = []
+    for m in enemy.get("members", []):
+        s = stats.get(str(int(m["rank"])), {})
+        if int(s.get("exploit", 0)) > 0:
+            out.append({"rank": int(m["rank"]), "name": str(m["name"]),
+                        "exploit": int(s["exploit"]), "kills": int(s.get("kills", 0))})
+    return out
+
+
+def ranking(exploit: int, kills: int, bot_rows: list[dict]) -> list[dict]:
+    """The merged 战功 list (O-W17-8): the player (when 战功 > 0, "player"
+    True) and the bot members with 战功 > 0, by 战功 then kills, both
+    descending; on a full tie the player first, then the bots by rank."""
+    rows = [dict(b, player=False) for b in bot_rows if int(b["exploit"]) > 0]
+    if int(exploit) > 0:
+        rows.append({"rank": 0, "name": "", "exploit": int(exploit), "kills": int(kills),
+                     "player": True})
+    rows.sort(key=lambda e: (-e["exploit"], -e["kills"], not e["player"], e["rank"]))
+    return rows
+
+
+def player_rank(rows: list[dict]) -> int:
+    """The player's 1-based place in a ranking() list, 0 when not in it."""
+    for n, e in enumerate(rows, 1):
+        if e["player"]:
+            return n
+    return 0
+
+
 # -- load ---------------------------------------------------------------------------------------
 
 
 def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
          commit: bool = True) -> tuple[sqlite3.Row, Cycle, dict]:
-    """The player's row for `now`: made, the stored round settled before a
-    new one rolls, the round rolled, then the match. A stored round newer
-    than `now`'s (the clock moved back) is left alone. Returns (row, cycle,
-    {"mails": n}). commit=True commits once and rolls back on any failure;
-    commit=False leaves both to the caller."""
+    """The player's row for `now`: made, the stored round's due bot events
+    applied and the round settled before a new one rolls, the round rolled,
+    then the match, then the current round's due bot events. A stored round
+    newer than `now`'s (the clock moved back) is left alone. Returns (row,
+    cycle, {"mails": n, "bot": events}), `events` the outcomes applied to the
+    round the row holds on return (apply_bots). commit=True commits once and
+    rolls back on any failure; commit=False leaves both to the caller."""
     pid, now = int(pid), int(now)
     c = cycle(cfg, now)
     mails = 0
@@ -724,20 +1010,25 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
         if str(row["round"]) > c.round:
             if commit:
                 conn.commit()
-            return row, c, {"mails": 0}
+            return row, c, {"mails": 0, "bot": []}
+        events = apply_bots(registry, conn, cfg, pid, row, now)
+        if events:
+            row = row_of(conn, pid)
         mails = settle(conn, cfg, pid, row, now, commit=False)
         row = row_of(conn, pid)
         if str(row["round"]) != c.round:
             roll_round(conn, cfg, pid, row, c)
             row = row_of(conn, pid)
+            events = []
         roll_match(registry, conn, cfg, pid, row, c, {})
+        events = events + apply_bots(registry, conn, cfg, pid, row_of(conn, pid), now)
         if commit:
             conn.commit()
     except Exception:
         if commit:
             conn.rollback()
         raise
-    return row_of(conn, pid), c, {"mails": mails}
+    return row_of(conn, pid), c, {"mails": mails, "bot": events}
 
 
 # -- the snapshot (A3b) -------------------------------------------------------------------------
@@ -1239,10 +1530,13 @@ def camp(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, ro
     building levels, the snapshot and battle (enemy side), the own dispatched
     team count (the break gold). The own crystal takes the level of the
     player's dispatched power, frozen at the match roll; the own goddesses
-    the trained angel_level. The enemy before a match is the unmatched camp
-    {1, 0}: name "", level 0, full HP, no teams."""
+    the trained angel_level. The own side's `battle` is the bots' damage
+    (battle["own"], with `level` the goddess level), `kills` its defence
+    teams killed; the enemy side's guild point is the bots' score. The enemy
+    before a match is the unmatched camp {1, 0}: name "", level 0, full HP,
+    no teams."""
     sent = dispatched(conn, pid)
-    base = {"side": int(side), "dispatched": len(sent)}
+    base = {"side": int(side), "dispatched": len(sent), "kills": 0}
     if int(side) == SIDE_OWN:
         g = own_guild(conn, pid)
         battle = battle_of(row) if row is not None and int(row["joined"]) else {}
@@ -1251,19 +1545,25 @@ def camp(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, ro
         else:
             level = crystal_level(cfg, sum(team_power(registry, cfg, conn, pid, units_of(t))
                                            for t in sent))
+        angel_level = int(row["angel_level"]) if row is not None else 0
+        own = own_of(battle)
+        # the goddess HP at the level the bots fight (frozen, review 3)
+        view = ({"level": int(own.get("angel_level", angel_level)), "crystal": own["crystal"],
+                 "angels": own["angels"], "points": own["points"]} if own else {})
         return {**base, "guild_id": int(g["id"]) if g is not None else 0,
                 "guild_name": str(g["name"]) if g is not None else "",
-                "crystal_level": level,
-                "angel_level": int(row["angel_level"]) if row is not None else 0,
-                "enemy": {}, "battle": {}, "guild_point": guild_point(battle)}
+                "crystal_level": level, "angel_level": angel_level,
+                "enemy": {}, "battle": view, "guild_point": guild_point(battle),
+                "kills": sum(len(p["dead"]) for p in own["points"].values()) if own else 0}
     enemy = matched_enemy(row)
     if not enemy:
         return {**base, "guild_id": 0, "guild_name": "", "crystal_level": 0,
                 "angel_level": 0, "enemy": {}, "battle": {}, "guild_point": 0}
     level = int(enemy["crystal_level"])
+    battle = battle_of(row)
     return {**base, "guild_id": int(enemy["id"]), "guild_name": str(enemy["name"]),
             "crystal_level": level, "angel_level": level, "enemy": enemy,
-            "battle": battle_of(row), "guild_point": 0}
+            "battle": battle, "guild_point": guild_point(own_of(battle))}
 
 
 def monster_info(registry: Registry, cfg: Config, camp: dict, target: int, road: int = 0,
@@ -1301,17 +1601,21 @@ def monster_info(registry: Registry, cfg: Config, camp: dict, target: int, road:
 def point_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int, row,
                camp: dict, road: int, msg=None):
     """CrusadePointInfo of the camp's point `road`: own side the player's
-    teams on it (rest = alive); enemy side the road's defender teams (rest =
-    not beaten); the unmatched camp none. max_teams POINT_MAX_TEAMS."""
+    teams on it (rest = alive in defence: not killed by a bot, O-W17-8; a
+    team beaten in its own attack still defends, the two records are apart);
+    enemy side the road's defender teams (rest = not
+    beaten); the unmatched camp none. max_teams POINT_MAX_TEAMS."""
     road = int(road)
     msg = msg if msg is not None else _m(registry, "CrusadePointInfo")()
     msg.point_idx, msg.max_teams = road, POINT_MAX_TEAMS
     if int(camp["side"]) == SIDE_OWN:
         mine = [t for t in dispatched(conn, pid) if int(t["road"]) == road]
+        killed = ({int(x) for x in camp["battle"]["points"][str(road)]["dead"]}
+                  if camp["battle"] else set())
         for t in mine:
             team_info(registry, cfg, conn, pid, t, target=msg.teams.add())
         msg.total_teams = len(mine)
-        msg.rest_teams = sum(1 for t in mine if not int(t["dead"]))
+        msg.rest_teams = sum(1 for t in mine if int(t["team_id"]) not in killed)
     elif camp["enemy"]:
         done = beaten(camp["battle"], road)
         keys = road_teams(camp["enemy"], road)
@@ -1336,16 +1640,19 @@ def camp_stats(camp: dict) -> dict:
     pushes' encoding (GVGDataHelp.lua:124-174, 244-284; pre-flight
     07-12-2026): an enemy point 0 while the crystal lives, 1 once it is dead,
     2 when the road is broken; an enemy goddess 0, 1 when its point is
-    broken, 2 at hp 0; the own camp all 0."""
+    broken, 2 at hp 0; the own camp likewise from the bots' damage (all 0
+    without it)."""
     battle, enemy = camp["battle"], camp["enemy"]
     out = {"crystal_dead": False, "point": {r: 0 for r in ROADS},
            "angel": {r: 0 for r in ROADS}}
-    if int(camp["side"]) != SIDE_ENEMY or not battle:
+    if not battle:
         return out
+    own = int(camp["side"]) == SIDE_OWN
     dead = crystal_dead(battle)
     out["crystal_dead"] = dead
     for r in ROADS:
-        broken = point_broken(battle, enemy, r)
+        broken = (bool(battle["points"][str(r)]["broken"]) if own
+                  else point_broken(battle, enemy, r))
         out["point"][r] = 2 if broken else (1 if dead else 0)
         a = battle["angels"][str(r)]
         if a["hp"] is not None and int(a["hp"]) <= 0:
@@ -1371,11 +1678,11 @@ def camp_info(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: in
     msg.guild_id.CopyFrom(uint64(registry, k["guild_id"]))
     msg.guild_name = k["guild_name"]
     if int(side) == SIDE_OWN:
-        msg.join_team_num, msg.team_be_kill_num = k["dispatched"], 0
+        msg.join_team_num, msg.team_be_kill_num = k["dispatched"], k["kills"]
     else:
         msg.join_team_num = sum(len(road_teams(k["enemy"], r)) for r in ROADS)
         msg.team_be_kill_num = sum(len(beaten(k["battle"], r)) for r in ROADS)
-    msg.guild_point = int(k["guild_point"])        # bots never score (O-W14-3)
+    msg.guild_point = int(k["guild_point"])        # the enemy's: the bots' score (O-W17-8)
     stats = camp_stats(k)
     msg.crystal_dead = stats["crystal_dead"]
     for r in ROADS:

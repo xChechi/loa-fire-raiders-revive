@@ -614,7 +614,9 @@ def test_buy_charges_200_then_400(reg, hs, session, conn, cfg, pid, bot_rows):
         res = _call(reg, hs, session, (150, 2027))
         assert session.reply_status == 0
         costs.append((before - _diamond(conn, pid), res.buy_rob_cost))
-    assert costs == [(200, 400), (400, 400), (400, 0)]
+    # Run 31 finding 1: at the limit the alert read "Spend 0 Diamonds ... 3/3";
+    # the third buy now answers the price just paid (O-W17-12).
+    assert costs == [(200, 400), (400, 400), (400, 400)]
     assert _row(conn, pid)["robs_bought"] == 3
     pushes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
     assert pushes, "the diamond balance is pushed"

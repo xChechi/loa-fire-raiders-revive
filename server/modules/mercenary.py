@@ -360,7 +360,7 @@ def handlers(
         msg = M("ClientHero")(
             id=0, entry=entry, prototype=prototype, quality=int(unit.quality),
             star=int(unit.star), xp=0, level=int(unit.level),
-            ability=int(npc_row["ability"] or 0), max_level=int(unit.level),
+            ability=bots.power([unit]), max_level=int(unit.level),  # O-W17-7
             model=int(unit.model),
         )
         msg.unit.CopyFrom(unit.unit)

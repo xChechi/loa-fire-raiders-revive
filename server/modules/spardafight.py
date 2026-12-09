@@ -33,7 +33,8 @@ Fields the Lua reads:
   defender's position/star/quality/model) indexed with no nil check, so
   `fight.stats` always carries [attacker, defender].
 - 150_2028 (`IslandsChallengeUI.lua:273-285`; `GuildBattleScene.lua:299-306`):
-  `buy_rob_cost` (the next price); the client adds 1 to both counters itself.
+  `buy_rob_cost` (the next price, the last price at the limit); the client
+  adds 1 to both counters itself.
 
 Rules (O-W12-7, O-W12-8, O-W12-9). 150_2017 charges one attempt and opens the
 session (sparda.start_session); the same mine again answers the open session
@@ -379,7 +380,7 @@ def handlers(
             conn.execute("UPDATE sparda SET robs_bought = robs_bought + 1 WHERE player_id = ?",
                          (pid,))
             bought = c["buy_times"] + 1
-            res.buy_rob_cost = sparda.buy_price(cfg, bought + 1) if bought < c["total_buy"] else 0
+            res.buy_rob_cost = sparda.buy_price(cfg, bought + 1) if bought < c["total_buy"] else price
             diamond = conn.execute("SELECT diamond FROM players WHERE id = ?",
                                    (pid,)).fetchone()["diamond"]
             notify.player_changed(registry, session, {"diamond": int(diamond)})

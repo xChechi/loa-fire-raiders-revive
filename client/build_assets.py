@@ -842,6 +842,29 @@ PATCHES: tuple[Patch, ...] = (
           "ui.TEXT_ALIGN_CENTER); "
           "txt1:setVerticalAlignment(kCCVerticalTextAlignmentCenter); "
           "txt1:setScale(0.9);\n"),
+    # 42. REPORT_SERVER_ERR (GameGlobal.lua:180-201), the Lua error upload
+    #     134_2001 sent when function 40020 is blacklisted (game.lua:177-182,
+    #     server/modules/activity.py): param.attachments was "" for
+    #     `repeated string attachments = 14`, so protobuf.encode raised
+    #     "protobuf.lua:291: bad argument #1 to 'ipairs' (table expected, got
+    #     string)" and nothing was sent (run 22a, TODO 476-481). Run 32a row
+    #     (l): with attachments = {} only, the request encoded (1410 bytes)
+    #     and reached the server; category, environment and reported_on
+    #     encoded as they are, so they stay stock.
+    Patch("scripts/app/GameGlobal.lua",
+          '    param.attachments =attachments or "";\n',
+          '    param.attachments = (type(attachments) == "table" and attachments) or {};\n'),
+    # 43. Nobility tips (BanneretItemTip:65-75, BanneretAdvancePanel:224-232)
+    #     print arg * show_ratio through des1's %d, which truncates: level 26
+    #     is 300 x 0.0333333 = 9.99999 and 600 x 0.0333333 = 19.99998, so the
+    #     tip read "Duration +9 sec" / "+19 sec" for a 10 / 20 s effect. The
+    #     value is rounded to nearest first. Of the 45 values the 41 rows show
+    #     (arg0, plus arg1-3 where vip1-3 is set, des1 with %d; stock and
+    #     English DB alike) only those two change; the rest are whole numbers.
+    *[Patch(f"scripts/app/game/view/ui/sociaty/sociatyBanneret/{name}.lua",
+            f'\t\t\tlocal specialNum = {row}["arg"..(i-1)]*{row}.show_ratio\n',
+            f'\t\t\tlocal specialNum = math.floor({row}["arg"..(i-1)]*{row}.show_ratio + 0.5)\n')
+      for name, row in (("BanneretItemTip", "self.data"), ("BanneretAdvancePanel", "laterInfo"))],
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

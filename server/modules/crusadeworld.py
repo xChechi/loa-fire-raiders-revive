@@ -96,13 +96,22 @@ def _dmy(iso: str) -> str:
 
 def settle_at_login(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
                     now: float) -> int:
-    """At login: the stored round's result and rank mails, committed. A no-op
-    without a crusade row; never rolls the round or the match. Returns the
-    mails sent."""
+    """At login: the stored round's due bot events (crusade.apply_bots), then
+    its result and rank mails, in one commit (a rollback on any failure). A
+    no-op without a crusade row; never rolls the round or the match. Returns
+    the mails sent."""
     row = crusade.row_of(conn, pid)
     if row is None:
         return 0
-    return crusade.settle(conn, cfg, pid, row, now, commit=True)
+    try:
+        if crusade.apply_bots(registry, conn, cfg, pid, row, now):
+            row = crusade.row_of(conn, pid)
+        sent = crusade.settle(conn, cfg, pid, row, now, commit=False)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return sent
 
 
 def handlers(
@@ -124,10 +133,16 @@ def handlers(
             ).fetchone()
         return db.find_player(conn, settings.username)
 
-    def _run(session: Session, what: str, res_name: str, body):
+    def _run(session: Session, what: str, res_name: str, body, bot_pushes: bool = True,
+             held=None):
         """The crusade gate, then one transaction around load and
         `body(pid, now, player, row, c, res)`, which returns (status, why) to
-        refuse; the load's own writes are kept on a refusal."""
+        refuse; the load's own writes are kept on a refusal. The bot events
+        load applied are pushed after the reply (crusade.queue_bot_pushes),
+        except all of them when `bot_pushes` is False (152_2003 draws the
+        whole own camp) and the 152_2040 kills of the road `held(player,
+        row)` names (152_2005 on the own point draws its rest_teams). A kill
+        is drawn or pushed, never both (GVGDataHelp:onTeamDie is a delta)."""
         player = _player(session)
         pid, now = int(player["id"]), int(now_of())
         res = M(res_name)()
@@ -142,6 +157,9 @@ def handlers(
             row, c, out = crusade.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
+            if bot_pushes:
+                crusade.queue_bot_pushes(registry, conn, pid, session, row, out["bot"],
+                                         held(player, row) if held else None)
             status, why = body(pid, now, player, row, c, res)
             conn.commit()
         except Exception:
@@ -177,6 +195,12 @@ def handlers(
             return crusade.camp(registry, cfg, conn, pid, None, crusade.SIDE_ENEMY)
         return crusade.camp(registry, cfg, conn, pid, row, side)
 
+    def _drawn_road(guild_id, road):
+        """`held` of 152_2005: the queried road when it is the own point (its
+        reply draws that point's rest_teams), else None."""
+        return lambda player, row: (int(road) if _side(player, row, guild_id)
+                                    == crusade.SIDE_OWN else None)
+
     def _teams(pid, target):
         for t in crusade.teams(conn, pid):
             crusade.team_info(registry, cfg, conn, pid, t, target=target.add())
@@ -209,7 +233,9 @@ def handlers(
                                 and (c.state <= crusade.MATCH or joined))
             return 0, ""
 
-        return _run(session, "152_2003", "CrusadeMainRes", body)
+        # run 32a: the reply draws the bot events, so no push (a 152_2040
+        # on top would take the kill off rest_teams twice)
+        return _run(session, "152_2003", "CrusadeMainRes", body, bot_pushes=False)
 
     # -- 152_2005 ----------------------------------------------------------
 
@@ -243,7 +269,8 @@ def handlers(
                                         1, target=res.players.add())
             return 0, ""
 
-        return _run(session, "152_2005", "CrusadeQueryPointRes", body)
+        return _run(session, "152_2005", "CrusadeQueryPointRes", body,
+                    held=_drawn_road(req.guild_id, req.point_idx))
 
     # -- 152_2007 ----------------------------------------------------------
 
@@ -261,16 +288,18 @@ def handlers(
             res.my_guild_name = str(g["name"]) if g is not None else ""
             enemy = crusade.matched_enemy(row)
             res.defence_guild_name = str(enemy.get("name", "")) if enemy else ""
-            point = crusade.guild_point(crusade.battle_of(row)) if enemy else 0
+            battle = crusade.battle_of(row)
+            point = crusade.guild_point(battle) if enemy else 0
+            bot_point = crusade.guild_point(crusade.own_of(battle)) if enemy else 0
             res.get_money = 0
             res.get_exploit = int(row["exploit"])
-            res.guild_point, res.defence_guild_point = point, 0     # bots never score
+            res.guild_point, res.defence_guild_point = point, bot_point     # O-W17-8
             res.number = int(row["number"])
             for h in json.loads(row["history"] or "[]"):
                 e = res.historys.add(number=int(h["number"]), fight_member_name=str(h["name"]),
                                      fight_result=bool(h["win"]), fight_time=int(h["time"]))
                 fill_required(e)
-            res.fight_result = point > 0
+            res.fight_result = point > bot_point        # a tie loses (O-W14-11)
             return 0, ""
 
         return _run(session, "152_2007", "CrusadeQuerySchedulerRes", body)

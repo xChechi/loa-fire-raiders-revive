@@ -202,6 +202,16 @@ def test_super_donation_costs_2000_diamonds(reg, hs, session, conn, pid):
     assert (p["diamond"], p["gold"], p["energy"]) == (500, 0, 120)
 
 
+def test_donation_stamina_passes_the_cap(reg, hs, session, conn, pid, cfg):
+    """Owner ruling 08-12-2026 (O-W16-1): the donation's stamina stacks above the cap."""
+    assert int(cfg.xp_for_level(75)["max_energy"]) < 200
+    funds(conn, pid, gold=200000, energy=200)
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    assert _player(conn, pid)["energy"] == 260
+    assert list(session.outbox[0][2].data)[0] == 260.0
+
+
 def test_super_donation_short_327938(reg, hs, session, conn, pid):
     funds(conn, pid, gold=200000, diamond=1999)
     res = _call(reg, hs, session, DONATE, type=3)
@@ -320,3 +330,60 @@ def test_failed_announce_after_every_write_rolls_back(reg, hs, session, conn, pi
     p = _player(conn, pid)
     assert (p["gold"], p["energy"]) == (200000, 0)
     assert session.outbox == [(1, 1, None)]
+
+
+
+# -- Wave 17 B6a review 2: bot events applied here are pushed ---------------------------------
+
+
+def test_train_handlers_push_the_bot_events_their_load_applied(reg, hs, session, conn, cfg,
+                                                                pid, clock):
+    import json
+    enemy = {"id": crusade.ENEMY_GUILD_ID, "name": "bot1", "level": 30, "crystal_level": 10,
+             "members": [{"rank": 1800 + m, "name": f"bot{m}", "level": 75, "avatar": 1,
+                          "avatar_type": 2,
+                          "teams": [{"team_id": crusade.BOT_TEAM_BASE + t, "road": t,
+                                     "power": 10**9, "units": []} for t in crusade.ROADS]}
+                         for m in range(1, crusade.BOT_MEMBERS + 1)]}
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"]["defence"] = {"1": [], "2": [], "3": []}
+    conn.execute("INSERT INTO crusade (player_id, round, matched, joined, number, seed, enemy,"
+                 " battle) VALUES (?, '2026-12-07', 1, 1, 1, 7, ?, ?)",
+                 (pid, json.dumps(enemy), json.dumps(battle)))
+    conn.commit()
+    clock.t = at(13, 23)                            # End: every bot event is due
+    _call(reg, hs, session, QUERY)
+    keys = [k for k in _keys(session) if k in {(152, 2036), (152, 2042)}]
+    assert (152, 2036) in keys and keys[-1] == (152, 2042)
+    session.outbox.clear()
+    _call(reg, hs, session, QUERY)
+    assert _keys(session) == []
+
+
+def test_donation_before_the_fight_refreshes_the_frozen_goddess_level(reg, hs, session, conn,
+                                                                      cfg, pid, clock):
+    """B6a review 3 + 4: training before the Fight start is what the bots
+    meet; training during the Fight is not."""
+    import json
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    battle["own"].update(defence={"1": [], "2": [], "3": []}, angel_level=0)
+    conn.execute("INSERT INTO crusade (player_id, round, matched, joined, number, seed, enemy,"
+                 " battle, angel_level) VALUES (?, '2026-12-07', 1, 1, 1, 7, '{}', ?, 5)",
+                 (pid, json.dumps(battle)))
+    conn.commit()
+
+    def frozen():
+        return json.loads(_row(conn, pid)["battle"])["own"]["angel_level"]
+
+    clock.t = at(12, 10)                            # Ready
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    level = int(_row(conn, pid)["angel_level"])
+    assert frozen() == level
+    funds(conn, pid, gold=200000)
+    clock.t = at(13, 12)                            # Fight, the next donation day
+    _call(reg, hs, session, DONATE, type=2)
+    assert session.reply_status == 0
+    assert frozen() == level

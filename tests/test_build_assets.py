@@ -38,6 +38,9 @@ TOUCHED = (
     "scripts/app/game/view/ui/guildBattle/IslandsChallengeUI.lua",
     "scripts/app/game/manager/DataManager.lua",
     "scripts/app/game/view/ui/sociaty/sociatyRentLine/SociatyRentLineRenderBox.lua",
+    "scripts/app/GameGlobal.lua",
+    "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretItemTip.lua",
+    "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretAdvancePanel.lua",
 )
 
 
@@ -780,3 +783,36 @@ def test_patch41_rent_line_fits_its_card(assets: Path) -> None:
     # the name and Power lines stay as stock
     assert "createMMLabel(self.heroVO.name, 24, ccp(110,235));" in box
     assert 'createMMLabel(g_lan:getTxt("c00309").. self.data.hero_ability , 24, ccp(110,40));' in box
+
+
+def test_patch42_error_report_encodes(assets: Path) -> None:
+    rel = "scripts/app/GameGlobal.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # repeated string attachments = 14 needs a table: the stock "" made
+    # protobuf.encode raise in ipairs (run 32a row l, variant 0); the
+    # attachments-only variant encoded (1410 bytes) and reached the server
+    assert '    param.attachments = (type(attachments) == "table" and attachments) or {};\n' in text
+    assert 'param.attachments =attachments or "";' not in text
+    # run 32a row l: every other field encoded as stock, so they stay stock
+    assert "    param.category=category or 0;\n" in text
+    assert ("    param.environment = tostring(CCApplication:sharedApplication()"
+            ':getTargetPlatform() or "");\n') in text
+    assert "    param.reported_on = g_timeManager:getTime();\n" in text
+
+
+@pytest.mark.parametrize("rel, row", [
+    ("scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretItemTip.lua", "self.data"),
+    ("scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretAdvancePanel.lua", "laterInfo"),
+])
+def test_patch43_nobility_tip_rounds_the_shown_value(assets: Path, rel: str, row: str) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # level 26: 300 x 0.0333333 = 9.99999 and %d truncated it to "+9 sec"
+    # (600 -> "+19 sec"); rounding to nearest reads 10 / 20, and every other
+    # shown value of nobility_level_info is already a whole number
+    assert (f'\t\t\tlocal specialNum = math.floor({row}["arg"..(i-1)]*{row}.show_ratio + 0.5)\n'
+            in text)
+    assert f'local specialNum = {row}["arg"..(i-1)]*{row}.show_ratio\n' not in text
+    # the value still goes through des1's own %d
+    assert f"vipItemTxt = string.format({row}.des1,specialNum)" in text

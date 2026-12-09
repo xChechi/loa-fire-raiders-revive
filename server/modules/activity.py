@@ -81,11 +81,16 @@ BLACKLISTED_FUNCTIONS = (
     90340, 90360, 90370, 90380, 90390, 90400,
 )
 
+# FunctionType.FUN_ERROR_UPLOAD (type/FunctionType.lua:184), no functions.db
+# row. Blacklisted, it makes the client upload its Lua errors as 134_2001
+# (game.lua:177-182, patch 42; server/modules/clientlog.py). O-W17-11.
+ERROR_UPLOAD_FUNCTION = 40020
+
 
 def blacklist_entries(cfg: Config) -> list[tuple[int, int]]:
     """(entry, disabled) pairs for LoginRes.blacklist. `cfg` is the W1 call
     signature; the list itself is the O6 product default, not table data."""
-    return [(entry, 1) for entry in BLACKLISTED_FUNCTIONS]
+    return [(entry, 1) for entry in (*BLACKLISTED_FUNCTIONS, ERROR_UPLOAD_FUNCTION)]
 
 
 def handlers(

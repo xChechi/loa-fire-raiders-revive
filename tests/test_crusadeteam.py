@@ -587,3 +587,102 @@ def test_load_mails_are_announced_on_success(reg, hs, session, conn, cfg, pid):
     _set(reg, hs, session, [(0, team_units(cfg, 0))])
     assert session.reply_status == 0 and _ids(session) == [(5, 2008)]
     assert len(_mails(conn, pid)) == 2 and _row(conn, pid)["round"] == R
+
+
+# -- Wave 17 B6a: defence deaths are a record apart (O-W17-8) ---------------------------------
+
+
+def test_dispatch_after_bot_events_sees_dead_defence_teams(reg, hs, session, conn, cfg, pid,
+                                                           clock):
+    """A team killed in defence by a bot stays dead to that point's defence
+    (rest_teams 0, no re-dispatch in the fight phase) but is free to attack:
+    crusade_teams.dead stays 0 and its fight times are untouched."""
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    before = [tuple(t) for t in _teams(conn, pid)]
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    _joined_row(conn, cfg, pid, battle=battle)
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    conn.commit()
+    clock.t = at(13, 23)                            # End: every bot event is due
+    session.outbox.clear()
+    _dispatch(reg, hs, session, pid, [1], 1)
+    assert session.reply_status == crusade.stage_status(crusade.END)
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    assert own["applied"] == 18 and own["points"]["1"]["dead"] == [1]
+    assert [tuple(t) for t in _teams(conn, pid)] == before      # dead 0, road 1, times kept
+    row = _row(conn, pid)
+    k = crusade.camp(reg, cfg, conn, pid, row, crusade.SIDE_OWN)
+    p = crusade.point_info(reg, cfg, conn, pid, row, k, 1)
+    assert (p.total_teams, p.rest_teams) == (1, 0)
+    # the attack side reads only crusade_teams: team 1 may still attack
+    t = crusade.team_row(conn, pid, 1)
+    assert int(t["dead"]) == 0 and int(t["road"]) == 1 and int(t["crystal_times"]) > 0
+
+
+# -- Wave 17 B6a review 2: bot events applied here are pushed ---------------------------------
+
+BOT_KEYS = {(152, 2040), (152, 2036), (152, 2042)}
+
+
+def _bot_row(conn, cfg, pid):
+    """The row joined in round R with the own camp, bots of power 10**9."""
+    battle = crusade.new_battle(cfg, 10)
+    battle["own"] = crusade.new_own(cfg, 0)
+    _joined_row(conn, cfg, pid, battle=battle)
+    conn.execute("UPDATE crusade SET enemy = ? WHERE player_id = ?",
+                 (json.dumps(_enemy(power=10**9)), pid))
+    conn.commit()
+
+
+@pytest.mark.parametrize("call", ["query", "dispatch", "set"])
+def test_team_handlers_push_the_bot_events_their_load_applied(reg, hs, session, conn, cfg,
+                                                               pid, clock, call):
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    _bot_row(conn, cfg, pid)
+    clock.t = at(13, 23)                            # End: every bot event is due
+    session.outbox.clear()
+    if call == "query":
+        _query(reg, hs, session, pid)
+        assert session.reply_status == 0
+    elif call == "dispatch":
+        _dispatch(reg, hs, session, pid, [2], 2)
+        assert session.reply_status == crusade.stage_status(crusade.END)
+    else:
+        _set(reg, hs, session, [(1, team_units(cfg, 0))])
+        assert session.reply_status == crusade.stage_status(crusade.END)
+    keys = [k for k in _ids(session) if k in BOT_KEYS]
+    assert keys.count((152, 2040)) == 1 and keys[-1] == (152, 2042)
+    session.outbox.clear()
+    _query(reg, hs, session, pid)                   # nothing new: nothing pushed
+    assert [k for k in _ids(session) if k in BOT_KEYS] == []
+
+
+# -- Wave 17 B6a review 4: the recorded defence follows the dispatch until the Fight ----------
+
+
+def test_dispatch_before_the_fight_refreshes_the_recorded_defence(reg, hs, session, conn,
+                                                                   cfg, pid, clock):
+    _three(reg, hs, session, cfg)
+    _dispatch(reg, hs, session, pid, [1], 1)
+    clock.t = MATCH
+    _query(reg, hs, session, pid)                   # the match roll records the defence
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    p1 = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 0))
+    assert own["defence"] == {"1": [[1, p1]], "2": [], "3": []}
+    assert own["angel_level"] == int(_row(conn, pid)["angel_level"])
+    clock.t = READY
+    _dispatch(reg, hs, session, pid, [2], 3)
+    assert session.reply_status == 0
+    own = json.loads(_row(conn, pid)["battle"])["own"]
+    p2 = crusade.team_power(reg, cfg, conn, pid, team_units(cfg, 1))
+    assert own["defence"] == {"1": [[1, p1]], "2": [], "3": [[2, p2]]}
+    # from the Fight start it is fixed: a refused dispatch changes nothing
+    clock.t = FIGHT
+    before = json.loads(_row(conn, pid)["battle"])["own"]["defence"]
+    _dispatch(reg, hs, session, pid, [3], 2)
+    assert session.reply_status == crusade.stage_status(crusade.FIGHT)
+    assert json.loads(_row(conn, pid)["battle"])["own"]["defence"] == before

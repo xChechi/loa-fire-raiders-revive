@@ -582,6 +582,154 @@ def test_a_hero_call_refreshes_the_achievements(reg, cfg, settings, world) -> No
     assert 10270 in [m.refer for m in _task_notifies(session)]
 
 
+# --- Wave 17 B4: meal energy (nobility 27) and the daily gift bag (kind 30) -------
+# nobility_level_info 27 is effect_type 15, arg0 15 / arg1 30 at vip1 11. The
+# gift rows 20000..52000 are daily, kind 30, unlock_level 22; each tier's row
+# carries its event_id (levels 1-4: 20000, 5-8: 20010, 27-28: 20070). Drop
+# 1310000 pays 300 diamonds, 300000 gold and 3x item 1230.
+
+GIFTS = (20000, 20010, 20020, 20030, 20040, 20050, 20060, 20070, 20080, 20090,
+         20100, 51000, 52000)
+
+
+def _nobility(conn, pid, level, vip=0) -> None:
+    conn.execute("UPDATE players SET nobility_level = ?, vip = ? WHERE id = ?",
+                 (level, vip, pid))
+    conn.commit()
+
+
+def _wallet(conn, pid):
+    row = conn.execute(
+        "SELECT gold, diamond, energy FROM players WHERE id = ?", (pid,)
+    ).fetchone()
+    item = conn.execute(
+        "SELECT amount FROM items WHERE player_id = ? AND entry = 1230", (pid,)
+    ).fetchone()
+    return int(row["gold"]), int(row["diamond"]), int(row["energy"]), (
+        int(item["amount"]) if item else 0)
+
+
+def test_lunch_pays_95_at_nobility27_vip0(reg, cfg, settings, world) -> None:
+    """"+15(爵位加成)" on 10580 / 10590 (newtask/TaskBaseCell.lua:133-150; run
+    32a row (f) read "80 +15(Title Bonus)"); +30 from VIP 11."""
+    from server.db import find_player
+
+    conn, pid, _, session = world
+    _set_level(conn, pid, 10)
+    _nobility(conn, pid, 27)
+    conn.execute("UPDATE players SET energy = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    clock = [_at(25, 12, 0)]
+    handlers = _clocked(reg, settings, conn, cfg, clock)
+    assert _award(reg, handlers, session, 10580).status == 0
+    assert int(find_player(conn, "stefan")["energy"]) == 95
+    _nobility(conn, pid, 27, vip=11)
+    clock[0] = _at(25, 18, 0)                         # dinner, by claim-all
+    res = handlers[(5, 2243)](session, reg.message_class("AllEventAwardReq")(type=1))
+    res.SerializeToString()
+    assert list(res.entrys) == [10590]
+    assert sorted((d.category, d.refer, d.amount) for d in res.drops) == [(2, 0, 30), (2, 0, 80)]
+    assert int(find_player(conn, "stefan")["energy"]) == 95 + 110
+
+
+def test_lunch_without_nobility_still_80(reg, cfg, settings, world) -> None:
+    from server.db import find_player
+
+    conn, pid, _, session = world
+    _set_level(conn, pid, 10)
+    _nobility(conn, pid, 26, vip=11)
+    conn.execute("UPDATE players SET energy = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    handlers = _clocked(reg, settings, conn, cfg, [_at(25, 12, 0)])
+    res = handlers[(5, 2243)](session, reg.message_class("AllEventAwardReq")(type=1))
+    assert [(d.category, d.amount) for d in res.drops] == [(2, 80)]
+    assert int(find_player(conn, "stefan")["energy"]) == 80
+
+
+def test_gift_event_done_for_current_tier_only(reg, cfg, world) -> None:
+    conn, pid, _, session = world
+    _set_level(conn, pid, 22)
+    _nobility(conn, pid, 27)
+    events.refresh(conn, cfg, reg, session, pid, _at(25, 10))
+    assert _state(conn, pid, 20070) == (1, 1, 0)
+    assert all(_state(conn, pid, e) == (0, 0, 0) for e in GIFTS if e != 20070)
+    pushed = [m for m in _task_notifies(session) if m.refer == 20070]
+    assert [m.flags & 0b100 for m in pushed] == [0b100]
+    # a level-up moves the done flag to the next tier's row
+    _nobility(conn, pid, 29)
+    events.refresh(conn, cfg, reg, session, pid, _at(25, 10))
+    assert (_state(conn, pid, 20070), _state(conn, pid, 20080)) == ((0, 0, 0), (1, 1, 0))
+
+
+def test_gift_claim_pays_1310000(reg, cfg, settings, world) -> None:
+    conn, pid, _, session = world
+    _set_level(conn, pid, 22)
+    _nobility(conn, pid, 1)
+    before = _wallet(conn, pid)
+    handlers = _clocked(reg, settings, conn, cfg, [_at(25, 10)])
+    assert _award(reg, handlers, session, 20000).status == 0
+    gold, diamond, energy, item = _wallet(conn, pid)
+    assert (gold, diamond, energy, item) == (
+        before[0] + 300000, before[1] + 300, before[2], before[3] + 3)
+    assert _state(conn, pid, 20000) == (1, 1, 1)
+    assert _award(reg, handlers, session, 20000).status == events.STATUS_UNKNOWN
+
+
+def test_two_tiers_claimable_same_day(reg, cfg, settings, world) -> None:
+    """O-W17-6: a gift claimed at tier 1, then tier 2 reached the same day:
+    the new tier's gift is claimable too (each row has its own day record)."""
+    conn, pid, _, session = world
+    _set_level(conn, pid, 22)
+    _nobility(conn, pid, 4)
+    handlers = _clocked(reg, settings, conn, cfg, [_at(25, 10)])
+    assert _award(reg, handlers, session, 20000).status == 0
+    _nobility(conn, pid, 5)
+    assert _award(reg, handlers, session, 20010).status == 0
+    assert (_state(conn, pid, 20000), _state(conn, pid, 20010)) == ((1, 1, 1), (1, 1, 1))
+    assert {_row(conn, pid, e)["day"] for e in (20000, 20010)} == {"2026-11-25"}
+    assert _award(reg, handlers, session, 20000).status == events.STATUS_UNKNOWN
+
+
+def _failing_claim(reg, cfg, settings, world, monkeypatch):
+    """A tier-1 gift ready at 10:00, the rows already refreshed, and a raise
+    after grant_prizes wrote and items_changed queued its push."""
+    from server.modules import notify
+
+    conn, pid, _, session = world
+    _set_level(conn, pid, 22)
+    _nobility(conn, pid, 1)
+    clock = [_at(25, 10)]
+    handlers = _clocked(reg, settings, conn, cfg, clock)
+    events.refresh(conn, cfg, reg, session, pid, clock[0])
+    session.outbox.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("forced")
+
+    monkeypatch.setattr(notify, "player_changed", boom)
+    return conn, pid, handlers, session, _wallet(conn, pid)
+
+
+def test_claim_failure_rolls_back_payment_and_claim(reg, cfg, settings, world, monkeypatch) -> None:
+    conn, pid, handlers, session, before = _failing_claim(reg, cfg, settings, world, monkeypatch)
+    with pytest.raises(RuntimeError):
+        _award(reg, handlers, session, 20000)
+    assert _wallet(conn, pid) == before
+    assert _state(conn, pid, 20000) == (1, 1, 0)
+    assert session.outbox == []
+
+
+def test_claim_all_failure_rolls_back_payment_and_claim(
+    reg, cfg, settings, world, monkeypatch,
+) -> None:
+    conn, pid, handlers, session, before = _failing_claim(reg, cfg, settings, world, monkeypatch)
+    with pytest.raises(RuntimeError):
+        handlers[(5, 2243)](session, reg.message_class("AllEventAwardReq")(type=1))
+    assert _wallet(conn, pid) == before
+    assert _state(conn, pid, 20000) == (1, 1, 0)
+    assert session.outbox == []
+
+
 def test_build_handlers_registers_the_achievements(reg, settings) -> None:
     from server.__main__ import build_handlers
 
