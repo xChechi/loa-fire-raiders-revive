@@ -865,6 +865,18 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       then 334101 (B5); `BugReportReq` encodes once `attachments` is a table, and the frame reaches the server
       (patch 42 = that one fix). **New:** the Hall of Merit tip panel never opens in the English client (level 4
       `des1` `'Discount: Pay %d0%'` raises `BanneretItemTip.lua:75`), a `data/en` fix outside Wave 17's file sets.
+      **Wave 18 status 09-12-2026 (ACC-W18, run 33, `docs/dev-loop.md` §7; export of `4a88777`, C2's APK `patched`
+      57, `lastUpdateTime 2026-12-09 14:31:23`; `data/player.db` SHA-1 unchanged):** VIP rises from spending (a
+      280-diamond buy shows as `vip_xp` 280 at the next poll) and from the sign-in voucher (+9,000, VIP 0 → 1 on
+      the badge with no relaunch); the view-only VIP window opens from the badge, "VIP Pack", "Top Up" and a shop
+      short-diamond prompt, with the ladder bar (patch 44); value pack VIP 1 for 1 diamond pays 1601000; Deluxe
+      banquet at VIP 4; 3 energy buys at VIP 1; weekly pack 58,888 at VIP 12; the six fund rows pay exactly; closed
+      ids answer 327974. **Open from run 33:** P2 FAILS: a `5_2046` push of 90270 / 90060 adds a clone of the
+      launch-fund icon (stock `GameActivityBtnPanel:addBtnById`, `:821-852` with `addBtn`, `:738-749`), so the flip
+      cards and the money cat have no icon and are tested on the server only (both pass there); the fund's Buy
+      button sits off screen in English (`OpenFundUI.lua:88`); every single Achievements claim raises
+      `TaskBaseCell.lua:211` repeatedly (run 32's 48, reproduced; client claim path, `NewTaskUICtr.lua:290-296`).
+      Box closures wait for C4. Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 

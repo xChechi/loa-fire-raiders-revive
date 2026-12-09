@@ -3994,6 +3994,114 @@ Files (all in `C:/tmp/loa-run32a/`, never served from `data/`): copies listed ab
 `srv/probe_32a.py`, and the export-only probe patch in `srv/client/build_assets.py`. Frames:
 `C:/tmp/loa-run32a/frames/` (61 kept, JPEG q85; not copied into `docs/screens/`).
 
+### Run 33 (09-12-2026): Wave 18 VIP progression, value and weekly packs, launch fund, money cat and flip cards (ACC-W18, probe rows P1-P7 and rows 1-12)
+
+Server: **`4a88777`** (`plan-b2-wave18` after C1: A1, B1-B7 merged; 379 handlers), exported with `git archive
+4a88777` into `C:/tmp/loa-run33/srv/` (`export-sha.txt` `4a88777a3dc7978f11c4a40fc96c3dbc98759614`); `.stock`
+copied with `robocopy /E` (12296 files; no reparse point under `C:/tmp/loa-run33`). The branch moved to `6c09268`
+during the run (the peak ladder fix, `magic.py` and its tests only); it is not in this run. `settings.toml` as run
+32 (`english_dir` the main tree's `data/en`, `client_log` `C:/tmp/loa-run33/client-errors.log`). Launcher
+`srv/acc_33.py` (run 31's `acc_31.py`, guard `C:/tmp/loa-run33/`, optional clock; no hook). Server-only checks used
+`srv/fc33.py` and `srv/fcflip.py` (`tools/fake_client.py`'s `Conn`, app force-stopped). No repo code changed.
+
+**C2** (main tree): no `localise` change since run 32 (`git diff b159ce7..4a88777 -- localise` empty), so
+`localise.write` was not run. `py -3.14 -m client.build_assets`: **`patched` 57** = `len(PATCHES)`
+(`build_assets.log`). `py -3.14 -m pytest -q tests/test_build_assets.py --basetemp=C:/tmp/pytest-loa-w18-c2`:
+**52 passed in 41.73s**, no skip (the English overlay test ran). Gradle `BUILD SUCCESSFUL in 3m 37s`; APK SHA-1
+`dfa1d60d...` copied to `Downloads/LOA-private-release.apk`; run 32's APK kept as `run32-installed.apk`
+(`fbf88db0...`). `adb install -r` → **`lastUpdateTime 2026-12-09 14:31:23`** (`apk-dates.txt`). `hcount.py`:
+`build_handlers -> 379`.
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `09-12-2026 14:21:28` and the same at
+`09-12-2026 15:09:54`; `data/player.db.pre-w18-acc` copied first (same SHA-1; `mkprep.py` read the level-8
+character from that copy, never from `data/player.db`); `find .stock data -name "*.db" -size 0` prints nothing.
+Every adb, start and stop call ran under `timeout`; every listener was killed by pid (`stop.sh`); no launcher of
+`startpid-*.txt` is alive and nothing listens on 8112. AVD `LOA_API30` on WHPX (emulator pid 29116) left running.
+Rows ran 14:31-15:09.
+
+Copies (`mkprep.py`, `mkprep2.py`, `.log`; `diamond` written before `vip_xp`, `vip_xp` last): `v0`, `v0x` (VIP 0,
+`vip_xp` 12,000), `v1`, `v2`, `v4`, `v11`, `v12` (diamond 200,000), `v0z` (diamond 50) = run 31's `prep-w` (level
+72) at the VIP and `vip_xp` = `VIP_EXP[vip-1]`; `l8` = the level-8 character; `l` = `prep-w`. One
+`QA-DELETE-ME-*.txt` each (11 with the launcher's). Risk 2 seen in prep: lowering `v0z`'s diamond to 50 put
+50,339 into `vip_xp` through the trigger before the prep reset it to 0 (`mkprep2.log`).
+
+| Log | Copy | Rows |
+|---|---|---|
+| `server-v0` | `v0` | P1, P2, P4, P7, 3, 9a, 12 (Peak Shop path); `fc33.py` 6a, 9a, 10; `fcflip.py` 8 |
+| `server-v0x` | `v0x` | P3, 2, 4, 5 (energy), (a) |
+| `server-v2` | `v2` | 6 (`fc33.py` buy, claims in the client) |
+| `server-v4` | `v4` | 5 (Deluxe banquet) |
+| `server-v12` | `v12` | P2, 9b; `fc33.py` P6, 7, 9b second buy |
+| `server-v0z`, `-v0z2` | `v0z` | 12, 11 (restart) |
+| `server-l8` | `l8` | P1 at level 8 |
+
+**Outcome: P1, P3, P4, P7 and rows 1-5, 9-12 PASS; P2 FAILS (finding 1), so P5 and P6 cannot be opened in the
+client and rows 6-8 pass only on the server for the parts the client cannot reach (findings 1, 2). Server
+`Traceback|ERROR` 0 in all 16 logs, no "no handler", no "undecodable"; logcat `FATAL` 0 in 37 captures; `LUA ERROR`
+0 in every row capture, 1,300 in the four `ta-*` captures of investigation (a) (finding 3). 31 ids sent; without
+an answer key `134_2001` (no Res by design), `150_2059`, `5_2039`.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| P1 | VIP window | **PASS** | `v0`: the badge, "VIP Pack" and "Top Up" each open the privilege pages, no recharge list, no switch button; bar **0/18000**, "Top up 18000 … VIP1". `v0x` after the voucher: **21000/45000**, "Top up 24000 … VIP2" (patch 44). `l8` (level 8): the same window. The window opens on the VIP 12 page, not the player's. | `p1-v0-badge`, `p1-v0-topup2`, `p1-v0-vippack2`, `r4-vip1-page`, `p1-l8-badge` |
+| P2 | Icons after login | **FAIL** (finding 1) | `v0`: `5_2046(16)` after QueryMyselfRes; the city shows **two "Launch Fund" icons and no flip icon**; both open the fund window. `v12`: **three "Launch Fund" icons**, no money cat. Same after a relaunch. | `p2-v0-city`, `p2-v0-relaunch-city`, `p2-v12-city`, `p5-icon1`, `p5-icon2` |
+| P3 | Voucher crossing 18,000 | **PASS** | `v0x` (12,000): use → `VIP 0 -> 1 at vip_xp 21000`; logcat `vip_xp->changed > 21000`, `"vip" = 1`; the city badge reads **VIP 1** with no relaunch. | `r2-use-1s`, `p3-city-vip1`, `logcat-r2-use.txt` |
+| P4 | Fund window | **PASS** (finding 2) | "29 Days 23 Hour 59 Pts left to buy. Permanent once purchased."; six rows Lv.10/25/35/45/55/65 with their drops. The Buy button is not on screen. | `p5-icon2`, `r6-fund-scrolled` |
+| P5 | Flip window | **not reachable in the client** | No flip icon (P2). `fc33.py` `5_2895`: 12 `is_get` 0, 12 `show_prize` = six pairs (1210×6, 1120×100, 1130×12, 1220×2, 1600×80, 2500×2). | `fc33-v0-refusals.log` |
+| P6 | Money cat window | **not reachable in the client** | No money cat icon (P2). `fc33.py` on `v12`: `times_limit 4`, `time_start` Mon 07-12 05:00, `time_end` Mon 14-12 05:00. | `fc33-v12-moneycat.log` |
+| P7 | Weekly pack at VIP 0 | **PASS** | "VIP Weekly" → `5_2559` → `5_2560(8)`: VIP 12 Exclusive Pack (200 energy, 20 × 1130, 2,000,000 gold), "Now 58888", "VIP12+ only", countdown 4 d 14 h to Mon 05:00. | `p7-v0-weekly` |
+| 1 | Server, APK | **PASS** | Export `4a88777a...`; 379 handlers; `patched` 57; `lastUpdateTime 2026-12-09 14:31:23`. | `hcount.log`, `build_assets.log`, `apk-dates.txt` |
+| 2 | Voucher | **PASS** | Sign In day 9 → `(20, 30000154, 1)`; Bag → Consumables → "Top-Up Item 30" → Use → **"Used Successfully"**; `used 1x voucher 30000154 for 9000 VIP exp`; `dbdiff`: `vip_xp` 12000 → **21000**, voucher row gone, no diamonds. | `r2-signed`, `r2-voucher`, `r2-use-1s`, `dbdiff-r2.txt` |
+| 3 | Spend → VIP exp | **PASS** (deviation 1) | `v0` store 1: Soul Stone for **280** at 14:41:20; the city poll at 14:41:46 pushes `vip_xp 280`; `dbdiff`: diamond 50389 → 50109, `vip_xp` 0 → 280. | `r3-bought`, `logcat-r3-poll.txt`, `dbdiff-r3.txt` |
+| 4 | Value pack | **PASS** | `v0x` at VIP 1: page 1, Buy (1) → `bought the VIP 1 pack: drop 1601000 for 1 diamonds`; Rewards Blue Gear Chest 20, Large EXP Potion 10, 100000 gold (+ item 1200 ×10), "Sold"; `dbdiff`: gold +100,000, diamond −1, 90020000 +20, 1120 +10, 1200 +10, `vip_xp` +1, `vip_gift_flags2` 2. VIP 2 page → Buy → float **"VIP level too low"**, nothing sent. | `r4-buy-5s`, `r4-vip2-buy-1s`, `dbdiff-r4.txt` |
+| 5 | Banquet and energy | **PASS** | `v4`: Host Banquet shows **Deluxe Banquet, Host, 4850**; Host → `5_2601` → Guild Invite (0/5), not sent. `v0x` (VIP 1): "Used Today 0/3"; three buys `1/3`, `2/3` (250 each), `3/3` (500). | `r5b-banquet`, `r5b-hosted`, `r5-energy-1`, `server-v0x.err.log` |
+| 6 | Fund | **PASS on the server; the client part partly unreachable** (findings 1, 2) | VIP 0: the Buy button is off screen, so the `f00372` alert was not reached; `fc33.py` `5_2645` → **327951**. `v2`: `fc33.py` buy → `bought the launch fund for 10000 diamonds`, a second buy → 338031; in the client the six Claim buttons pay rows 0-5 exactly (e.g. row 0 `[(9,0,3000), (1,0,200000), (20,802000,10)]`, row 5 `ended True`). After closing, one "Launch Fund" icon goes; the second (finding 1's clone) stays. | `fc33-v0-refusals.log`, `fc33-v2-fundbuy.log`, `r6-claim1`, `r6-claim6`, `r6-city-after`, `server-v2.err.log` |
+| 7 | Money cat | **PASS on the server; not reachable in the client** | `fc33.py` on `v12`: spin 1 costs **1888**, pays **2605**; spins 2-4 for 2888 / 5888 / 8888 pay 4418 / 8890 / 11465; the fifth → **327952**; `dbdiff`: `money_cat_times` 4. | `fc33-v12-moneycat.log`, `dbdiff-r7.txt` |
+| 8 | Flip cards | **PASS on the server; not reachable in the client** | `fcflip.py` on `v0`: first card `is_get 2`, −600, nothing paid; its pair `is_get 1`, **1210 +6** (×1), `double_next` 1; the next flip's Res `next_double_reward 1`; a mismatch turns both down, nothing paid; the next match pays **1120 +200** (×2) and disarms; a matched card and the pending card → 338160; the pending card survives a new session's query (`is_get` 2); six refreshes at 1000 each, the seventh → **338161**. Every flip adds 600 to `vip_xp`. | `fc33-flip.log` |
+| 9 | Weekly pack | **PASS** (deviation 2) | VIP 0: Buy is greyed and sends nothing (no float); `fc33.py` `5_2561` → **327951**. `v12`: "Spend 58888 Diamonds to claim the VIP12 rewards?" → OK → `bought the VIP 12 pack: drop 1600120 for 58888`; Rewards Stamina 200, 20 × 1130, 2,000,000 gold; `dbdiff`: energy 200 → 400 (over the cap), diamond −58,888. The window moves to VIP 13 (greyed); `fc33.py` second VIP 12 buy → **338014**. | `r9-v0-buy-1s`, `r9b-bought`, `r9b-second-1s`, `dbdiff-r9b.txt`, `fc33-v12-moneycat.log` |
+| 10 | Closed ids | **PASS** | `fc33.py`: `5_2329`, `5_2643`, `5_2819`, `5_2905`, `5_2945` → **327974**; no Card Master or wheel icon in any city frame. | `fc33-v0-refusals.log`, `p2-v0-city` |
+| 11 | Relaunch, restart, greps | **PASS** | `v0z`: force-stop, listener killed, restart (`server-v0z2`), relaunch (no `created character`); `dbdiff-r11.txt`: **`players.energy_at` and the training timer only**. Greps and unanswered ids as above. | `dbdiff-r11.txt`, `unans-33.txt` |
+| 12 | Top-up prompt | **PASS** | `v0z` (50 diamonds): Peak Shop → Refresh (free) → Refresh → "Spend 100 Diamonds" → OK → "Commander, you don't have enough Diamonds." **[Top Up]** → the view-only VIP window (0/18000, no recharge list, no switch). | `r12-recharge-alert`, `r12-topup-vipwin` |
+
+Findings (no repo code was changed):
+
+1. **A `5_2046` push of a function that is not yet a button clones the launch-fund icon.** Stock
+   `GameActivityBtnPanel:addBtnById` (`mainUI/GameActivityBtnPanel.lua:821-852`) appends the id to `functionAry` and
+   `btnNameAry` but not to `btnFileNameAry`, then calls `addBtn()` with no index, which builds the button from the
+   **last** `btnFileNameAry` entry (`:738-749`): the image and the `funId` of the launch fund (70010, added at
+   `:668-671`). So 90270 (flip) and 90060 (money cat) each add a second "Launch Fund" icon that opens the fund.
+   `addFlopFuns` is commented out at `:247`, so the panel never builds the flip button at construction either. The
+   plan's P2 fallback (queue 5_2046 from `query_myself`) would hit the same path. A working route needs a client
+   patch (for example `addBtnById` calling the stock `addBtn2(funId)`, `:764-782`, which builds from `funId`).
+2. **The launch fund's Buy button is off screen** in English: `OpenFundUI.lua:88` places it 100 px right of the
+   long `txt1` line ("Total top-up of 30 reached. Spend 10000 Diamonds to buy the Launch…"), past the 2148-px
+   viewport. The `f00372` alert (VIP < 2) and the buy itself are unreachable by tap.
+3. **(a) `TaskBaseCell.lua:211` reproduced.** On `v0x`, every **single** Claimable tap on an **Achievements** row
+   (10270, 10280, 10430) raises `TaskBaseCell.lua:211: attempt to index field 'btn' (a nil value)` and keeps
+   raising on every redraw while the window is open (83, 944, 178, 95 errors in `logcat-ta-{burst1,reopen,single,
+   single2}.txt`); a daily-quest claim (10580) and claim-all (run 32) raise none. The server answers each with
+   `5_2242 {entry, status 0}` after its `5_2008` pushes (`claimed event 10270: [(20, 1110, 3)]`). The client's
+   `getTaskRewardReceiveHdr` (`newtask/NewTaskUICtr.lua:290-296`) removes the entry from `g_roleData.events`, then
+   the achievement list rebuilds a cell for it (`MMTaskListView.lua:29` → `TaskBaseCell` ctor `:37`):
+   `g_roleData:getTaskData(entry)` is nil, so `:166-171` returns before `self.btn` exists ("entry 的任务为空<<10270")
+   and `addListener` (`:209-211`) indexes nil. Likely the achievement panel's show list (`TaskBasePanel.lua:238-255`,
+   `createShowListData(self.thisKindTable)`) still holds the claimed entry. A client-side defect on the claim path;
+   whether the stock server avoided it with a different push order is not known. Not fixed.
+4. The VIP window opens on the VIP 12 page for every caller (cosmetic).
+
+Deviations: (1) Row 3 bought a 280-diamond item (no 175 offer in that store-1 roll). (2) Row 9's VIP-0 refusal
+and second buy, row 6's buy and VIP-0 refusal, rows 7 and 8 and P5/P6's data ran through `fc33.py` / `fcflip.py`
+(findings 1-2). (3) Row 4 and row 5's energy buys used `v0x` (VIP 1 after its voucher), not `v1`; `v1` and `v11`
+were prepared and not served. (4) Row 8's "a refresh keeps the buff" was not shown: `double_next` was 0 at the
+refreshes. (5) Row 5's Deluxe banquet stopped at the Guild Invite step (no invite sent).
+
+Files (all in `C:/tmp/loa-run33/`): copies, `db-before-*`, `db-after-*`, `QA-DELETE-ME-*.txt` (11);
+`server-*.{err,out}.log` (16), `logcat-*.txt` (37), `startpid-*.txt`, `sha1-{before,after}.txt`,
+`apk-{dates,sha}.txt`, `export-sha.txt`, `hcount.log`, `mkprep{,2}.log`, `build_assets.log`, `gradle.log`,
+`test_build_assets.log`, `dbdiff-{r2,r3,r4,r5,r6-buy,r6-claims,r7,r9b,r11}.txt`, `fc33-*.log`,
+`client-errors.log`, `unans-33.txt`; `run32-installed.apk`. Helpers as run 32 with paths changed, new
+`mkprep{,2}.py`, `srv/acc_33.py`, `srv/fc33.py`, `srv/fcflip.py`. Frames: `C:/tmp/loa-run33/frames/` (36 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
