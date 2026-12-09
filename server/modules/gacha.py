@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, hero, item, notify
+from server.modules import divination, drops, events, hero, item, notify, vip
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -34,6 +34,7 @@ STATUS_NOT_ENOUGH_ITEMS = 327942     # language.db 没有足够道具
 # language.db 系统内部错误: the banner the client asked for is not in
 # gacha_info, or its drop id has no pool at all (3000000 has drop_id 0).
 STATUS_INTERNAL_ERROR = 327681
+STATUS_VIP_LOW = 327951  # language.db VIP等级不足
 
 COST_GOLD = 1
 COST_DIAMOND = 9
@@ -152,12 +153,12 @@ def _ticket(cfg: Config, banner, gacha_id: int, cost: int) -> tuple[int, int] | 
 
 
 def build_gacha_info(registry: Registry, cfg: Config, row=None, now: float | None = None):
+    now = time.time() if now is None else now
     res = registry.message_class("GachaInfoRes")(
         status=STATUS_OK, week=0, **_counters(cfg, row),
     )
-    # Open question F of the plan: todays stays empty and week stays 0. The
-    # daily/weekly soul counters are not tracked in Plan B1, and TavernBase
-    # tolerates their absence.
+    res.todays.extend(divination.todays(cfg, now))
+    res.week = divination.week_hero(cfg, now)
     for banner in cfg.gachas():
         info = res.gachaInfos.add()
         info.gacha = int(banner["entry"])
@@ -210,6 +211,85 @@ def handlers(
     def gacha_info(session: Session, req):
         return build_gacha_info(registry, cfg, _player(session), now_of())
 
+    def _divine(session: Session, row, banner):
+        """Mystic divination (Wave 19 B3, divination.py): one transaction,
+        the pushes built before the commit and queued after it."""
+        pid, now = int(row["id"]), now_of()
+        mark = len(session.outbox)
+        try:
+            vip_level, vip_xp = vip.settle(conn, pid, commit=False)
+            need_vip = divination.use_vip(cfg)
+            if vip_level < need_vip:
+                conn.rollback()
+                log.info("divination for player %d refused: VIP %d < %d",
+                         pid, vip_level, need_vip)
+                return _refused(STATUS_VIP_LOW)
+            entry, need = _ticket(
+                cfg, banner, divination.GACHA,
+                _required(banner, "cost", divination.GACHA),
+            )
+            if need <= 0:
+                raise KeyError(f"gacha_info {divination.GACHA} costs {need} x item {entry}")
+            owned = conn.execute(
+                "SELECT amount FROM items WHERE player_id = ? AND entry = ?",
+                (pid, entry),
+            ).fetchone()
+            have = 0 if owned is None else int(owned["amount"])
+            if have < need:
+                conn.rollback()
+                log.info("divination for player %d refused: %d x item %d, has %d",
+                         pid, need, entry, have)
+                return _refused(STATUS_NOT_ENOUGH_ITEMS)
+            rolled = divination.roll(cfg, now, rng)
+            changed = item.grant_prizes(
+                conn, cfg, pid, drops.as_triples(rolled), commit=False
+            )
+            left = db.take_item(conn, pid, entry, need, commit=False)
+            changed["items"] = [p for p in changed["items"] if p[0] != entry]
+            changed["items"].append((entry, left))
+            events.bump(conn, cfg, registry, session, pid, events.KIND_GACHA,
+                        now=now, commit=False)
+            after = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+            # GachaRes fields 8/9 (extreme/mystical_augury) stay unset: no Lua
+            # reads them for card 3 and no stock row says what they count.
+            res = registry.message_class("GachaRes")(
+                status=STATUS_OK, **_counters(cfg, after),
+            )
+            for prize in drops.to_prize_entries(registry, rolled):
+                res.items.add().CopyFrom(prize)
+            item.mark_converted(res.items, changed)
+            fill_required(res)
+            new_heroes = [
+                hero.build_client_hero(
+                    registry, cfg,
+                    conn.execute("SELECT * FROM heroes WHERE id = ?", (h,)).fetchone(),
+                    conn=conn,
+                )
+                for h in changed["heroes"]
+            ]
+            balances = {"gold": int(after["gold"]), "diamond": int(after["diamond"])}
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        item.announce(registry, session, changed)
+        for client_hero in new_heroes:
+            notify.hero_added(registry, session, client_hero)
+        notify.items_changed(registry, session, changed["items"])
+        notify.player_changed(registry, session, balances)
+        vip.announce(registry, cfg, session, vip_level, vip_xp)
+        try:
+            # events.refresh commits on its own; the draw is already
+            # committed and its Res must still go out.
+            events.refresh(conn, cfg, registry, session, pid)
+        except Exception:
+            conn.rollback()
+            log.exception("divination for player %d: events.refresh failed", pid)
+        log.info("divination for player %d: %d x item %d, VIP %d, %s", pid, need, entry,
+                 vip_level, [(d.category, d.refer, d.amount) for d in rolled])
+        return res
+
     def gacha(session: Session, req):
         gacha_id = int(req.gacha)
         row = _player(session)
@@ -217,6 +297,8 @@ def handlers(
         if row is None or banner is None:
             log.warning("5_2123 for unknown banner %s", gacha_id)
             return _refused(STATUS_INTERNAL_ERROR)
+        if gacha_id == divination.GACHA:
+            return _divine(session, row, banner)
 
         cost = _required(banner, "cost", gacha_id)
         cost_type = _required(banner, "cost_type", gacha_id)
