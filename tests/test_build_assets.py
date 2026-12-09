@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,9 @@ TOUCHED = (
     "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretAdvancePanel.lua",
     "scripts/app/game/view/ui/RechargeUI.lua",
     "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
+    "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
+    "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
+    "scripts/app/game/view/ui/recharge/RechargePage.lua",
 )
 
 
@@ -873,5 +877,243 @@ def test_patch45_anchor_once_in_the_english_overlay() -> None:
     assert text.count(patch45[0].old) == 1
 
 
-def test_patch_count_is_57() -> None:
-    assert len(PATCHES) == 57
+# Patches 47-49 are also run under luajit with a fake engine: just enough of
+# quick's class() and the cocos objects the patched methods touch.
+LUA_PRELUDE = r"""
+print = function() end
+function noop() end
+function toint(v) return tonumber(v) or 0 end
+function ccp(x, y) return {x = x, y = y} end
+cc = {size = function(w, h) return {width = w, height = h} end, PACKAGE_NAME = "framework"}
+dump, MMDump, trace, __Log, __LogI, __LogR, __LogE = noop, noop, noop, noop, noop, noop, noop
+g_class = {MMEventNode = {}}
+g_require_framework, g_require_utils, g_require_ui = "framework.", "utils.", "ui."
+LOADED = {}
+function requireN(path)
+    for name, mod in pairs(LOADED) do
+        if path:sub(-#name) == name then return mod end
+    end
+    return {}
+end
+function class(name, super)
+    local cls = {__cname = name}
+    if type(super) == "function" then
+        cls.__create, cls.super = super, {ctor = noop}
+    elseif type(super) == "table" then
+        setmetatable(cls, {__index = super})
+        cls.super, cls.__create = super, super.__create
+    else
+        cls.super = {ctor = noop}
+    end
+    cls.__index = cls
+    function cls.new(...)
+        local o = cls.__create and cls.__create(...) or {}
+        local base = getmetatable(o)
+        setmetatable(o, {__index = function(_, k)
+            local v = cls[k]
+            if v == nil and base and base.__index then v = base.__index[k] end
+            return v
+        end})
+        if o.ctor then o:ctor(...) end
+        return o
+    end
+    return cls
+end
+"""
+
+
+def run_lua(script: str) -> str:
+    if shutil.which("luajit") is None:
+        pytest.skip("luajit not installed")
+    proc = subprocess.run(["luajit", "-"], input=LUA_PRELUDE + script, capture_output=True,
+                          text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def lua_path(path: Path) -> str:
+    return str(path).replace("\\", "/")
+
+
+def test_patch47_pushed_activity_button_is_built_from_its_own_id(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+g_class.FunctionType = {{OPEN_FUND_TYPE = 70010, SEVEN_LOGIN_TYPE = 10410, Seven_Activity = 10610,
+    DISCOUNT_TYPE = 70020, CARD = 90010, WONDERFUL_ACTIVITY = 10360, Chinese_New_Year = 3}}
+g_roleData = {{isFunctionBlack = function() return false end}}
+g_gameManager = {{getLeftTopPos = function() return {{x = 0, y = 640}} end}}
+LOADED["components.MMNodeButton1"] = {{new = function(url)
+    return {{url = url, removeFromParent = noop, setPosition = noop}}
+end}}
+local Panel = loadfile("{lua_path(assets / rel)}")()
+local p = setmetatable({{btnNameAry = {{}}, btnFileNameAry = {{}}, functionAry = {{}}, btnAry = {{}},
+    btnSp = {{addChild = noop}}}}, {{__index = Panel}})
+p:regCoint_OpenFund()          -- the panel's own launch fund button (:287-289)
+p:createBtn()
+p:addBtnById(90270)            -- 5_2046 status 1 (:93-103)
+p:addBtnById(90060)
+local function show()
+    local s = {{}}
+    for _, b in ipairs(p.btnAry) do s[#s + 1] = b.funId .. "=" .. b.url:match("actBtn_(%d+)") end
+    return table.concat(s, ",")
+end
+io.write(show(), "\\n")
+p:removeBtnById(70010)         -- the fund ends (:139-144)
+io.write(show(), "\\n")
+p:removeBtnById(90270)         -- 5_2046 status 0
+io.write(show(), "\\n")
+""")
+    # run 33 P2: both came out as 70010 clones; each is now its own button,
+    # sorted ahead of the fund (sortBtnPosHdr :882-928)
+    assert out.splitlines() == [
+        "90270=90270,90060=90060,70010=70010",
+        "90270=90270,90060=90060",
+        "90060=90060",
+    ]
+
+
+def test_patch47_anchor_and_click_mapping(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert panel.count("table.insert(self.btnFileNameAry,funId);") == 2  # addBtn2 and addBtnById
+    # btnClickHdr opens btn.funId; FunctionType sends 5_2895 for 90270 (its
+    # 5_2896 answer opens HeroFlopUI) and opens MoneyCatUI for 90060
+    ft = (STOCK_SCRIPTS / "app/game/type/FunctionType.lua").read_text(encoding="utf-8")
+    assert "FunctionType.HERO_FLOP = 90270;" in ft and "FunctionType.MONEY_CAT = 90060;" in ft
+    assert ('    elseif functionId==self.HERO_FLOP then\n        --print("yangjie 2895")\n'
+            '        g_socketManager:sendMsg( "5_2895",  {});') in ft
+    assert ('    elseif functionId == self.MONEY_CAT then\n'
+            '        g_systemEventManager:openUI(g_systemEventManager.UI_MONEY_CAT, {},"moneyCat")') in ft
+    for img in ("90270", "90060"):
+        assert Path(f".stock/assets/res/assets/ui/mainSceneImg/activityBtn/actBtn_{img}.png").is_file()
+
+
+TASK_LIST_SIM = r"""
+-- engine: a ScrollView that keeps its children, a frame scheduler
+ScrollView = {}
+function ScrollView:create() return setmetatable({kids = {}}, {__index = ScrollView}) end
+function ScrollView:getContentSize() return cc.size(1030, 485) end
+function ScrollView:removeAllChildren() self.kids = {} end
+function ScrollView:addChild(v) self.kids[#self.kids + 1] = v end
+ScrollView.setBounceEnabled, ScrollView.setInnerContainerSize = noop, noop
+ScrollView.addNode, ScrollView.registerScriptHandler = noop, noop
+CCRectShape = {create = function() return setmetatable({}, {__index = function() return noop end}) end}
+ccc4f = noop
+TIMERS, NEXT = {}, 0
+LOADED["framework.scheduler"] = {
+    scheduleUpdateGlobal = function(f) NEXT = NEXT + 1; TIMERS[NEXT] = f; return NEXT end,
+    unscheduleGlobal = function(h) TIMERS[h] = nil end,
+}
+ERRORS = {}
+function tick()
+    for _, f in pairs(TIMERS) do
+        local ok, err = pcall(f, 1 / 60)
+        if not ok then ERRORS[#ERRORS + 1] = err end
+    end
+end
+transition = {scaleTo = noop}
+g_mediaManager = {playEffect = noop}
+g_dataManager = {getTableData = function() return {} end}
+local function widget()
+    return setmetatable({}, {__index = function() return noop end})
+end
+g_class.MMWidget = {new = widget}
+-- TaskBaseCell:init returns early when the entry is no longer in
+-- g_roleData.events (:166-171) and addListener then indexes the missing
+-- button (:211), the run 33 traceback
+LOADED["newtask.TaskBaseCell"] = {new = function(entry, type, data, index)
+    if g_roleData:getTaskData(entry) == nil then
+        error("TaskBaseCell.lua:211: attempt to index field 'btn' (a nil value)")
+    end
+    local c = widget()
+    c.entry, c.index, c.eventInfo_ = entry, index, false
+    c.setCellClickEnabled = function(self, e) self.clickable = e end
+    return c
+end}
+g_roleData = {events = {}}
+function g_roleData:getTaskData(entry)
+    for _, e in ipairs(self.events) do if e.entry == entry then return e end end
+end
+for _, entry in ipairs({10260, 10270, 10280, 10290, 10300}) do
+    g_roleData.events[#g_roleData.events + 1] = {entry = entry, done = 1, isShow = true,
+        vo = {entry = tostring(entry), catalog = "0", parent = "0", sort = "1", kind = tostring(entry)}}
+end
+LOADED["utils.MMListView"] = loadfile(LISTVIEW)()
+LOADED["utils.MMTaskListView"] = loadfile(TASKLISTVIEW)()
+local Panel = loadfile(PANEL)()
+local p = setmetatable({taskType = 0, finishAchiveIcon = widget()}, {__index = Panel})
+p.taskListView = LOADED["utils.MMTaskListView"].new()
+p:createItems()
+-- a task notify before the claim's EventAwardRes reloads the list, one cell a frame
+p:updatePanelData()
+tick()
+-- the 5_2242 handler (NewTaskUICtr.lua:290-296, 318): 10280 leaves
+-- g_roleData.events, then the panel is told to remove its row
+local kept = {}
+for _, e in ipairs(g_roleData.events) do if e.entry ~= 10280 then kept[#kept + 1] = e end end
+g_roleData.events = kept
+p:removeTaskCellHdr(10280, 3)
+for _ = 1, 20 do tick() end
+local shown = {}
+for _, box in ipairs(p.taskListView:getCells()) do shown[#shown + 1] = box.itemObject.entry end
+io.write(#ERRORS, " ", table.concat(shown, ","), " ", tostring(next(TIMERS) == nil), "\n")
+"""
+
+
+def test_patch48_claim_during_a_framed_reload_rebuilds_the_list(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/newtask/TaskBasePanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    utils = (STOCK_SCRIPTS / "app/game/utils").resolve()
+    out = run_lua(f'LISTVIEW = "{lua_path(utils / "MMListView.lua")}"\n'
+                  f'TASKLISTVIEW = "{lua_path(utils / "MMTaskListView.lua")}"\n'
+                  f'PANEL = "{lua_path(assets / rel)}"\n' + TASK_LIST_SIM)
+    # stock: the loader reached 10280 after it left g_roleData.events and
+    # raised every frame (run 33 (a), 83-944 errors); now no error, the
+    # claimed row is gone, the other four are shown and the loader stopped
+    assert out == "0 10260,10270,10290,10300 true\n"
+
+
+def test_patch48_keeps_the_stock_flash_when_no_load_runs(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/newtask/TaskBasePanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    body = panel[panel.index("function TaskBasePanel:removeTaskCellHdr"):
+                 panel.index("function TaskBasePanel:removeTaskCellAnimation")]
+    guard = body.index("\tif self.taskListView.schedulerHandle then\n")
+    assert guard < body.index("\tlocal itemObj, tempCell = self.taskListView:getCellByIndex(index);\n")
+    assert ("\t\tself.taskListView:stopScheduler();\n\t\tself:updatePanelData();\n\t\treturn;\n"
+            in body)
+    assert "self:showFlash(removeEntry, index, pt);" in body
+
+
+def test_patch49_vip_window_opens_on_the_players_page(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/recharge/RechargePage.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+max_vip_level, min_vip_level = 23, 12      -- MyApp.lua:6-7
+LOADED["recharge.RechargePageCell"] = {{}}
+uf_eventManager = {{dispatchEvent = function(_, _, _, _, _, data) TURN = data.idx end}}
+local Page = loadfile("{lua_path(assets / rel)}")()
+for _, vip in ipairs({{0, 1, 5, 23, 30}}) do
+    g_roleData = {{player = {{vip = vip}}}}
+    local p = setmetatable({{cells = {{}}, setCurPage = function(_, i) PAGE = i end}}, {{__index = Page}})
+    p:resetCurPage()
+    io.write(vip, ":", PAGE, ":", TURN, " ")
+end
+""")
+    # pages 0..22 are VIP 1..23; stock sent VIP 0 to min_vip_level, the VIP 12
+    # page (run 33 P1: logcat "当前的vip值为 ... 12" for every VIP-0 opener).
+    # VIP 0 has no page, so it opens on VIP 1, the next level; VIP n opens on
+    # its own page as stock, capped at max_vip_level
+    assert out == "0:0:1 1:0:1 5:4:5 23:22:23 30:22:23 "
+    text = (assets / rel).read_text(encoding="utf-8")
+    assert "min_vip_level" not in text
+    # VIPGiftUI keeps min_vip_level for the VIP 12 weekly pack
+    gift = (STOCK_SCRIPTS / "app/game/view/ui/VIPGiftUI.lua").read_text(encoding="utf-8")
+    assert "self.curVip=math.max(min_vip_level,math.min(max_vip_level,vip));" in gift
+
+
+def test_patch_count_is_60() -> None:
+    assert len(PATCHES) == 60

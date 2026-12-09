@@ -892,6 +892,54 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
           "    self.btn_chakan:setVisible(true)\n",
           "    self.btn_chakan:setVisible(false)\n"),
+    # 47. GameActivityBtnPanel:addBtnById (:821-852), the 5_2046 show path,
+    #     appends the id to functionAry and btnNameAry but not btnFileNameAry,
+    #     and addBtn() (:738-749) builds the button from the last
+    #     btnFileNameAry entry, the launch fund 70010 (:667-671). So 90270
+    #     (flip cards) and 90060 (money cat) came out as fund clones that
+    #     opened the fund, and the fund's end removed one fund icon only (run
+    #     33 P2, row 6). The id now goes into btnFileNameAry as on every other
+    #     add path (addBtn2 :781-783, regDiscount_Store :588-590), so the
+    #     button carries its own image and funId and btnClickHdr opens its own
+    #     window. The wonderful-activity branch (:830-833) appends its own.
+    Patch("scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
+          "            table.insert(self.functionAry,funId);\n"
+          "            table.insert(self.btnNameAry,funId);\n",
+          "            table.insert(self.functionAry,funId);\n"
+          "            table.insert(self.btnNameAry,funId);\n"
+          "            table.insert(self.btnFileNameAry,funId);\n"),
+    # 48. TaskBasePanel:removeTaskCellHdr (:222-236), the single claim's row
+    #     removal. The claim's task notifies (5_2008, sent before 5_2242 since
+    #     run 11, server/modules/events.py) reload the list one cell a frame
+    #     (NewTaskUI.lua:50-57 -> :98-127, MMListView.lua:160-193) while the
+    #     claimed row is still in g_roleData.events. When 5_2242 drops it
+    #     (NewTaskUICtr.lua:290-296) before the loader reaches its cell,
+    #     TaskBaseCell:init returns without a button (:166-171), addListener
+    #     raises at :211 and the loader retries that cell every frame, so the
+    #     rows after it never appear (run 33 (a): 83-944 errors per capture).
+    #     While a framed load runs, the panel now stops it and reloads from
+    #     g_roleData.events, which no longer holds the claimed row, so its
+    #     next achievement takes its place. With no load running the stock
+    #     flash and replace path runs unchanged. Stopping first matters when
+    #     the reload is empty: reloadByData returns before resetting the
+    #     loader (:111-113), which would then hand nil to the cell callback.
+    Patch("scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
+          "function TaskBasePanel:removeTaskCellHdr(removeEntry, index)\n",
+          "function TaskBasePanel:removeTaskCellHdr(removeEntry, index)\n"
+          "\tif self.taskListView.schedulerHandle then\n"
+          "\t\tself.taskListView:stopScheduler();\n"
+          "\t\tself:updatePanelData();\n"
+          "\t\treturn;\n"
+          "\tend\n"),
+    # 49. RechargePage:resetCurPage (:93-110) opens the VIP window on the
+    #     player's VIP page (page i is VIP i + 1), but sends VIP 0 to
+    #     min_vip_level (MyApp.lua:7, 12), so every VIP-0 opener landed on
+    #     the VIP 12 page (run 33 P1). VIP 0 has no page; it now opens on VIP
+    #     1, the level it works towards. VIP 1+ is unchanged, and VIPGiftUI
+    #     keeps min_vip_level for the VIP 12 weekly pack.
+    Patch("scripts/app/game/view/ui/recharge/RechargePage.lua",
+          "  local curVip = (g_roleData.player.vip) == 0 and min_vip_level or g_roleData.player.vip\n",
+          "  local curVip = (g_roleData.player.vip) == 0 and 1 or g_roleData.player.vip\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
