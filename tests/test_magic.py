@@ -949,6 +949,42 @@ def test_knockout_uses_power_frozen_at_form(reg, cfg, conn, pid, monkeypatch, te
     assert all(200_000 in (b["p_a"], b["p_b"]) for b in rec["bouts"])
 
 
+def _header_powers(reg, conn, rids):
+    """The attacker header fightAbility of each stored report."""
+    cls = reg.message_class("FightReporterRes")
+    out = []
+    for rid in rids:
+        body = conn.execute("SELECT body FROM fight_reports WHERE id = ?", (rid,)).fetchone()
+        out.append(int(cls.FromString(bytes(body["body"])).teams[0].team.fightAbility))
+    return out
+
+
+def test_knockout_report_header_shows_the_frozen_power(reg, cfg, conn, pid, monkeypatch,
+                                                        template):
+    # O-W19-10: the report header shows the capped power the match was decided
+    # on, not the refilled live line-up.
+    power = {"now": 200_000}
+    fixed(monkeypatch, template, self_power=lambda teams: power["now"])
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    power["now"] = 10**9
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    ko = _ko(ed)
+    rids = [r for k, i in ko["own"] for r in ko["matches"][k][i]["reports"]]
+    assert rids
+    assert _header_powers(reg, conn, rids) == [200_000] * len(rids)
+
+
+def test_group_report_header_equals_the_entrant_power(reg, cfg, conn, pid, monkeypatch,
+                                                       template):
+    fixed(monkeypatch, template, self_power=lambda teams: 123_456)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    me = json.loads(ed["entrants"])[0]
+    for m in json.loads(ed["own_matches"]):
+        assert _header_powers(reg, conn, m["reports"]) == list(me["power"])
+
+
 def test_fit_bots_never_raises_a_bot(reg, cfg, template):
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}
