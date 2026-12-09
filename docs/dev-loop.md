@@ -4102,6 +4102,62 @@ Files (all in `C:/tmp/loa-run33/`): copies, `db-before-*`, `db-after-*`, `QA-DEL
 `client-errors.log`, `unans-33.txt`; `run32-installed.apk`. Helpers as run 32 with paths changed, new
 `mkprep{,2}.py`, `srv/acc_33.py`, `srv/fc33.py`, `srv/fcflip.py`. Frames: `C:/tmp/loa-run33/frames/` (36 kept).
 
+### Run 34 (09-12-2026): the run-33 client fixes (patches 47-49, the fund price line) and the peak ladder (run 32 row 13)
+
+Server: **`d45333a`** (`plan-b2-wave18`: the peak ladder fix, merge `6c09268`, O-W18-14; patches 47-49 `adc9758`,
+`ba667d3`, `df30ba2`; the fund line `ff7566f`; 379 handlers), exported with `git archive d45333a` into
+`C:/tmp/loa-run34/srv/` (`export-sha.txt` `d45333a3c17038c3fc1e6afa963589693aa70687`), plain `.stock` copy (12296 files,
+no reparse point). Launcher `srv/acc_34.py` (run 33's, guard `C:/tmp/loa-run34/`). No repo code changed. No
+server-only check was needed: every row ran in the client.
+
+**Build** (main tree): `data/en` backed up to `C:/tmp/loa-run34/data-en-backup/` (594 files); `py -3.14 -m
+localise.write` ("split/*.db: 360890 cells in English, 0 left"; `data/player.db` SHA-1 the same before and after):
+only `Language_en.lua` differs from the backup, **`f00371 = "Top-up 30: buy for %d Diamonds"`**.
+`client.build_assets`: **`patched` 60** (`build_assets.log`). `pytest -q tests/test_build_assets.py
+tests/test_localise*.py --basetemp=C:/tmp/pytest-loa-w18-c2b`: **177 passed in 96.35s** (`test_c2b.log`). Gradle
+`BUILD SUCCESSFUL in 3m 24s`; APK SHA-1 `39e360f0...`; run 33's APK kept as `run33-installed.apk` (`dfa1d60d...`);
+`adb install -r` → **`lastUpdateTime 2026-12-09 15:37:09`**; `hcount.py` 379.
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `09-12-2026 15:29:46` and the same at
+`09-12-2026 16:04:12`; `data/player.db.pre-w18-acc2` copied first (same SHA-1); `find .stock data -name "*.db"
+-size 0` prints nothing. Every adb, start and stop call under `timeout`; listeners killed by pid, no launcher of
+`startpid-*.txt` alive, nothing on 8112. Emulator pid 29116 left running. Rows ran 15:38-16:04.
+
+Copies (`mkprep.py`, `mkprep.log`; run 33's recipe, sources only read): `v0`, `v0x`, `v1`, `v2`, `v12`, `l8`, `v0z`
+(diamond 50, `vip_xp` reset to 0 after), `pj` (run 32's peak copy recipe: `prep-w` + a joined `magic` row of
+edition 2026-12-12 with run 26a's line-up). One `QA-DELETE-ME-*.txt` each (12 with the launcher's). Logs:
+`server-v0`, `-v12`, `-v2`, `-v0x`, `-v0x-lunch` (Thu 10-12 12:30), `-l8`, `-v1`, `-v0z`, `-v0z2`, `-pj` (Sat 12-12
+18:10).
+
+**Outcome: every row PASS. Server `Traceback|ERROR` 0 in all 20 logs, no "no handler", no "undecodable"; logcat
+`LUA ERROR` 0 and `FATAL` 0 in all 27 captures; 31 ids sent, without an answer key `150_2059`, `5_2039`.**
+
+| Fix | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 47 | P2 icons | **PASS** | `v0`: one "Launch Fund" icon and an **"Angel Card Flip"** icon; `v12`: plus **"Diamond Slots"** (the money cat). No clone. | `p47-v0-city`, `p47-v12-city` |
+| 47 | Flip in the client | **PASS** | Icon → `5_2895` → `5_2896(142)`, 12 face-down cards and the six prizes. A "Flip the card?" confirm on the first tap (ticked "Don't show again this session"). Card 1 face up, nothing paid; card 10 → match ×1, Rewards **Large EXP Potion 100**, "Next reward doubled" lights (Activate) on the next flip; cards 4, 5 → miss, both turn down, the buff stays; 4, 6 → **×2: Rune Crystal (M) 12**, the buff goes out; 2, 3 → match ×1 re-arms; card 7 left pending, the window closed and reopened: **card 7 still face up**, the buff still lit; Refresh (1000) → a new face-down deal, "Attempts Left: 5", **the buff still lit**. Server: `armed 0 -> 1`, `1 -> 1` (miss), `1 -> 0` (×2), `refreshed ... for 1000 diamonds (1/6 today)`; `dbdiff-flip.txt`: diamond 50389 → 43989 (9 flips × 600 + 1000), 1120 +100, 1210 +12, 1130 +12. | `flip-open`, `flip-1-pending`, `flip-2-match1`, `flip-3-pending-buff`, `flip-4-miss-4s`, `flip-5-match2`, `flip-7-reopen`, `flip-9-refreshed`, `dbdiff-flip.txt` |
+| 47 | Money cat in the client | **PASS** | "Diamond Slots" → `5_2807` → `5_2808(16)`: Event Time Left 4 Days 13:15, Cost 1888, Up to 6888, Attempts 4/4. Shake → `5_2809`: Rewards **2492 Diamonds**, server `spun the money cat 1/4 for 1888 diamonds: 2492`; header 200000 → 200604; next cost 2888, 3/4. | `cat-open`, `cat-spun` |
+| 47 | Fund icon after the last claim | **PASS** | `v2`, after the sixth claim (`ended True`) and closing: the fund icon is gone, "Angel Card Flip" stays, **no clone**. | `fund-city-after` |
+| f00371 | Fund window | **PASS** | "Top-up 30: buy for 10000 Diamonds" and a **Buy** button on screen. `v0` (VIP 0): Buy → "Requires a total top-up of 30. Go to Top-Up?" (`f00372`), nothing sent. `v2`: Buy → "Spend 10000 Diamonds to buy the Launch Fund?" → OK → `5_2645`, `bought the launch fund for 10000 diamonds (VIP 2, vip_xp 55000 …)`, "已购买" stamp; Claim row Lv.10 → Rewards 3000 diamonds, 200000 gold, 10 soul stones; then all six. | `fund-v0`, `fund-v0-buy`, `fund-v2-buyask`, `fund-v2-bought`, `fund-claim1` |
+| 48 | Achievement claims | **PASS** | `v0x` Achievements, single Claimable taps: 10270 → the row becomes **"Recruitment Drive / Own 6 Heroes"** (10280), the two other rows stay; 10280 → "Own 7 Heroes"; 10430 → "Thriving Growth / Lv. 15". `LUA ERROR` 0 in each capture. Claim-all → `claimed events [10290, 10440, 14050, 21000, 41000]`, Rewards panel, 0 errors. Daily claim at Thu 12:30: Deluxe Lunch → `claimed event 10580`, the row leaves, 0 errors. | `ach-0` … `ach-4-claimall`, `daily-0`, `daily-1`, `logcat-ach-*.txt`, `logcat-daily.txt` |
+| 49 | VIP window page | **PASS** | VIP 0 opens on **VIP 1** (`v0` badge, `l8` badge, `v0z` Peak Shop → short of diamonds → Top Up); VIP 1 (`v1`) on VIP 1 (18000/45000); VIP 12 (`v12`) on **VIP 12** (1018888/1170000); the weekly pack window still shows VIP 12. | `p49-v0-badge`, `sheet-p49-l8-v1`, `p49-v0z-topup`, `sheet-p49-v12` |
+| O-W18-14 | Peak (run 32 row 13) | **PASS** | `pj` at Sat 12-12 18:10: `formed: 128 entrants, joined True, group rank 2`; the Lower bracket lists **stefan** against Angelina 1087, with **Cheer** and **Formation** buttons, "Top 16 20:00"; Group tab: wins 3:0, 3:0, 3:0, 3:0, 2:1 …, **"Overall Rank 9 (Top 32 advance…)"**. `magicrank.py`: player score **260**, 32nd **247**, 33rd 246, top 275; matchup window shows own teams **39082 / 39214 / 34109** (opponent hidden "?" before the round; stored Angelina 34538 / 40329 / 35078 = 109945 against the player's 112411). Qualifier totals 97569-116725; 125 of 127 bots total less than the player (finding 1). | `peak-01`, `peak-02-group`, `peak-03-match`, `peak-magicrank.txt` |
+| — | Regression | **PASS** | `v0z`: force-stop, listener killed, restart, relaunch (no `created character`); `dbdiff-restart.txt`: **`players.energy_at` and the training timer only**. Greps and unanswered ids as above. | `dbdiff-restart.txt`, `unans-34.txt` |
+
+Findings: (1) After O-W18-14 the level-72 copy is stronger than 125 of the 127 bots in total team power and places 9th;
+the knock-out is reachable as intended, and the field may now be on the easy side (not a defect; the owner's call).
+(2) The flip window asks "Flip the card?" on the first flip of a session (stock confirm, tickable).
+
+Deviations: (1) The daily-claim re-check ran on `v0x` at Thu 10-12 12:30 (`server-v0x-lunch`), because no daily task
+was claimable at the real 15:51. (2) The client shows no opponent power before a knock-out round ("?"); the bot team
+powers are the stored ones (`peak-magicrank.txt`).
+
+Files (all in `C:/tmp/loa-run34/`): copies, `db-before-*`, `db-after-*`, `QA-DELETE-ME-*.txt` (12),
+`server-*.{err,out}.log` (20), `logcat-*.txt` (27), `startpid-*.txt`, `sha1-{before,after}.txt`, `apk-{dates,sha}.txt`,
+`export-sha.txt`, `hcount.log`, `mkprep.log`, `localise-write.log`, `build_assets.log`, `gradle.log`, `test_c2b.log`,
+`dbdiff-{flip,restart}.txt`, `peak-magicrank.txt`, `unans-34.txt`, `data-en-backup/`, `run33-installed.apk`. Helpers
+as run 33, new `flipxy.sh`, `srv/acc_34.py`. Frames: `C:/tmp/loa-run34/frames/` (33 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

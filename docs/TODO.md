@@ -877,6 +877,13 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       button sits off screen in English (`OpenFundUI.lua:88`); every single Achievements claim raises
       `TaskBaseCell.lua:211` repeatedly (run 32's 48, reproduced; client claim path, `NewTaskUICtr.lua:290-296`).
       Box closures wait for C4. Ready for Stefan's emulator pass.
+      **Run 34 09-12-2026 (`d45333a`, `patched` 60, `lastUpdateTime 2026-12-09 15:37:09`; `data/player.db` SHA-1
+      unchanged):** all fixes hold in the client: the flip-card and money-cat icons (patch 47) with no fund clone,
+      the flip game played through (×1, armed ×2, miss, pending card over a reopen, refresh keeps the buff), a money-
+      cat spin paid as shown (2492); the fund line "Top-up 30: buy for 10000 Diamonds" keeps Buy on screen (VIP 0
+      `f00372`, VIP 2 buy and claims); single Achievements claims raise no `TaskBaseCell.lua:211` (patch 48); the VIP
+      window opens on VIP 1 for VIP 0 (patch 49); the level-72 copy reaches the peak knock-out (overall rank 9, 260
+      points against 247 for 32nd; run 32 row 13 closes). Server `ERROR` 0, logcat `LUA ERROR` 0.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
