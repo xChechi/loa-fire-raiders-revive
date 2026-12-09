@@ -60,12 +60,20 @@ def test_gacha_info_lists_every_configured_banner(reg, cfg, world) -> None:
     res.SerializeToString()
 
 
-def test_gacha_info_has_no_daily_or_weekly_soul_data(reg, cfg, world) -> None:
-    """Plan open question F: todays stays empty and week is 0 in Plan B1."""
+def test_gacha_info_sends_todays_and_week(reg, cfg, world) -> None:
+    """Wave 19 B3: card 3's back needs three hero ids and a week hero id, or
+    TavernCoins hits MMHeroItem.lua:223 (run 35a P2a)."""
+    from server.modules import divination
+
     _, _, handlers, session = world
     res = handlers[(5, 2121)](session, reg.message_class("GachaInfoReq")())
-    assert list(res.todays) == []
-    assert res.week == 0
+    assert len(res.todays) == 3
+    assert all(cfg.hero_qualities(h) for h in res.todays)
+    assert res.week != 0 and cfg.hero_qualities(res.week)
+    clock = 1764061200.0                            # any fixed time
+    fixed = gacha.build_gacha_info(reg, cfg, None, clock)
+    assert list(fixed.todays) == divination.todays(cfg, clock)
+    assert fixed.week == divination.week_hero(cfg, clock)
 
 
 def test_gacha_res_always_has_at_least_one_item(reg, cfg, world) -> None:
@@ -170,20 +178,28 @@ def test_an_unknown_banner_is_refused(reg, cfg, world) -> None:
     assert res.status != 0
 
 
-def test_a_banner_with_no_pool_is_refused_and_costs_nothing(reg, cfg, world) -> None:
-    """3000000 has drop_id 0: nothing can be rolled, and an empty items list
-    with status 0 would crash g_tools:randomTable, so the draw is refused."""
-    from server.db import grant_item
-
+def test_a_banner_with_no_pool_is_refused_and_costs_nothing(
+    reg, cfg, world, monkeypatch
+) -> None:
+    """A banner with drop_id 0: nothing can be rolled, and an empty items list
+    with status 0 would crash g_tools:randomTable, so the draw is refused.
+    3000000 draws since Wave 19 B3, so the gold ten-pull is given drop_id 0."""
     conn, pid, handlers, session = world
-    grant_item(conn, pid, 98, 1000)                 # past the ticket check
-    res = handlers[(5, 2123)](session, reg.message_class("GachaReq")(gacha=3000000))
+    real = cfg.gacha
+
+    def no_pool(entry):
+        row = real(entry)
+        if int(entry) != 1300000:
+            return row
+        return {**dict(row), "drop_id": 0}
+
+    monkeypatch.setattr(cfg, "gacha", no_pool)
+    res = handlers[(5, 2123)](session, reg.message_class("GachaReq")(gacha=1300000))
     assert res.status == 327681                     # language.db 系统内部错误
     assert len(res.items) == 0
-    assert int(find_player(conn, "stefan")["diamond"]) == 18888
-    assert conn.execute(
-        "SELECT amount FROM items WHERE player_id = ? AND entry = 98", (pid,)
-    ).fetchone()[0] == 1000
+    row = find_player(conn, "stefan")
+    assert int(row["gold"]) == 1280000
+    assert int(row["diamond"]) == 18888
 
 
 @pytest.mark.parametrize(
@@ -698,3 +714,226 @@ def test_refused_draw_writes_nothing(reg, cfg, settings) -> None:
     assert _item(conn, pid, 99) == 8
     assert heroes_of(conn, pid) == []
     assert session.outbox == []
+
+
+# --- Wave 19 B3: mystic divination (3000000) ---------------------------------
+
+DIVINE = 3000000
+
+
+def _divine_world(reg, cfg, settings, vip: int = 21, tickets: int = 3,
+                  vip_xp: int = 0, level: int = 1, rng=None):
+    from server.db import grant_item
+
+    conn = connect(settings.db_path)
+    pid = create_player(
+        conn, "stefan", "stefan", guide_id=0, gold=1280000, diamond=18888
+    )
+    conn.execute(
+        "UPDATE players SET vip = ?, vip_xp = ?, level = ?, diamond_single_draws = 3,"
+        " gold_single_draws = 4 WHERE id = ?", (vip, vip_xp, level, pid),
+    )
+    conn.commit()
+    if tickets:
+        grant_item(conn, pid, 98, tickets)
+    handlers = gacha.handlers(reg, settings, conn, cfg, rng=rng,
+                              clock=lambda: DAY1_10AM)
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.player_id = pid
+    return conn, pid, handlers, session
+
+
+def _snapshot(conn, pid):
+    return (
+        dict(find_player(conn, "stefan")),
+        sorted((int(i["entry"]), int(i["amount"])) for i in items_of(conn, pid)),
+        [int(h["entry"]) for h in heroes_of(conn, pid)],
+        [tuple(r) for r in conn.execute(
+            "SELECT * FROM events WHERE player_id = ? ORDER BY entry", (pid,))],
+    )
+
+
+def test_divination_below_vip21_refused_327951_takes_nothing(reg, cfg, settings) -> None:
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, vip=20)
+    before = _snapshot(conn, pid)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 327951                     # language.db VIP等级不足
+    assert len(res.items) == 0
+    assert _snapshot(conn, pid) == before
+    assert session.outbox == []
+
+
+def test_divination_without_a_ticket_refused_327942(reg, cfg, settings) -> None:
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, tickets=0)
+    before = _snapshot(conn, pid)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 327942                     # language.db 没有足够道具
+    assert len(res.items) == 0
+    assert _snapshot(conn, pid) == before
+    assert session.outbox == []
+
+
+def test_divination_vip21_takes_one_ticket_and_pays_six_prizes(reg, cfg, settings) -> None:
+    from server.modules import divination
+
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    assert len(res.items) == 6
+    assert _item(conn, pid, 98) == 2
+    assert (98, 2) in _item_notifies(session)
+    slots = divination.todays(cfg, DAY1_10AM)
+    stones = {int(cfg.hero(h)["item"]) for h in slots}
+    for entry in res.items:
+        assert entry.category in (20, 30)
+        if entry.category == 30:
+            assert entry.refer in slots
+    # Group 10000 is soul stones of today's heroes only.
+    assert res.items[0].category == 20 and res.items[0].refer in stones
+    res.SerializeToString()
+
+
+def test_divination_spends_no_diamonds_and_no_vip_xp(reg, cfg, settings) -> None:
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, vip_xp=1234)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    row = find_player(conn, "stefan")
+    assert int(row["diamond"]) == 18888
+    assert int(row["vip_xp"]) == 1234
+    assert int(row["vip"]) == 21
+
+
+def test_divination_res_carries_the_counters(reg, cfg, settings) -> None:
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    expected = gacha._counters(cfg, find_player(conn, "stefan"))
+    assert {k: getattr(res, k) for k in expected} == expected
+    assert (res.diamond_gacha, res.next) == (1, gacha.supreme_next(cfg, 3))
+    assert (res.gold_gacha, res.gold_next) == (1, gacha.gold_next(cfg, 4))
+
+
+def test_divination_settles_vip_first(reg, cfg, settings) -> None:
+    """Stored VIP 20 with vip_xp at the VIP 21 threshold: settle() lifts it to
+    21, the gate reads that, and vip.announce sends 21 after the commit."""
+    from server.modules import vip
+
+    threshold = vip.VIP_EXP[20]
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, vip=20, vip_xp=threshold)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    assert int(find_player(conn, "stefan")["vip"]) == 21
+    assert session.data["vip_sent"] == (21, threshold)
+    # vip.announce runs after the item push: its 5_2046 follows the ident-4 notify.
+    order = [(c, getattr(m, "ident", None)) for (_s, c, m) in session.outbox]
+    assert order.index((2046, None)) > order.index((2008, 4))
+
+
+def test_failed_divination_rolls_back(reg, cfg, settings, monkeypatch) -> None:
+    from server import db
+    from server.modules import vip
+
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, vip=20,
+                                                 vip_xp=vip.VIP_EXP[20])
+    before = _snapshot(conn, pid)
+    sentinel = (0, 0, "queued before the draw")
+    session.outbox.append(sentinel)                 # mark = 1
+
+    def boom(*a, **k):
+        session.queue(5, 2008, "queued inside the transaction")
+        raise RuntimeError("take_item failed")
+
+    monkeypatch.setattr(db, "take_item", boom)
+    with pytest.raises(RuntimeError, match="take_item failed"):
+        _draw(reg, handlers, session, DIVINE)
+    assert _snapshot(conn, pid) == before            # vip 20 kept: settle rolled back
+    assert session.outbox == [sentinel]
+
+
+def test_failed_divination_in_events_bump_rolls_back(reg, cfg, settings, monkeypatch) -> None:
+    from server.modules import events
+
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings, level=30)
+    events.refresh(conn, cfg, reg, None, pid, now=DAY1_10AM)  # daily rows exist
+    before = _snapshot(conn, pid)
+    sentinel = (0, 0, "queued before the draw")
+    session.outbox.append(sentinel)                 # mark = 1
+    real = events.bump
+    grown = []
+
+    def bump_then_boom(*a, **k):
+        real(*a, **k)
+        grown.append(len(session.outbox))
+        raise RuntimeError("bump failed")
+
+    monkeypatch.setattr(events, "bump", bump_then_boom)
+    with pytest.raises(RuntimeError, match="bump failed"):
+        _draw(reg, handlers, session, DIVINE)
+    assert grown and grown[0] > 1                   # bump queued its task notify
+    assert _snapshot(conn, pid) == before
+    assert _item(conn, pid, 98) == 3
+    assert session.outbox == [sentinel]
+
+
+def test_a_failed_refresh_after_the_commit_only_logs(reg, cfg, settings, monkeypatch) -> None:
+    """events.refresh runs after the commit: its failure is logged, the draw
+    stays committed and the Res still goes out."""
+    from server.modules import events
+
+    conn, pid, handlers, session = _divine_world(reg, cfg, settings)
+
+    def boom(*a, **k):
+        raise RuntimeError("refresh failed")
+
+    monkeypatch.setattr(events, "refresh", boom)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0 and len(res.items) == 6
+    conn.rollback()                                 # nothing pending may vanish
+    assert _item(conn, pid, 98) == 2
+    granted = [(e.category, e.refer) for e in res.items]
+    owned_items = {int(i["entry"]) for i in items_of(conn, pid)}
+    owned_heroes = {int(h["entry"]) for h in heroes_of(conn, pid)}
+    for category, refer in granted:
+        assert refer in (owned_items if category == 20 else owned_heroes)
+
+
+class _ForcedRng:
+    """randrange lands on the row at `picks[group]` (id order) in each
+    gacha_soul_drop group; other groups pay their first row."""
+
+    def __init__(self, cfg, picks):
+        groups = {}
+        for r in cfg.conn("gacha_soul_drop").execute(
+            "SELECT * FROM gacha_soul_drop ORDER BY `group`, id"
+        ):
+            groups.setdefault(int(r["group"]), []).append(r)
+        self.groups = groups
+        self.offsets = [
+            sum(int(r["weight"]) for r in rows[:picks.get(g, 0)])
+            for g, rows in sorted(groups.items())
+        ]
+
+    def randrange(self, total):
+        return self.offsets.pop(0)
+
+
+def test_an_owned_type_300_hero_is_flagged_on_its_own_entry(reg, cfg, settings) -> None:
+    """The conversion flag lands on the GachaRes entry of the type-300 prize:
+    rolled, grant_prizes' checked list and to_prize_entries share indices."""
+    from server.db import grant_hero
+    from server.modules import divination
+
+    probe = _ForcedRng(cfg, {})
+    index, row = next(
+        (i, r) for i, r in enumerate(probe.groups[20000]) if int(r["type"]) == 300
+    )
+    hero = divination.todays(cfg, DAY1_10AM)[int(row["item_id"]) - 1]
+    conn, pid, handlers, session = _divine_world(
+        reg, cfg, settings, rng=_ForcedRng(cfg, {20000: index})
+    )
+    grant_hero(conn, pid, hero, 10)
+    res = _draw(reg, handlers, session, DIVINE)
+    assert res.status == 0
+    assert (res.items[1].category, res.items[1].refer, res.items[1].extra.type) == (30, hero, 1)
+    assert [e.extra.type for i, e in enumerate(res.items) if i != 1] == [0] * 5
+    assert [int(h["entry"]) for h in heroes_of(conn, pid)] == [hero]
