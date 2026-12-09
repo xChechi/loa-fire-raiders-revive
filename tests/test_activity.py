@@ -136,9 +136,9 @@ def test_closed_responses_serialise(reg, world) -> None:
 def test_blacklist_entries_exist_in_functions_table(reg, cfg) -> None:
     entries = activity.blacklist_entries(cfg)
     assert [e for e, _ in entries] == [
-        10100, 10101, 10102, 10103, 10220, 60010, 70010, 70020, 90010, 90050,
-        90060, 90090, 90200, 90230, 90250, 90270, 90290, 90310, 90320, 90330,
-        90340, 90360, 90370, 90380, 90390, 90400, 40020,
+        10100, 10101, 10102, 10103, 70020, 90010, 90050, 90090, 90200, 90230,
+        90250, 90290, 90310, 90320, 90330, 90340, 90360, 90370, 90380, 90390,
+        90400, 40020,
     ]
     assert all(disabled == 1 for _, disabled in entries)
     known = {
@@ -154,6 +154,22 @@ def test_blacklist_entries_exist_in_functions_table(reg, cfg) -> None:
     for entry, disabled in entries:
         res.blacklist.add(entry=entry, disabled=disabled)
     assert len(res.blacklist) == len(entries)
+
+
+def test_wave18_functions_not_blacklisted(cfg) -> None:
+    ids = {e for e, _ in activity.blacklist_entries(cfg)}
+    # 10220 VIP window, 60010 VIP packs, 70010 launch fund, 90060 money cat,
+    # 90270 flip cards (O-W18-5..9).
+    assert ids.isdisjoint({10220, 60010, 70010, 90060, 90270})
+    wave18 = {(5, c) for c in (2559, 2561, 2915, 2645, 2647, 2807, 2809, 2895, 2897, 2899)}
+    assert wave18.isdisjoint(activity.CLOSED_IDS)
+    assert (5, 2329) in activity.CLOSED_IDS
+    assert len(activity.CLOSED_IDS) == 21
+
+
+def test_card_master_and_wheels_stay_blacklisted(cfg) -> None:
+    ids = {e for e, _ in activity.blacklist_entries(cfg)}
+    assert {90010, 90090, 90360} <= ids
 
 
 def test_blacklist_keeps_7day_login_and_signin_visible(cfg) -> None:

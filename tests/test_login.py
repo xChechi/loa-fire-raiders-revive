@@ -988,6 +988,45 @@ def test_build_handlers_registers_the_client_error_upload(reg, settings) -> None
     assert handlers[(134, 2001)].__module__ == "server.modules.clientlog"
 
 
+WAVE18_IDS = {
+    "vip": [(5, 2559), (5, 2561), (5, 2915)],
+    "openfund": [(5, 2645), (5, 2647)],
+    "moneycat": [(5, 2807), (5, 2809)],
+    "flipcards": [(5, 2895), (5, 2897), (5, 2899)],
+}
+
+
+def test_build_handlers_routes_wave18_ids(reg, settings) -> None:
+    """Wave 18 C1: the ten ids leave activity's closed set for their modules;
+    the count stays 379 because each id was already routed (to "closed")."""
+    from server.__main__ import build_handlers
+
+    ids = [k for keys in WAVE18_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 10
+    handlers = build_handlers(reg, settings)
+    for name, keys in WAVE18_IDS.items():
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}", key
+    assert len(handlers) == 379
+
+
+@pytest.mark.parametrize("cmd", [2001, 2003])
+def test_login_drops_the_stale_vip_and_button_references(reg, settings, cfg, cmd) -> None:
+    """A re-login on the same TCP session must push VIP and the activity
+    buttons again: vip_sent / functions_sent go, other per-connection keys stay."""
+    conn = connect(settings.db_path)
+    handlers = login.handlers(reg, settings, conn, cfg)
+    name = "LoginReq" if cmd == 2001 else "GameplayReq"
+    body = reg.message_class(name)()
+    body.ParseFromString(_login_body(reg, name))
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.data.update(vip_sent=(3, 1), functions_sent=(1,), magic_state=2)
+    handlers[(3, cmd)](session, body)
+    assert "vip_sent" not in session.data
+    assert "functions_sent" not in session.data
+    assert session.data["magic_state"] == 2
+
+
 def test_login_mails_a_finished_round(reg, settings, cfg) -> None:
     import json
     from datetime import datetime

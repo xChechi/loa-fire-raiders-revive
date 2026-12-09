@@ -21,6 +21,7 @@ from server.modules import (
     spardaboss, spardadefence, spardaevent, spardafight, spardamine, spardarank,
     spardaworld, starsoul,
     team, toparena, tourboard, tourmaster, tourpoint, train, upgradesoul,
+    flipcards, moneycat, openfund, vip,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -149,6 +150,11 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(crusaderank.handlers(registry, settings, conn, cfg))
     # Wave 17 (plan 2026-12-08, B7): the client Lua error upload.
     handlers.update(clientlog.handlers(registry, settings, conn, cfg))
+    # Wave 18 (plan 2026-12-09, C1).
+    handlers.update(vip.handlers(registry, settings, conn, cfg))
+    handlers.update(openfund.handlers(registry, settings, conn, cfg))
+    handlers.update(moneycat.handlers(registry, settings, conn, cfg))
+    handlers.update(flipcards.handlers(registry, settings, conn, cfg))
     return handlers
 
 
