@@ -3994,6 +3994,133 @@ Files (all in `C:/tmp/loa-run32a/`, never served from `data/`): copies listed ab
 `srv/probe_32a.py`, and the export-only probe patch in `srv/client/build_assets.py`. Frames:
 `C:/tmp/loa-run32a/frames/` (61 kept, JPEG q85; not copied into `docs/screens/`).
 
+### Run 32 (08-12-2026 and 09-12-2026): Wave 17 nobility effects, power, bots, stamina and error upload (ACC-W17)
+
+Server: **`b159ce7`** (`plan-b2-wave17` after C1: A2, B1-B10 merged; 379 handlers), exported with `git archive
+b159ce7` into `C:/tmp/loa-run32/srv/` (`export-sha.txt` `b159ce711affe844cb9e1f2489c8a7229e22688a`); `.stock`
+copied with `robocopy /E` into the export (12296 files; no reparse point under `C:/tmp/loa-run32`).
+`settings.toml`: `stock_dir` the copy, `english_dir` the main tree's `data/en` (read-only), `client_log`
+`C:/tmp/loa-run32/client-errors.log`. Launcher `srv/acc_32.py` (run 31's `acc_31.py`, guard moved to
+`C:/tmp/loa-run32/`, optional argv[2] clock) with one export-only hook for row 15: when `bug-live.txt` holds N,
+the next `5_2611` answer is followed by N `5_2458` (run 22a's trigger), and the file is consumed. No repo code
+changed. `master` moved to `150ff48` (Wave 18 plan docs on `d7159ff`) during the run; neither touches `server/`
+or `client/`.
+
+**C1** (main tree, 08-12-2026): `data/en` backed up with `robocopy` to `C:/tmp/loa-run32/data-en-backup/` (594
+files), then `py -3.14 -m localise.write` (`localise-write.log`: "split/*.db: 360890 cells in English, 0 left";
+`data/player.db` SHA-1 the same before and after). Only `nobility_level_info.db` differs from the backup: level 4
+`des1` `'Discount: Pay %d0%'` → **`'Discount: Pay %d0%%'`**, level 16 `des` "Damage taken -30% when HP is below
+15%" → **"When HP is below 30%, damage taken -15%"** (B9, `en-nobility-des1.txt`). `py -3.14 -m
+client.build_assets`: **`patched` 54** = `len(PATCHES)` = run 31's 51 + patch 42 (1) + patch 43 (2)
+(`build_assets.log`). Gradle (`JAVA_HOME` JDK 21.0.10) `BUILD SUCCESSFUL in 3m 42s`; APK SHA-1 `fbf88db0...`,
+copied to `Downloads/LOA-private-release.apk`. The host restarted overnight; `LOA_API30` came back on WHPX
+(emulator pid 29116, started by the coordinator); `adb install -r` → **`lastUpdateTime 2026-12-09 11:33:14`**
+(`apk-dates.txt`). Suite: the C1 evidence is the run on `44aa125` (940 + 1 skipped / 811 / 964 passed, 0 failed)
+and `tests/test_build_assets.py` 48 after B10; two whole-suite runs on `b159ce7` were cut (host restart at 82 %,
+stopped at 26 % on the coordinator's order), no F or E in either (`suite-c1-cut.log`, `suite-c1.log`).
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `08-12-2026 17:25:01` (= run 32a's end value)
+and the same at `09-12-2026 14:04:52`; `data/player.db.pre-w17-acc` copied first (same SHA-1); `find .stock data
+-name "*.db" -size 0` prints nothing. Every adb, start and stop call ran under `timeout`; every listener was killed
+by pid (`stop.sh`), no launcher of `startpid-*.txt` is alive and nothing listens on 8112 at the end. The emulator
+rows ran 11:33-14:04 on 09-12-2026.
+
+Copies (`mkprep.py`, `mkprep2.py`, `mkprep3.py`, their `.log`; sources only read: run 31's `prep-w` `19e887e5...`,
+`prep-f` `16769924...`, `prep-qr` `0480b712...`, run 29's `db-before-w-d` `95b9ec84...`, all unchanged): `n4`,
+`n6`, `n8`, `n20`, `n24`, `n26`, `n27`, `n28`, `n28v10` = `prep-w` with `nobility_level` (and VIP 10); `n1d` =
+`prep-w` at nobility 1, exp 1300; `n25d` / `n25dv10` = `prep-w` at nobility 25, exp 74800, VIP 0 / 10; `r4` =
+`prep-qr` at nobility 0, exp 280; `r4w` = `r4` after row 4 with energy 200; `base` = `prep-f` without its store-1
+row; `wd` = run 29's crusade copy; **`wm` = `wd` with `crusade.matched` 0** (deviation 3); `pj` = `prep-w` + a
+`magic` row of edition 2026-12-12 (run 32a's); `l` = `prep-w`. One `QA-DELETE-ME-*.txt` each (20 with the
+launcher's).
+
+| Log | Copy | Clock | Launcher | Rows |
+|---|---|---|---|---|
+| `server-n4` | `n4` | real | 34428 | 5, 18 (level 4, 16, 26 at VIP 0) |
+| `server-n6` | `n6` | real | 30156 | 2, 3 (panel, formation, arena) |
+| `server-n1d` | `n1d` | real | 31840 | 4 (donation) |
+| `server-r4` | `r4` | Tue 08-12 10:10 | 22520 | 4 (rob) |
+| `server-n8` / `-n26` / `-n20` / `-n27` | `n8` / `n26` / `n20` / `n27` | real | 33256 / 33520 / 31752 / 30884 | 6 / 8 / 9 / 10 |
+| `server-base` | `base` | Tue 08-12 10:00 | 35120 | 11, 16 |
+| `server-l`, `-l2` | `l` | real | 6924, 33208 | 15, 17 (restart) |
+| `server-n28`, `-n28v10` | `n28`, `n28v10` | real | 4176, 3304 | 18, 19 (tips) |
+| `server-n25d`, `-n25dv10` | `n25d`, `n25dv10` | real | 1468, 3156 | 19 (level-up panel) |
+| `server-r4w` | `r4w` | Wed 09-12 22:30 | 34640 | 14 (boss, `fc32boss.py`) |
+| `server-wm-match`, `-fight`, `-end`, `-settle` | `wm` | Sat 12-12 04:00, Sun 13-12 17:00, Sun 23:30, Mon 14-12 00:30 | 13356, 34348, 23000, 34372 | 3 (crusade), 12, 14 (donation) |
+| `server-pj5` | `pj` | Sat 12-12 21:10 | 33892 | 13 |
+
+**Outcome: 16 rows PASS, row 7 not observable on stock data, row 13 FAIL, row 17 PASS on the restart, the server
+greps and the unanswered ids, but not on the logcat count (finding 1). Server `Traceback|ERROR` 0 in all 42 logs,
+no "no handler", no "undecodable"; logcat `FATAL` 0 in 63 captures, `LUA ERROR` 101 in 4 captures: 52 are row 15's
+deliberate `FriendsMsgManager.lua:101`, 49 are in `logcat-r4b-unknown-window.txt` (finding 1). 61 ids sent;
+without an answer key `134_2001` (no Res by design), `150_2059`, `5_2039`.**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server and APK; 379 handlers | **PASS** | Export `b159ce71...`; `hcount.py` (scratch copy of `l`, removed after the process exited): `build_handlers -> 379`, `assert ... == 379 holds`; APK `lastUpdateTime 2026-12-09 11:33:14`; `patched` 54. | `export-sha.txt`, `hcount.log`, `apk-dates.txt`, `build_assets.log` |
+| 2 | (B1) Nobility 6 stats | **PASS** | Astral Hunter (209000) Attributes on `n6`: **HP 13475 +5828, P.ATK +585, P.DEF +400, M.DEF +391, Agility +57**; `herostat.py` on `l` (nobility 0): +5628, +505, +320, +311, +7, so +200 / +80 / +80 / +80 / +50 reach the green bonus. Stage 10022: `5_2327` team (210000, 100000, 104000, 209000, 309000), bars full at the start; `fightunit.py`: 209000's fight unit `max_hp` **19303** (= 13475 + 5828), won 3 stars. | `r2-03-attr`, `r2-13-fight`, `r2-15-end`, `herostat-n6.txt`, `herostat-l.txt`, `fightunit-n6.txt` |
+| 3 | (B1) Power | **PASS** | `n6`: hero panel **Power 8139** = `bots.power` of 209000; arena header **41444** = 7819 + 8814 + 8139 + 8092 + 8580 (stored defence); Lineup Settings **41722** = 100000, 104000, 209000, 210000, 309000 (the only 5-subset). `wm` crusade team list: **39214 / 39082 / 34109** = Σ hero ability of teams 2 / 1 / 3 (`herostat-wm.txt`). No 5000 anywhere. | `r2-02-hero`, `r3-02-arena`, `r3-03-defence`, `r3-sums.txt`, `r12-09-attack`, `r3-crusade-teampower.txt` |
+| 4 | (B1, O-W17-15) Live push vs relaunch | **PASS** (deviation 4) | `n1d`: Attributes 209000 **Agility +7** → Academy → Lobby → Contribute → Gold Donation → OK: `donated 40000 ... (nobility 1 -> 2, exp 100)`, `5_2468`, **15 × `5_2008(348)`**, the Title Up panel "Knight 2-Star / Agility +50"; the hero panel, without a relaunch, reads **Agility +57**. `r4` (Tue 10:10): rob of mine 1000710004 (three Auto Battle wins) → `robbed ... merit 57 paid`, Title Up **Commoner 0-Star → Knight 1-Star, HP +200**; `fightunit.py` after the rob: 209000 `max_hp` **52068** (`herostat` before: 51868); stage 11001 right after (`5_2327` team incl. 209000) won 3 stars; after a relaunch the panel reads **HP +8807** (8607 + 200). | `r4-03-attr-before`, `r4-10-ok-4s`, `r4-11-attr-after`, `r4b-13-auto3`, `r4b-15-attr-norelaunch`, `dbdiff-r4a.txt`, `dbdiff-r4b.txt`, `herostat-r4-before.txt`, `fightunit-r4-after.txt` |
+| 5 | (B2) Store 1 at nobility 4 | **PASS** | Shop → General Shop: every cell **9.0折**; Refresh (free 4 → 3, `store 1 refreshed`) → **10 cells** in five columns; `r5-slots.txt`: 10 slots, discount 90 each. Soul Stone (Valiant Spirit) buy panel **252** (280 × 0.9) → Confirm → `bought merchandise 100320 (store 1 slot 0) for 252`; `dbdiff`: diamond 50389 → **50137**. | `r5-01-shop`, `r5-02-refresh`, `r5-04-scrolled2`, `r5-05-buypanel`, `r5-06-after`, `dbdiff-r5.txt` |
+| 6 | (B3) Hero trial at nobility 8 | **PASS** | Marksman trial 1200, Difficulty I, Auto Battle: `prizes [(20, 30020, 2), (20, 31020, 6), (20, 1300, 24), (20, 1120, 22)]`; stock drop 802200: item 1300 ×20, 1120 ×20 (`r6-drop802200.txt`) → **24 (+20 %) and 22 (+10 %)**; Rewards panel the same; bag 76 → 100 and 76 → 98. | `r6-04-diff1`, `r6-06-result`, `r6-drop802200.txt`, `server-n8.err.log` |
+| 7 | (B3) Goddess free chest at 24 | **not observable** | `angelfree.py`: all 15 `angel_advance_free_drop` drops of `angeltrials_level_info` can pay only `(20, 1900)`, no gold and no angel coin, so `free_chest_shares` changes nothing on stock data (its docstring says so). Not run in the client. | `r7-angelfree.txt` |
+| 8 | (B3) Gold trial at 26 | **PASS** | Fight timer **01:06** four seconds in (stock 01:00); Reward List "Title Bonus: +20%", 30000 **+6000**; Claim row 0 → `claimed rows [0] for 36000 gold`; `dbdiff`: gold +36000. | `r8-02-fight-start`, `r8-04-rewards`, `r8-05-claimed`, `dbdiff-r8.txt` |
+| 9 | (B4) Training at 20 | **PASS** | Train: the first card "White Training Slot, EXP Granted 8280/hour" with 添加 → Guardian → `places hero 206000 on train slot 11`; after one tick **288 → 432** (`1 ticks, 144 xp`); `pertick.py`: 138.0 at nobility 0, **144.9** at 20 (+5 %, whole xp settled). | `r9-01-train`, `r9-03-placed`, `r9-05-reopen`, `r9-pertick.txt` |
+| 10 | (B4) Lunch and gift at 27 | **PASS** | Quests: "Warlord Daily Pack … Claimable" and "Deluxe Lunch … 80 +15(Title Bonus)"; lunch Claimable → `claimed event 10580: [(2, 0, 80), (2, 0, 15)]`, energy 200 → **295**. Hall → 每日礼包一览 → 督军 **Go** → Quests → Claimable → `5_2241`, `claimed event 20070: [(9, 0, 720), (1, 0, 720000), (20, 1250, 18)]`. | `r10-01-quests`, `r10-02-lunch`, `r10-03-gifttab`, `r10-05-claimed` |
+| 11 | (B5) Robbing alert at VIP 0 | **PASS** | `base` (0/4): "Spend 200 … 0/3", buys 1-3 for 200 / 400 / 400; Plunder → **"Spend 400 Diamonds … Purchases Today: 3/3"** → OK → `refused 334101: 3 of 3 bought`, float "Daily limit for buying Plunder attempts reached"; `dbdiff-r11-ok4.txt`: no change; diamond 50389 → 49389 over the three buys. | `r11-03-alert1`, `r11-alert4`, `r11-ok4-1s`, `dbdiff-r11-ok4.txt` |
+| 12 | (B6a) Crusade bots | **PASS** (deviation 3, finding 2) | `wm` rolled at Sat 04:00 (`matched: bot ranks 1803-1808`). Sun 17:00, at the first load: bot attack lines (e.g. `bot 1808 attack 2 on target 1 road 3: win, score 5500, broken`); the map: own points **1/1, 0/1, 0/0**, own Guardian Golem Lv.11 **0/630.10K**, enemy "Points Earned: 133xx", own 0; 排行: four bots (110 / 91 / 74 / 50 战功), "My Ranking: None". The player's crusade attack (team 2, `152_2031 ... score 401`) → 战功 82; 排行: **stefan 3rd, 82**. Sun 23:30 统计 (`152_2013` → `152_2014(134)`): 401 vs **19614**, 胜利 on the bot side, last hit 22:29:41; own point 1 now 0/1 (one team, not double-counted). Mon 00:30: `mail 7 (template 101090)`, `mail 8 (template 101080) [[74, 0, 1375]]`, `settled: guild point 401, loss`; the mail reads "Your Guild lost the Guild Clash". `LUA ERROR` 0. | `r12-02-map-fight`, `r12-05-own`, `r12-06-own-crystal`, `r12-07-rank`, `r12-13-rank-after`, `r12-21-stats`, `r12-24-mail-loss`, `r12-schedule*.txt`, `logcat-r12-*.txt` |
+| 13 | (B6b) Peak edition on the level-72 copy | **FAIL** (finding 3) | `pj` at Sat 21:10: `formed: 128 entrants, joined True, group rank 7`; Group tab "Overall Rank **59** (Top 32 advance…)"; the Upper Bracket lists no stefan. `magicrank.py`: lead ranks 1000 … 1997 (B6b in effect), player score 227, 32nd place 254; player total power 112411, qualifiers 126094-256218. | `r13-01-peak`, `r13-02-group`, `r13-03-upper`, `r13-magicrank.txt` |
+| 14 | (B8) Stamina over the cap | **PASS** (deviation 5) | Boss: `r4w` at Wed 22:30, `fc32boss.py` (app stopped): `150_2045` joined, guild rank 8; `150_2049` fight 1 of 3; `150_2051` damage 1600000; `150_2047` tier 0 → `[(20, 1340200, 2), (2, 0, 20)]`; `dbdiff` energy **200 → 220** (cap 152). Donation: `wm` at Sat 04:00, Guild Clash → 培养 → Contribute → Gold Donation → `donated type 2: 80000 gold ... energy 260`; header **260/152**. | `fc32-r14boss.log`, `r14-13-donated`, `server-r4w.err.log`, `server-wm-match.err.log` |
+| 15 | (B7) Error upload | **PASS** | `l`, `bug-live.txt` 1 → Friends: `FriendsMsgManager.lua:101`, `134_2001`; `client-errors.log` **one line** `09-12-2026 12:38:17 player 1 name  build 1.0.0.5 component lua error reason execute lua error | errorEvent: update_unread_friendid\n…`. 50 within the minute (12:39:03): logcat `LUA ERROR` 50, **0 new lines** (identical description, counted). Next report at 12:39:39: one line plus the server log **`client error reports not written in the last minute: player 1: 50 duplicate`**. | `r15-01-friends`, `logcat-r15-{one,fifty,after}.txt`, `client-errors.log`, `server-l.err.log` |
+| 16 | Store 22 (A1 j) | **PASS** | `base`: Ancient Arena → 商店 → Select → **Peak Shop** → `5_2129` → `5_2130(587)`, the grid (Mystic Soulstones, Shield of Glory) and a buy panel with Confirm Purchase. | `r16-04-peakshop`, `r16-05-buypanel`, `logcat-r16-peak.txt` |
+| 17 | Relaunch, restart, greps, unanswered | **PASS except the logcat count** (finding 1) | `l` after row 15: force-stop, listener killed, restarted (`server-l2`), relaunch: no `created character`; `dbdiff-r17.txt`: **`players.energy_at` and the training timer only**. `Traceback\|ERROR` 0 in 42 logs; `unans.py`: 61 ids, without an answer key `134_2001`, `150_2059`, `5_2039`. | `dbdiff-r17.txt`, `unans-32.txt`, the logs |
+| 18 | (B9) Hall of Merit tips | **PASS** | `n4` and `n28`: the tip panel opens and pages 1-28, `LUA ERROR` 0; level 4 **"Discount: Pay 90%"** (green), "Pay 80% (Requires VIP6)"; level 16 **"When HP is below 30%, damage taken -15%"**. | `a-n4-p4`, `a-n4-L15`, `sheet-r18-n28`, `logcat-a-n4-tips.txt`, `logcat-r18-n28*.txt` |
+| 19 | (B10) Level 26 | **PASS** | Item tip: `n28` (VIP 0) **"Duration +10 sec"** green, "+20 sec(Requires VIP10)" grey; `n28v10` the 20-sec line green. Level-up panel: `n25d` / `n25dv10` donation `nobility 25 -> 26` → Title Up "General 2-Star": **"Duration +10 sec"** green at VIP 0, **"+20 sec(Requires VIP10)"** green at VIP 10. | `sheet-n4-23-26`, `r18-n28-L26`, `r19-n28v10-L26`, `r19-adv-n25d-4s`, `r19-adv-n25dv10-4s` |
+
+Findings (no repo code was changed):
+
+1. **49 `LUA ERROR` that no row asked for, in one capture of the `r4` session.** Between 10:17:14 and 10:20:24 server
+   time (12:04:51-12:08:01 real) the client sent claims, a rune upgrade, carnival claims, angel skill-ups, stage
+   11001 and a hero summon (Mermaid) that this run did not tap; the cause of that input is unknown (no other adb
+   client was found afterwards, the screen was idle when checked). The capture holds 1 × `RoleSkillRender.lua:240`
+   (`checkIsCouldUpHdr` indexes `spell_level_up` by hero level; `r4` heroes are level 300, the stock table has no
+   such row: the throwaway's data, not Wave 17) and **48 × `TaskBaseCell.lua:211`** (`addListener` on a nil `btn`:
+   `g_roleData:getTaskData(entry)` was nil at `:166-171`) during a burst of `5_2241` claims; `client-errors.log` got
+   one line for each, the 47 repeats counted (no summary line: that server was stopped within the minute). Not
+   reproduced: a single claim and claim-all on Quests (`r4`), single claims, claim-all on Achievements and a
+   triple tap (`n27`) gave `LUA ERROR` 0. The rows' own captures are clean.
+2. The 战功 list holds only members with 战功 > 0 (`crusade.py:972-981`): at 17:00 four of the six bots and, before
+   its attack, not the player. The plan row's "the player and six bots" is that rule at a later time.
+3. **Row 13: a level-72 account does not reach the knock-out.** With the lead ranks at 1000-1997 the copy places
+   59th of 128 (TODO 659: 78th); 58 bots are weaker, but the top 32 need ≥ 254 points against its 227. Likely
+   `server/modules/magic.py:284-290` (`lead_ranks`, `LEAD_LO`) or the bot power by rank (rank 1000's team totals
+   104124, rank 1997's 138441, `magicrank.py`). Not fixed.
+4. Crusade own-team power on the server (`crusade.team_power`) is 39217 / 39084 / 34110, the client's Σ hero
+   ability 39214 / 39082 / 34109 (one rounding of the summed units against five). Display only.
+5. The crusade 排行 rows draw the bot's name over its guild column ("Vampire P…Skeleton Archer 1803"). Cosmetic,
+   stock layout with long English names.
+
+Deviations: (1) Row 14's boss half used `fc32boss.py` (fake_client, app stopped): the boss island was not found on
+the Docks map in four scan swipes. (2) The suite evidence is the coordinator's `44aa125` run (both own runs cut).
+(3) Rows 12, 3 (crusade) and 14 (donation) used `wm` (`wd` with `matched` 0, re-rolled by the export at Sat 04:00):
+`wd` was matched before Wave 17, so its battle has no `own` state and its bots never attack
+(`crusade.py:744-746, 833-834`). (4) Row 4's rob half: before the relaunch the hero panel already showed HP +8807,
+because stage 11001 (inside finding 1's window) re-pushed the fighting heroes; the relaunch shows the same.
+(5) Row 7 is answered by data, not by a client run. (6) `n24` was prepared and not served (row 7). (7) The row
+13 copy is run 32a's `pj` recipe at a fresh form, not a second edition on the same copy.
+
+Files (all in `C:/tmp/loa-run32/`, never served from `data/`): copies listed above, `db-before-*`, `db-after-*`,
+`QA-DELETE-ME-*.txt` (20); `server-*.{err,out}.log` (42), `logcat-*.txt` (63), `startpid-*.txt`, `sha1-before.txt`,
+`sha1-after.txt`, `apk-dates.txt`, `apk-sha.txt`, `export-sha.txt`, `hcount.log`, `mkprep{,2,3}.log`,
+`localise-write.log`, `en-nobility-des1.txt`, `build_assets.log`, `gradle.log`, `suite-c1{,-cut}.log`,
+`dbdiff-{r4a,r4b,r5,r8,r11-ok4,r17}.txt`, `herostat-*.txt`, `fightunit-*.txt`, `r3-*.txt`, `r5-slots.txt`,
+`r6-drop802200.txt`, `r7-angelfree.txt`, `r9-pertick.txt`, `r12-schedule*.txt`, `r13-magicrank.txt`,
+`fc32-r14boss.log`, `client-errors.log`, `unans-32.txt`; `data-en-backup/`. Helpers as run 32a with paths changed
+(`h.sh`, `c.sh`, `save.sh`, `snap.py`, `stop.sh`, `start.sh`, `login.sh`, `tips.sh`, `dbdiff.py`, `unans.py`), new
+`adv.sh`, `mkprep{,2,3}.py`, `herostat.py`, `fightunit.py`, `trialdrop.py`, `angelfree.py`, `pertick.py`,
+`crsched.py`, `teampower.py`, `magicrank.py`, `srv/fc32boss.py`, `srv/acc_32.py`. Frames:
+`C:/tmp/loa-run32/frames/` (63 kept, JPEG q85; not copied into `docs/screens/`).
+
 ### Run 33 (09-12-2026): Wave 18 VIP progression, value and weekly packs, launch fund, money cat and flip cards (ACC-W18, probe rows P1-P7 and rows 1-12)
 
 Server: **`4a88777`** (`plan-b2-wave18` after C1: A1, B1-B7 merged; 379 handlers), exported with `git archive
