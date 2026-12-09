@@ -45,6 +45,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/RechargeUI.lua",
     "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
     "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
+    "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
 )
 
 
@@ -988,5 +989,103 @@ def test_patch47_anchor_and_click_mapping(assets: Path) -> None:
         assert Path(f".stock/assets/res/assets/ui/mainSceneImg/activityBtn/actBtn_{img}.png").is_file()
 
 
-def test_patch_count_is_58() -> None:
-    assert len(PATCHES) == 58
+TASK_LIST_SIM = r"""
+-- engine: a ScrollView that keeps its children, a frame scheduler
+ScrollView = {}
+function ScrollView:create() return setmetatable({kids = {}}, {__index = ScrollView}) end
+function ScrollView:getContentSize() return cc.size(1030, 485) end
+function ScrollView:removeAllChildren() self.kids = {} end
+function ScrollView:addChild(v) self.kids[#self.kids + 1] = v end
+ScrollView.setBounceEnabled, ScrollView.setInnerContainerSize = noop, noop
+ScrollView.addNode, ScrollView.registerScriptHandler = noop, noop
+CCRectShape = {create = function() return setmetatable({}, {__index = function() return noop end}) end}
+ccc4f = noop
+TIMERS, NEXT = {}, 0
+LOADED["framework.scheduler"] = {
+    scheduleUpdateGlobal = function(f) NEXT = NEXT + 1; TIMERS[NEXT] = f; return NEXT end,
+    unscheduleGlobal = function(h) TIMERS[h] = nil end,
+}
+ERRORS = {}
+function tick()
+    for _, f in pairs(TIMERS) do
+        local ok, err = pcall(f, 1 / 60)
+        if not ok then ERRORS[#ERRORS + 1] = err end
+    end
+end
+transition = {scaleTo = noop}
+g_mediaManager = {playEffect = noop}
+g_dataManager = {getTableData = function() return {} end}
+local function widget()
+    return setmetatable({}, {__index = function() return noop end})
+end
+g_class.MMWidget = {new = widget}
+-- TaskBaseCell:init returns early when the entry is no longer in
+-- g_roleData.events (:166-171) and addListener then indexes the missing
+-- button (:211), the run 33 traceback
+LOADED["newtask.TaskBaseCell"] = {new = function(entry, type, data, index)
+    if g_roleData:getTaskData(entry) == nil then
+        error("TaskBaseCell.lua:211: attempt to index field 'btn' (a nil value)")
+    end
+    local c = widget()
+    c.entry, c.index, c.eventInfo_ = entry, index, false
+    c.setCellClickEnabled = function(self, e) self.clickable = e end
+    return c
+end}
+g_roleData = {events = {}}
+function g_roleData:getTaskData(entry)
+    for _, e in ipairs(self.events) do if e.entry == entry then return e end end
+end
+for _, entry in ipairs({10260, 10270, 10280, 10290, 10300}) do
+    g_roleData.events[#g_roleData.events + 1] = {entry = entry, done = 1, isShow = true,
+        vo = {entry = tostring(entry), catalog = "0", parent = "0", sort = "1", kind = tostring(entry)}}
+end
+LOADED["utils.MMListView"] = loadfile(LISTVIEW)()
+LOADED["utils.MMTaskListView"] = loadfile(TASKLISTVIEW)()
+local Panel = loadfile(PANEL)()
+local p = setmetatable({taskType = 0, finishAchiveIcon = widget()}, {__index = Panel})
+p.taskListView = LOADED["utils.MMTaskListView"].new()
+p:createItems()
+-- a task notify before the claim's EventAwardRes reloads the list, one cell a frame
+p:updatePanelData()
+tick()
+-- the 5_2242 handler (NewTaskUICtr.lua:290-296, 318): 10280 leaves
+-- g_roleData.events, then the panel is told to remove its row
+local kept = {}
+for _, e in ipairs(g_roleData.events) do if e.entry ~= 10280 then kept[#kept + 1] = e end end
+g_roleData.events = kept
+p:removeTaskCellHdr(10280, 3)
+for _ = 1, 20 do tick() end
+local shown = {}
+for _, box in ipairs(p.taskListView:getCells()) do shown[#shown + 1] = box.itemObject.entry end
+io.write(#ERRORS, " ", table.concat(shown, ","), " ", tostring(next(TIMERS) == nil), "\n")
+"""
+
+
+def test_patch48_claim_during_a_framed_reload_rebuilds_the_list(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/newtask/TaskBasePanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    utils = (STOCK_SCRIPTS / "app/game/utils").resolve()
+    out = run_lua(f'LISTVIEW = "{lua_path(utils / "MMListView.lua")}"\n'
+                  f'TASKLISTVIEW = "{lua_path(utils / "MMTaskListView.lua")}"\n'
+                  f'PANEL = "{lua_path(assets / rel)}"\n' + TASK_LIST_SIM)
+    # stock: the loader reached 10280 after it left g_roleData.events and
+    # raised every frame (run 33 (a), 83-944 errors); now no error, the
+    # claimed row is gone, the other four are shown and the loader stopped
+    assert out == "0 10260,10270,10290,10300 true\n"
+
+
+def test_patch48_keeps_the_stock_flash_when_no_load_runs(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/newtask/TaskBasePanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    body = panel[panel.index("function TaskBasePanel:removeTaskCellHdr"):
+                 panel.index("function TaskBasePanel:removeTaskCellAnimation")]
+    guard = body.index("\tif self.taskListView.schedulerHandle then\n")
+    assert guard < body.index("\tlocal itemObj, tempCell = self.taskListView:getCellByIndex(index);\n")
+    assert ("\t\tself.taskListView:stopScheduler();\n\t\tself:updatePanelData();\n\t\treturn;\n"
+            in body)
+    assert "self:showFlash(removeEntry, index, pt);" in body
+
+
+def test_patch_count_is_59() -> None:
+    assert len(PATCHES) == 59

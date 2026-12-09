@@ -908,6 +908,29 @@ PATCHES: tuple[Patch, ...] = (
           "            table.insert(self.functionAry,funId);\n"
           "            table.insert(self.btnNameAry,funId);\n"
           "            table.insert(self.btnFileNameAry,funId);\n"),
+    # 48. TaskBasePanel:removeTaskCellHdr (:222-236), the single claim's row
+    #     removal. The claim's task notifies (5_2008, sent before 5_2242 since
+    #     run 11, server/modules/events.py) reload the list one cell a frame
+    #     (NewTaskUI.lua:50-57 -> :98-127, MMListView.lua:160-193) while the
+    #     claimed row is still in g_roleData.events. When 5_2242 drops it
+    #     (NewTaskUICtr.lua:290-296) before the loader reaches its cell,
+    #     TaskBaseCell:init returns without a button (:166-171), addListener
+    #     raises at :211 and the loader retries that cell every frame, so the
+    #     rows after it never appear (run 33 (a): 83-944 errors per capture).
+    #     While a framed load runs, the panel now stops it and reloads from
+    #     g_roleData.events, which no longer holds the claimed row, so its
+    #     next achievement takes its place. With no load running the stock
+    #     flash and replace path runs unchanged. Stopping first matters when
+    #     the reload is empty: reloadByData returns before resetting the
+    #     loader (:111-113), which would then hand nil to the cell callback.
+    Patch("scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
+          "function TaskBasePanel:removeTaskCellHdr(removeEntry, index)\n",
+          "function TaskBasePanel:removeTaskCellHdr(removeEntry, index)\n"
+          "\tif self.taskListView.schedulerHandle then\n"
+          "\t\tself.taskListView:stopScheduler();\n"
+          "\t\tself:updatePanelData();\n"
+          "\t\treturn;\n"
+          "\tend\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
