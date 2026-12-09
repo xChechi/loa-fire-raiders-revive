@@ -338,6 +338,32 @@ def test_new_day_free_deal(w) -> None:
     assert row["refresh_times"] == 0 and row["last_idx"] == 0
 
 
+def test_flip_across_0500_pays_from_the_dealt_board(w) -> None:
+    """Only the query deals a new day: a flip and a refresh act on the board
+    the open window shows, even after 05:00 has passed."""
+    w.now = int(datetime(2026, 12, 9, 4, 59).timestamp())
+    w.query()
+    w.refresh()
+    old = w.row()
+    a, b = w.pairs()[0]
+    w.flip(a)
+    w.now = int(datetime(2026, 12, 9, 5, 1).timestamp())
+    res = w.flip(b)
+    assert w.session.reply_status == 0
+    assert res.is_get == 1
+    _c, refer, amount = _paid(flipcards.FLIP_PRIZES[old["cards"][a - 1]])
+    assert w.items() == {refer: amount}
+    row = w.row()
+    assert row["day"] == old["day"] == "2026-12-08"
+    assert row["cards"] == old["cards"] and row["refresh_times"] == 1
+    w.refresh()
+    assert w.session.reply_status == 0
+    assert w.row()["refresh_times"] == 2 and w.row()["day"] == "2026-12-08"
+    res = w.query()
+    assert res.refresh_times == 0 and list(res.is_get) == [0] * 12
+    assert w.row()["day"] == "2026-12-09"
+
+
 def test_refusal_persists_nothing(w) -> None:
     w.query()
     w.refresh()

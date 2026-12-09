@@ -28,6 +28,11 @@ under .stock/assets/scripts/app/game/view/ui/):
   (db.day_key(5)), up to FLIP_CARDS_REFRESH_TOTAL_TIMES paid refreshes.
 - A pending card survives a new session: the query keeps it and the client
   restores it at construction (currIndex = the first is_get 2, :19, :568-575).
+- Only the query (5_2895) deals a new day. A flip and a refresh always act on
+  the stored deal, even after 05:00 has passed, so the server keeps matching
+  the board the open window shows (the client never re-queries while it is
+  open); refresh_times also stays until the next query. The next time the
+  window opens, the query deals the new day.
 
 Rebalance (O-W18-9): every amount x FLIP_FACTOR 2, so a perfect-memory player
 gets back ~100.8 % of the flip cost (seeded Monte-Carlo, 20,000 deals, 18.335
@@ -47,12 +52,13 @@ only where the client itself does not send in normal play:
 - 327938 钻石不足: the client holds no coupon and fewer diamonds than the cost;
   it floats h17021 itself and does not send (HeroFlopUI.lua:277-283).
 Only a stale client view (diamonds or coupons changed outside the window while
-it is open) reaches these. A day turning while the window is open is not a
-refusal: the flip rolls the day and deals anew, with every card face down.
+it is open) reaches these. A day turning while the window is open changes
+nothing: the flip still plays the board the window shows.
 
 Transactions (rule 9): the query is read-only apart from its own day roll; a
-flip and a refresh do the day roll, the payment, the grant, the row write and
-vip.settle(commit=False) in one transaction, and a refusal rolls it all back.
+flip and a refresh do the payment, the grant, the row write and
+vip.settle(commit=False) in one transaction (plus a first deal when the player
+has no row at all), and a refusal rolls it all back.
 """
 
 from __future__ import annotations
@@ -153,6 +159,15 @@ def _roll_day(conn: sqlite3.Connection, pid: int, now: float,
     return st
 
 
+def _dealt(conn: sqlite3.Connection, pid: int, now: float,
+           rng: random.Random) -> dict:
+    """The board the open window shows, for a flip or a refresh: the stored
+    deal whatever its day (only the query deals a new day). A first deal is
+    made only when there is no row at all. Writes without committing."""
+    st = _load(conn, pid)
+    return st if st is not None else _roll_day(conn, pid, now, rng)
+
+
 def _add_prizes(res, cards: list[int]) -> None:
     for k in cards:
         category, refer, amount = FLIP_PRIZES[k]
@@ -201,7 +216,7 @@ def handlers(
 
         mark = len(session.outbox)
         try:
-            st = _roll_day(conn, pid, now, rng)
+            st = _dealt(conn, pid, now, rng)
             # opened != 0 is the matched card (1) or the pending one (2, == last_idx).
             if not 1 <= idx <= CARDS:
                 return refuse(STATUS_CLAIMED, "outside 1..12")
@@ -283,7 +298,7 @@ def handlers(
 
         mark = len(session.outbox)
         try:
-            st = _roll_day(conn, pid, now, rng)
+            st = _dealt(conn, pid, now, rng)
             total = _var(cfg, "FLIP_CARDS_REFRESH_TOTAL_TIMES")
             if st["refresh_times"] >= total:
                 return refuse(STATUS_NO_REFRESH_LEFT, f"{st['refresh_times']}/{total} used")
