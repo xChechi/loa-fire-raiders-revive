@@ -170,15 +170,15 @@ def handlers(
             level, xp = vip.settle(conn, pid, commit=False)
             diamond = int(_player(pid)["diamond"])
             notify.player_changed(registry, session, {"diamond": diamond})
+            fill_required(res)
+            log.info("5_2645 player %d bought the launch fund for %d diamonds (VIP %d,"
+                     " vip_xp %d, deadline %d)", pid, price, level, xp, deadline)
             conn.commit()
         except Exception:
             conn.rollback()
             del session.outbox[mark:]
             raise
         vip.announce(registry, cfg, session, level, xp)
-        log.info("5_2645 player %d bought the launch fund for %d diamonds (VIP %d, vip_xp %d,"
-                 " deadline %d)", pid, price, level, xp, deadline)
-        fill_required(res)
         return res
 
     # -- 5_2647 ------------------------------------------------------------------
@@ -217,15 +217,15 @@ def handlers(
             row = _player(pid)
             res.open_server_end = ended(cfg, row, now)
             res.open_server_prize_flags = flags
+            fill_required(res)
+            log.info("5_2647 player %d claimed launch-fund row %d (level %d, drop %d): %s;"
+                     " flags %d, ended %s", pid, index, need, table[index]["drop"], triples,
+                     flags, res.open_server_end)
             conn.commit()
         except Exception:
             conn.rollback()
             del session.outbox[mark:]
             raise
-        log.info("5_2647 player %d claimed launch-fund row %d (level %d, drop %d): %s;"
-                 " flags %d, ended %s", pid, index, need, table[index]["drop"], triples,
-                 flags, res.open_server_end)
-        fill_required(res)
         return res
 
     return {

@@ -3,12 +3,13 @@
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from server.config import Config
 from server.db import connect, create_player
-from server.modules import item, openfund, vip
+from server.modules import item, notify, openfund, vip
 from server.net.registry import Registry
 from server.net.server import Session
 from server.settings import Settings
@@ -244,22 +245,23 @@ def test_buy_settles_vip_from_earned_xp_before_the_gate(reg, hs, session, conn, 
 
 def test_failed_buy_rolls_back(reg, hs, session, conn, pid, monkeypatch) -> None:
     _set(conn, pid, vip=2, diamond=10000)
-    real = vip.settle
-    calls = []
+    real = notify.player_changed
+    queued = []
 
-    def boom(*a, **k):
-        calls.append(1)
-        if len(calls) == 2:          # the settle after the spend and the flag
-            raise RuntimeError("settle failed")
-        return real(*a, **k)
+    def boom(registry, s, fields):
+        real(registry, s, fields)    # the diamond push is queued, then the failure
+        queued.append(len(s.outbox))
+        raise RuntimeError("push failed")
 
-    monkeypatch.setattr(vip, "settle", boom)
+    monkeypatch.setattr(notify, "player_changed", boom)
     with pytest.raises(RuntimeError):
         _call(reg, hs, session, BUY)
+    assert queued == [1]             # a push was in the outbox when it failed
     row = _row(conn, pid)
     assert (row["diamond"], row["vip_xp"], row["fund_bought"], row["fund_deadline"]) == \
         (10000, 0, 0, 0)
-    assert session.outbox == []
+    assert session.outbox == []      # and the trim removed it
+    assert "vip_sent" not in session.data
 
 
 def _bought(conn, pid, level, **extra):
@@ -304,6 +306,11 @@ def test_claim_unbought_refused_338032(reg, hs, session, conn, pid) -> None:
     for bad in (6, 99):
         _call(reg, hs, session, PRIZE, index=bad)
         assert session.reply_status == 338032
+    # index is uint32 on the wire, so -1 cannot be built as a proto; the
+    # handler's own range check is reached with a plain request object
+    session.reply_status = 0
+    hs[PRIZE](session, SimpleNamespace(index=-1))
+    assert session.reply_status == 338032
     row = _row(conn, pid)
     assert (row["fund_flags"], row["diamond"]) == (0, 0)
     assert session.outbox == []
