@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretAdvancePanel.lua",
     "scripts/app/game/view/ui/RechargeUI.lua",
     "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
+    "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
 )
 
 
@@ -873,5 +875,118 @@ def test_patch45_anchor_once_in_the_english_overlay() -> None:
     assert text.count(patch45[0].old) == 1
 
 
-def test_patch_count_is_57() -> None:
-    assert len(PATCHES) == 57
+# Patches 47-49 are also run under luajit with a fake engine: just enough of
+# quick's class() and the cocos objects the patched methods touch.
+LUA_PRELUDE = r"""
+print = function() end
+function noop() end
+function toint(v) return tonumber(v) or 0 end
+function ccp(x, y) return {x = x, y = y} end
+cc = {size = function(w, h) return {width = w, height = h} end, PACKAGE_NAME = "framework"}
+dump, MMDump, trace, __Log, __LogI, __LogR, __LogE = noop, noop, noop, noop, noop, noop, noop
+g_class = {MMEventNode = {}}
+g_require_framework, g_require_utils, g_require_ui = "framework.", "utils.", "ui."
+LOADED = {}
+function requireN(path)
+    for name, mod in pairs(LOADED) do
+        if path:sub(-#name) == name then return mod end
+    end
+    return {}
+end
+function class(name, super)
+    local cls = {__cname = name}
+    if type(super) == "function" then
+        cls.__create, cls.super = super, {ctor = noop}
+    elseif type(super) == "table" then
+        setmetatable(cls, {__index = super})
+        cls.super, cls.__create = super, super.__create
+    else
+        cls.super = {ctor = noop}
+    end
+    cls.__index = cls
+    function cls.new(...)
+        local o = cls.__create and cls.__create(...) or {}
+        local base = getmetatable(o)
+        setmetatable(o, {__index = function(_, k)
+            local v = cls[k]
+            if v == nil and base and base.__index then v = base.__index[k] end
+            return v
+        end})
+        if o.ctor then o:ctor(...) end
+        return o
+    end
+    return cls
+end
+"""
+
+
+def run_lua(script: str) -> str:
+    if shutil.which("luajit") is None:
+        pytest.skip("luajit not installed")
+    proc = subprocess.run(["luajit", "-"], input=LUA_PRELUDE + script, capture_output=True,
+                          text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def lua_path(path: Path) -> str:
+    return str(path).replace("\\", "/")
+
+
+def test_patch47_pushed_activity_button_is_built_from_its_own_id(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+g_class.FunctionType = {{OPEN_FUND_TYPE = 70010, SEVEN_LOGIN_TYPE = 10410, Seven_Activity = 10610,
+    DISCOUNT_TYPE = 70020, CARD = 90010, WONDERFUL_ACTIVITY = 10360, Chinese_New_Year = 3}}
+g_roleData = {{isFunctionBlack = function() return false end}}
+g_gameManager = {{getLeftTopPos = function() return {{x = 0, y = 640}} end}}
+LOADED["components.MMNodeButton1"] = {{new = function(url)
+    return {{url = url, removeFromParent = noop, setPosition = noop}}
+end}}
+local Panel = loadfile("{lua_path(assets / rel)}")()
+local p = setmetatable({{btnNameAry = {{}}, btnFileNameAry = {{}}, functionAry = {{}}, btnAry = {{}},
+    btnSp = {{addChild = noop}}}}, {{__index = Panel}})
+p:regCoint_OpenFund()          -- the panel's own launch fund button (:287-289)
+p:createBtn()
+p:addBtnById(90270)            -- 5_2046 status 1 (:93-103)
+p:addBtnById(90060)
+local function show()
+    local s = {{}}
+    for _, b in ipairs(p.btnAry) do s[#s + 1] = b.funId .. "=" .. b.url:match("actBtn_(%d+)") end
+    return table.concat(s, ",")
+end
+io.write(show(), "\\n")
+p:removeBtnById(70010)         -- the fund ends (:139-144)
+io.write(show(), "\\n")
+p:removeBtnById(90270)         -- 5_2046 status 0
+io.write(show(), "\\n")
+""")
+    # run 33 P2: both came out as 70010 clones; each is now its own button,
+    # sorted ahead of the fund (sortBtnPosHdr :882-928)
+    assert out.splitlines() == [
+        "90270=90270,90060=90060,70010=70010",
+        "90270=90270,90060=90060",
+        "90060=90060",
+    ]
+
+
+def test_patch47_anchor_and_click_mapping(assets: Path) -> None:
+    rel = "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    panel = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert panel.count("table.insert(self.btnFileNameAry,funId);") == 2  # addBtn2 and addBtnById
+    # btnClickHdr opens btn.funId; FunctionType sends 5_2895 for 90270 (its
+    # 5_2896 answer opens HeroFlopUI) and opens MoneyCatUI for 90060
+    ft = (STOCK_SCRIPTS / "app/game/type/FunctionType.lua").read_text(encoding="utf-8")
+    assert "FunctionType.HERO_FLOP = 90270;" in ft and "FunctionType.MONEY_CAT = 90060;" in ft
+    assert ('    elseif functionId==self.HERO_FLOP then\n        --print("yangjie 2895")\n'
+            '        g_socketManager:sendMsg( "5_2895",  {});') in ft
+    assert ('    elseif functionId == self.MONEY_CAT then\n'
+            '        g_systemEventManager:openUI(g_systemEventManager.UI_MONEY_CAT, {},"moneyCat")') in ft
+    for img in ("90270", "90060"):
+        assert Path(f".stock/assets/res/assets/ui/mainSceneImg/activityBtn/actBtn_{img}.png").is_file()
+
+
+def test_patch_count_is_58() -> None:
+    assert len(PATCHES) == 58

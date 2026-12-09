@@ -892,6 +892,22 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
           "    self.btn_chakan:setVisible(true)\n",
           "    self.btn_chakan:setVisible(false)\n"),
+    # 47. GameActivityBtnPanel:addBtnById (:821-852), the 5_2046 show path,
+    #     appends the id to functionAry and btnNameAry but not btnFileNameAry,
+    #     and addBtn() (:738-749) builds the button from the last
+    #     btnFileNameAry entry, the launch fund 70010 (:667-671). So 90270
+    #     (flip cards) and 90060 (money cat) came out as fund clones that
+    #     opened the fund, and the fund's end removed one fund icon only (run
+    #     33 P2, row 6). The id now goes into btnFileNameAry as on every other
+    #     add path (addBtn2 :781-783, regDiscount_Store :588-590), so the
+    #     button carries its own image and funId and btnClickHdr opens its own
+    #     window. The wonderful-activity branch (:830-833) appends its own.
+    Patch("scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
+          "            table.insert(self.functionAry,funId);\n"
+          "            table.insert(self.btnNameAry,funId);\n",
+          "            table.insert(self.functionAry,funId);\n"
+          "            table.insert(self.btnNameAry,funId);\n"
+          "            table.insert(self.btnFileNameAry,funId);\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
