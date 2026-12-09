@@ -11,9 +11,10 @@ import pytest
 from server import db
 from server.config import Config
 from server.db import connect, create_player
-from server.modules import breakthrough, notify, vip
+from server.modules import breakthrough, item, notify, vip
 from server.net.registry import Registry
 from server.net.server import Session
+from server.settings import Settings
 
 STOCK = Path(".stock")
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,3 +180,237 @@ def test_module_imports_in_a_fresh_interpreter() -> None:
     proc = subprocess.run([sys.executable, "-c", "import server.modules.vip"],
                           cwd=ROOT, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+# --- B3: the VIP value packs (5_2915) and weekly VIP packs (5_2559, 5_2561) --
+
+VALUE, QUERY, WEEKLY = (5, 2915), (5, 2559), (5, 2561)
+REQ = {VALUE: "GetVipGift2Req", QUERY: "QueryVipGiftReq", WEEKLY: "GetVipGiftReq"}
+WEDNESDAY = datetime(2026, 12, 9, 12, 0).timestamp()
+NEXT_MONDAY = datetime(2026, 12, 14, 5, 0).timestamp()
+
+
+class Clock:
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock(WEDNESDAY)
+
+
+@pytest.fixture
+def hs(reg, cfg, conn, clock, tmp_path):
+    settings = Settings(
+        stock_dir=STOCK, db_path=tmp_path / "player.db", host="127.0.0.1",
+        bind="127.0.0.1", port=0, username="stefan", guide_id=0,
+    )
+    return vip.handlers(reg, settings, conn, cfg, clock=clock)
+
+
+@pytest.fixture
+def session(pid) -> Session:
+    s = Session(writer=None, peer="t", bound_port=0)
+    s.player_id = pid
+    return s
+
+
+def _call(reg, hs, session, key, **fields):
+    session.reply_status = 0
+    return hs[key](session, reg.message_class(REQ[key])(**fields))
+
+
+def _row(conn, pid):
+    return conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+
+
+def _amount(conn, pid, entry) -> int:
+    row = conn.execute("SELECT amount FROM items WHERE player_id = ? AND entry = ?",
+                       (pid, entry)).fetchone()
+    return int(row["amount"]) if row else 0
+
+
+def _at_vip(conn, pid, level, **cols) -> None:
+    _set(conn, pid, vip=level, vip_xp=vip.VIP_EXP[level - 1] if level else 0, **cols)
+
+
+def _boom(*a, **k):
+    raise RuntimeError("grant_prizes failed")
+
+
+def test_handlers_answer_the_three_requests(hs) -> None:
+    assert set(hs) == {VALUE, QUERY, WEEKLY}
+
+
+def test_value_pack_vip1_pays_1601000_for_one_diamond(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 1, diamond=10)
+    before = _row(conn, pid)
+    items = {e: _amount(conn, pid, e) for e in (90020000, 1120, 1200)}
+    res = _call(reg, hs, session, VALUE, vip=1)
+    assert session.reply_status == 0 and res.IsInitialized()
+    assert res.flags == 1 << 1
+    after = _row(conn, pid)
+    assert {e: _amount(conn, pid, e) - n for e, n in items.items()} == {
+        90020000: 20, 1120: 10, 1200: 10}
+    assert after["gold"] - before["gold"] == 100000
+    assert after["diamond"] == 9
+    assert after["vip_xp"] - before["vip_xp"] == 1
+    assert after["vip_gift_flags2"] == 1 << 1
+    pushed = [(s, c) for s, c, _m in session.outbox]
+    assert (5, 2008) in pushed and (5, 2046) in pushed
+
+
+def test_value_pack_above_vip_refused_327951(reg, hs, session, conn, pid) -> None:
+    _set(conn, pid, vip=0, vip_xp=vip.VIP_EXP[0], diamond=10)   # settles to VIP 1
+    _call(reg, hs, session, VALUE, vip=2)
+    assert session.reply_status == 327951
+    row = _row(conn, pid)
+    assert (row["vip"], row["diamond"], row["vip_gift_flags2"]) == (0, 10, 0)
+    _call(reg, hs, session, VALUE, vip=0)
+    assert session.reply_status == 327951
+
+
+def test_value_pack_twice_refused_337012(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 1, diamond=10)
+    _call(reg, hs, session, VALUE, vip=1)
+    assert session.reply_status == 0
+    _call(reg, hs, session, VALUE, vip=1)
+    assert session.reply_status == 337012
+    assert _row(conn, pid)["diamond"] == 9
+
+
+def test_value_pack_short_refused_327938(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 1, diamond=0)
+    gold = _row(conn, pid)["gold"]
+    _call(reg, hs, session, VALUE, vip=1)
+    assert session.reply_status == 327938
+    row = _row(conn, pid)
+    assert (row["gold"], row["vip_gift_flags2"]) == (gold, 0)
+
+
+def test_every_value_pack_drop_is_grantable(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 23, diamond=100)
+    for level in range(1, 24):
+        _call(reg, hs, session, VALUE, vip=level)
+        assert session.reply_status == 0, level
+    row = _row(conn, pid)
+    assert row["vip_gift_flags2"] == sum(1 << n for n in range(1, 24))
+    assert row["diamond"] == 100 - 23
+
+
+def test_failed_value_pack_rolls_back(reg, hs, session, conn, pid, monkeypatch) -> None:
+    _set(conn, pid, vip=0, vip_xp=vip.VIP_EXP[0], diamond=10)   # settles to VIP 1 inside
+    before = tuple(_row(conn, pid))
+    session.outbox.append((1, 1, None))
+    monkeypatch.setattr(item, "grant_prizes", _boom)
+    with pytest.raises(RuntimeError):
+        _call(reg, hs, session, VALUE, vip=1)
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == [(1, 1, None)]
+
+
+def test_weekly_query_bits_and_next_monday(reg, hs, session, conn, pid, clock) -> None:
+    _set(conn, pid, vip_gift_week=breakthrough.week_key(WEDNESDAY), vip_gift_flags=1 << 12)
+    res = _call(reg, hs, session, QUERY)
+    assert session.reply_status == 0 and res.IsInitialized()
+    assert res.vip_gift == 1 << 12
+    assert res.reset_time == vip.next_week_epoch(WEDNESDAY)
+    assert _local(res.reset_time) == datetime(2026, 12, 14, 5, 0)
+    clock.now = NEXT_MONDAY
+    res = _call(reg, hs, session, QUERY)
+    assert res.vip_gift == 0
+    row = _row(conn, pid)
+    assert (row["vip_gift_week"], row["vip_gift_flags"]) == ("2026-12-14", 0)
+
+
+def test_weekly_vip12_charges_58888_pays_1600120(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 12, diamond=60000, energy=0)
+    before = _row(conn, pid)
+    stones = _amount(conn, pid, 1130)
+    res = _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 0 and res.IsInitialized()
+    after = _row(conn, pid)
+    assert after["diamond"] == 60000 - 58888
+    assert after["vip_xp"] - before["vip_xp"] == 58888
+    assert after["gold"] - before["gold"] == 2000000
+    assert after["energy"] == 200
+    assert _amount(conn, pid, 1130) - stones == 20
+    assert after["vip_gift_flags"] == 1 << 12
+    assert after["vip_gift_week"] == breakthrough.week_key(WEDNESDAY)
+
+
+def test_weekly_pack_energy_above_the_cap_is_paid_in_full(reg, hs, session, conn, pid,
+                                                          cfg) -> None:
+    cap = int(cfg.xp_for_level(int(_row(conn, pid)["level"]))["max_energy"])
+    _at_vip(conn, pid, 12, diamond=60000, energy=cap)
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 0
+    assert _row(conn, pid)["energy"] == cap + 200
+
+
+def test_weekly_refusal_persists_no_week_roll(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 11, diamond=60000, vip_gift_week="2026-11-30",
+            vip_gift_flags=1 << 12)
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 327951
+    row = _row(conn, pid)
+    assert (row["vip_gift_week"], row["vip_gift_flags"]) == ("2026-11-30", 1 << 12)
+
+
+def test_weekly_below_12_refused_327951(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 23, diamond=10 ** 7)
+    _call(reg, hs, session, WEEKLY, vip=11)
+    assert session.reply_status == 327951
+    assert _row(conn, pid)["diamond"] == 10 ** 7
+
+
+def test_weekly_twice_same_week_refused_338014(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 12, diamond=200000)
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 0
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 338014
+    assert _row(conn, pid)["diamond"] == 200000 - 58888
+
+
+def test_weekly_short_refused_327938(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 12, diamond=58887)
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 327938
+    assert _row(conn, pid)["vip_gift_flags"] == 0
+
+
+def test_weekly_next_week_buys_again(reg, hs, session, conn, pid, clock) -> None:
+    _at_vip(conn, pid, 12, diamond=200000)
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 0
+    clock.now = NEXT_MONDAY
+    _call(reg, hs, session, WEEKLY, vip=12)
+    assert session.reply_status == 0
+    row = _row(conn, pid)
+    assert row["diamond"] == 200000 - 2 * 58888
+    assert (row["vip_gift_week"], row["vip_gift_flags"]) == ("2026-12-14", 1 << 12)
+
+
+def test_every_weekly_drop_is_grantable(reg, hs, session, conn, pid) -> None:
+    _at_vip(conn, pid, 23, diamond=10 ** 7)
+    for level in range(12, 24):
+        _call(reg, hs, session, WEEKLY, vip=level)
+        assert session.reply_status == 0, level
+    assert _row(conn, pid)["vip_gift_flags"] == sum(1 << n for n in range(12, 24))
+
+
+def test_failed_weekly_buy_rolls_back(reg, hs, session, conn, pid, monkeypatch) -> None:
+    _set(conn, pid, vip=0, vip_xp=vip.VIP_EXP[11], diamond=60000,   # settles to 12 inside
+         vip_gift_week="2026-11-30", vip_gift_flags=1 << 13)
+    before = tuple(_row(conn, pid))
+    session.outbox.append((1, 1, None))
+    monkeypatch.setattr(item, "grant_prizes", _boom)
+    with pytest.raises(RuntimeError):
+        _call(reg, hs, session, WEEKLY, vip=12)
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == [(1, 1, None)]

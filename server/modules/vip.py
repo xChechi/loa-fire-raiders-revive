@@ -34,14 +34,21 @@ the flip cards always and the money cat from the VIP where vip_info 20270 > 0.
 from __future__ import annotations
 
 import logging
+import random
 import sqlite3
+import time
+from collections.abc import Callable
 from datetime import date, datetime, time as dtime, timedelta
+from typing import TYPE_CHECKING
 
 from server import db
 from server.config import Config
-from server.modules import notify
+from server.modules import drops, item, notify
 from server.net.registry import Registry
-from server.net.server import Session, fill_required
+from server.net.server import Handler, Session, fill_required
+
+if TYPE_CHECKING:
+    from server.settings import Settings
 
 log = logging.getLogger("loa.vip")
 
@@ -55,6 +62,15 @@ FUNCTION_MONEY_CAT = 90060   # 招财猫 (FunctionType.lua:1626-1627)
 
 RECHARGE_MALL_TYPE = 9       # mall type 9: the recharge rows
 RESET_HOUR = 5               # every Wave 18 day and week turns at 05:00 local (db.day_key(5), breakthrough.week_key)
+
+# B3: the packs (O-W18-5/6)
+VALUE_PACK = 20320           # vip_info: "drop|price|old price" of the VIP n value pack (5_2915)
+WEEKLY_PACK = 20160          # vip_info: "drop|price|description" of the VIP n weekly pack (5_2561)
+WEEKLY_MIN_VIP = 12          # min_vip_level, MyApp.lua:8 (vip_info 20160 is 0 below it)
+STATUS_VIP_LOW = 327951      # language.db VIP等级不足
+STATUS_NO_DIAMOND = 327938   # language.db 钻石不足
+STATUS_VALUE_BOUGHT = 337012   # language.db 当前VIP等级的礼包已经购买了
+STATUS_WEEKLY_TAKEN = 338014   # language.db 当前VIP等级的礼包已经领取了
 
 
 # --- shared reset helpers (B3, B5, B6) ---------------------------------------
@@ -169,3 +185,133 @@ def sync(registry: Registry, cfg: Config, conn: sqlite3.Connection,
     callers outside a handler transaction. Inside a handler transaction call
     settle(..., commit=False) and announce after the commit instead."""
     announce(registry, cfg, session, *settle(conn, pid, commit=True))
+
+
+# --- B3: the value packs (5_2915) and the weekly packs (5_2559, 5_2561) -------
+
+def pack(cfg: Config, entry: int, vip: int) -> tuple[int, int]:
+    """(drop id, diamond price) of the VIP `vip` pack in vip_info `entry`
+    ("drop|price|..."); fails loud on a missing or empty value (rule 1)."""
+    value = cfg.vip_value(entry, vip)
+    parts = (value or "").split("|")
+    if len(parts) < 2 or int(parts[0] or 0) <= 0:
+        raise KeyError(f"vip_info {entry} has no pack at VIP {vip}: {value!r}")
+    return int(parts[0]), int(parts[1])
+
+
+def roll_week(conn: sqlite3.Connection, pid: int, now: float, commit: bool = True) -> int:
+    """Zero the weekly-pack bits when vip_gift_week is not now's week and store
+    the week; returns the bits."""
+    from server.modules import breakthrough  # lazy: breakthrough imports hero (rule 14)
+
+    week = breakthrough.week_key(now)
+    row = conn.execute(
+        "SELECT vip_gift_week, vip_gift_flags FROM players WHERE id = ?", (int(pid),)
+    ).fetchone()
+    if str(row["vip_gift_week"]) == week:
+        return int(row["vip_gift_flags"])
+    conn.execute(
+        "UPDATE players SET vip_gift_week = ?, vip_gift_flags = 0 WHERE id = ?",
+        (week, int(pid)),
+    )
+    if commit:
+        conn.commit()
+    return 0
+
+
+def handlers(
+    registry: Registry,
+    settings: Settings,
+    conn: sqlite3.Connection,
+    cfg: Config,
+    rng: random.Random | None = None,
+    clock: Callable[[], float] | None = None,
+) -> dict[tuple[int, int], Handler]:
+    now_of = clock or time.time
+    M = registry.message_class
+
+    def _pid(session: Session) -> int:
+        if session.player_id is not None:
+            return int(session.player_id)
+        return int(db.find_player(conn, settings.username)["id"])
+
+    def _buy(session: Session, what: str, want: int, weekly: bool) -> int | None:
+        """One transaction: (week roll), settle, the checks, the spend, the
+        prizes, the bit, settle; a refusal rolls back and goes in the header.
+        Returns the new bits, or None on a refusal."""
+        pid, now = _pid(session), now_of()
+        entry, column, min_vip, taken = (
+            (WEEKLY_PACK, "vip_gift_flags", WEEKLY_MIN_VIP, STATUS_WEEKLY_TAKEN) if weekly
+            else (VALUE_PACK, "vip_gift_flags2", 1, STATUS_VALUE_BOUGHT)
+        )
+        mark = len(session.outbox)
+        try:
+            if weekly:
+                roll_week(conn, pid, now, commit=False)
+            level, _xp = settle(conn, pid, commit=False)
+            row = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
+            bits = int(row[column])
+            status, why, drop, price = 0, "", 0, 0
+            if want < min_vip or want > level:
+                status, why = STATUS_VIP_LOW, f"pack VIP {want}, player VIP {level}"
+            elif bits >> want & 1:
+                status, why = taken, f"VIP {want} bit already set in {column} {bits}"
+            else:
+                drop, price = pack(cfg, entry, want)
+                if int(row["diamond"]) < price:
+                    status, why = STATUS_NO_DIAMOND, f"diamond {row['diamond']} < {price}"
+            if status:
+                conn.rollback()
+                session.reply_status = status
+                log.info("%s for player %d refused %d: %s", what, pid, status, why)
+                return None
+            prizes = drops.as_triples(drops.roll(cfg, drop, rng))
+            db.spend(conn, pid, diamond=price, commit=False)
+            out = item.grant_prizes(conn, cfg, pid, prizes, energy_over_cap=True, commit=False)
+            bits |= 1 << want
+            conn.execute(f"UPDATE players SET {column} = ? WHERE id = ?", (bits, pid))
+            level, xp = settle(conn, pid, commit=False)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        item.announce(registry, session, out)
+        notify.items_changed(registry, session, out["items"])
+        notify.player_changed(registry, session, {
+            "gold": out["gold"], "diamond": out["diamond"], "energy": out["energy"]})
+        announce(registry, cfg, session, level, xp)
+        log.info("%s player %d bought the VIP %d pack: drop %d for %d diamonds, %s %d,"
+                 " VIP %d xp %d", what, pid, want, drop, price, column, bits, level, xp)
+        return bits
+
+    # -- 5_2915 GetVipGift2Req {vip} -> {flags} ------------------------------
+    def value_pack(session: Session, req):
+        res = M("GetVipGift2Res")()
+        bits = _buy(session, "5_2915", int(req.vip), weekly=False)
+        if bits is not None:
+            res.flags = bits
+        fill_required(res)
+        return res
+
+    # -- 5_2559 QueryVipGiftReq -> {vip_gift, reset_time} --------------------
+    def query_weekly(session: Session, req):
+        pid, now = _pid(session), now_of()
+        res = M("QueryVipGiftRes")()
+        res.vip_gift = roll_week(conn, pid, now, commit=True)
+        res.reset_time = next_week_epoch(now)
+        fill_required(res)
+        return res
+
+    # -- 5_2561 GetVipGiftReq {vip} -> {} -------------------------------------
+    def weekly_pack(session: Session, req):
+        res = M("GetVipGiftRes")()
+        _buy(session, "5_2561", int(req.vip), weekly=True)
+        fill_required(res)
+        return res
+
+    return {
+        (5, 2915): value_pack,
+        (5, 2559): query_weekly,
+        (5, 2561): weekly_pack,
+    }
