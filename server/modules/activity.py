@@ -1,9 +1,14 @@
 """Server-run activities with no data in the client answer "closed".
 
-Anniversary, VIP gifts, open fund, recharge cards, first recharge, daily gift,
-card master, money cat, turntables, flip cards, share, the 7-day open activity,
-gift codes and the discount shop are all scheduled and filled by the original
-server; the client ships none of their numbers. Every Req here is sent only
+Anniversary, recharge cards, first recharge, daily gift, card master,
+turntables, share, the 7-day open activity, gift codes and the discount shop
+are all scheduled and filled by the original server; the client ships none of
+their numbers. Wave 18 (plan 2026-12-09) opened the VIP window (view-only),
+the VIP packs (5_2559/2561/2915, vip.py), the launch fund (5_2645/2647,
+openfund.py), the money cat (5_2807/2809, moneycat.py) and the flip cards
+(5_2895-2899, flipcards.py); the 21 ids left here stay closed on purpose
+(O-W18-10: Card Master and the wheels need pools and rankings invented, a
+later wave). Every Req here is sent only
 when the player taps an icon or a button (FunctionType.lua:1428-1437,
 1661-1669; AnniversaryCtr.lua:46,189; DiscountShopUI.lua:250,578;
 ExchangePanel.lua:100). A Res with a `status` answers 327974
@@ -58,15 +63,11 @@ EMPTY_ANSWER_IDS: frozenset[tuple[int, int]] = frozenset()
 CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
     (5, cmd) for cmd in (
         2319, 2321, 2595, 2885,              # anniversary / wonderful activity
-        2559, 2561, 2915,                    # VIP gifts, recharge
-        2645, 2647,                          # open fund
         2945,                                # recharge card
         2329,                                # first recharge
         2167,                                # daily gift draw
         2749, 2751, 2753, 2755,              # card master
-        2807, 2809,                          # money cat
         2819, 2821, 2947, 2949,              # turntables
-        2895, 2897, 2899,                    # flip cards
         2901, 2905, 2907,                    # share
         2037,                                # gift-code exchange
         2643, 2649,                          # discount shop
@@ -76,9 +77,9 @@ CLOSED_IDS: tuple[tuple[int, int], ...] = tuple(
 # functions.db entries, disabled = 1. 10410 (7-day login), 10600 (premium
 # sign-in tab) and 10610 (7-day activity) stay visible on purpose.
 BLACKLISTED_FUNCTIONS = (
-    10100, 10101, 10102, 10103, 10220, 60010, 70010, 70020, 90010, 90050,
-    90060, 90090, 90200, 90230, 90250, 90270, 90290, 90310, 90320, 90330,
-    90340, 90360, 90370, 90380, 90390, 90400,
+    10100, 10101, 10102, 10103, 70020, 90010, 90050, 90090, 90200, 90230,
+    90250, 90290, 90310, 90320, 90330, 90340, 90360, 90370, 90380, 90390,
+    90400,
 )
 
 # FunctionType.FUN_ERROR_UPLOAD (type/FunctionType.lua:184), no functions.db

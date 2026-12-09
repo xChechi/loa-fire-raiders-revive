@@ -37,6 +37,26 @@ to keep the row small. Groups: the entrants shuffled by
 random.Random(f"{arena_seed}:{edition}") into 8 groups of 16; a 15-round
 round-robin (circle method), round k at 14:30 + k x MAGIC_GROUP_INTERVAL.
 
+Bot strength (O-W18-14, run 32 row 13). Stock bots are built at the player's
+level from random stock heroes, so their team power scatters far more than
+bots.scale's 0.8-1.05 over ranks 1000-1997 (level 72: per team 6,354-13,870,
+rank 1000's total above rank 1997's in run 32) and does not follow the
+player's real strength; a level-72 account in the middle of that field came
+59th of 128. Default: when the player joined, fit_bots cuts each bot's team k
+to at most cap = max(the player's team k x bots.scale(rank), FIT_FLOOR 0.8 x
+the median natural bot team power of this edition's field); a bot keeps its
+own power when it is weaker, and no bot is raised. A mid-strength account
+meets bots of its own strength (about 25 stronger, scale > 1 above rank
+~1200); the floor keeps a weak account from being carried. Measured at level
+72 (real stock bots, 100 seeds), by the player's team power as a share of
+the field median: 1 % 0, 50 % 0, 80 % 0, 100 % 69, 150 % 100 qualify (floor
+0.75 lets 80 % in at 69). The knock-out reads the player's live line-up but
+never above the team power frozen in entrants[0] at form, so a line-up
+stripped for the formation and refilled after it gains nothing. Alternative:
+scale every bot's total to the player's total x scale(rank), keeping the
+bot's own team shape (80 of 100 for an even account, 28 of 100 for a
+32k/41k/50k account, so it was not taken).
+
 Bouts (O-W11-3). A match is three bouts, team k against team k. Side A (the
 lower group slot, the lower bracket position) wins a bout iff P_A' >= P_B';
 the winner keeps max(1, min(n, (2n(P_w'-P_l') + P_w') // (2 P_w'))) of its n
@@ -89,6 +109,7 @@ import json
 import logging
 import random
 import sqlite3
+import statistics
 import time as _time
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -112,6 +133,7 @@ FIGHT_TYPE = 32                 # FightType.CROSS_PVP (type/FightType.lua:47)
 CATALOG_KO, CATALOG_FINAL = 1, 2    # CrossServerPVPUICtrl.lua:304-311
 BOT_INSPIRES = 1                # O-W11-6: a bot carrier holds one inspire's packets
 LEAD_LO = bots.LADDER // 2      # O-W17-8: the peak bots spread from rank 1000, not 1
+FIT_FLOOR = 0.8                 # O-W18-14: no bot team is cut below 0.8 x the field median
 GROUP_FAST_INTERVAL = 5         # h13066: 5 minutes a round past 20 rounds
 FAST_ROUNDS = 20                # h13066
 MAIL_GROUP, MAIL_KO, MAIL_SECOND, MAIL_CHAMPION = 101500, 101600, 101610, 101620
@@ -357,6 +379,42 @@ def owner_of(entrant: dict, pid: int) -> int:
     return int(pid) if r == 0 else bots.BOT_OBJ_BASE + r
 
 
+def _scaled_rows(registry: Registry, team: list, f: float) -> list[dict]:
+    """A team's unit rows with power and fight stats x f (bots.routed)."""
+    out = []
+    for row, u in zip(team, _parse_units(registry, team)):
+        scaled = bots.routed(SimpleNamespace(units=(u,)), f)[0]
+        scaled.ability = round(int(row["power"]) * f)
+        out.append({**row, "power": int(scaled.ability),
+                    "fight": base64.b64encode(scaled.SerializeToString()).decode()})
+    return out
+
+
+def fit_bots(registry: Registry, cfg: Config, entrants: list) -> list:
+    """O-W18-14: entrant 0 is the player; a bot's team k keeps its own power
+    unless it exceeds the cap max(the player's team k x bots.scale(rank),
+    FIT_FLOOR x the median bot team power of this field), where it is cut
+    to the cap (unit rows and fight stats cut alike). Returns new entrants."""
+    me = entrants[0]
+    out = [me]
+    floor = round(FIT_FLOOR * statistics.median(
+        int(p) for e in entrants[1:] for p in e["power"])) if len(entrants) > 1 else 0
+    for e in entrants[1:]:
+        s = bots.scale(cfg, int(e["rank"]))
+        power, teams = [], []
+        for k, team in enumerate(e["teams"]):
+            natural = int(e["power"][k])
+            cap = max(round(int(me["power"][k]) * s), floor)
+            if natural <= cap:
+                power.append(natural)
+                teams.append(team)
+            else:
+                power.append(cap)
+                teams.append(_scaled_rows(registry, team, cap / natural))
+        out.append({**e, "power": power, "teams": teams})
+    return out
+
+
 # -- the bout model (O-W11-3) ----------------------------------------------------------
 
 
@@ -534,6 +592,8 @@ def form(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int,
                                  teams=_teams(row["signed"] or row["lineup"])))
     for r in lead_ranks(total - len(entrants)):
         entrants.append(_entrant(registry, cfg, conn, pid, r, cache))
+    if joined:
+        entrants = fit_bots(registry, cfg, entrants)
     groups = make_groups(seed, s.edition, len(entrants), size)
     matches = group_matches(entrants, groups)
     scores = group_scores(entrants, groups, len(matches), matches)
@@ -816,8 +876,11 @@ def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
         if int(e["rank"]) != 0:
             return e, e["teams"], e["power"], 0
         if "me" not in live:
-            live["me"] = _entrant(registry, cfg, conn, pid, 0, {},
-                                  teams=_teams(row["lineup"] or row["signed"]))
+            now_me = _entrant(registry, cfg, conn, pid, 0, {},
+                              teams=_teams(row["lineup"] or row["signed"]))
+            # O-W18-14: never above the power the bots were fitted to at form
+            live["me"] = {**now_me, "power": [min(int(p), int(f)) for p, f
+                                              in zip(now_me["power"], e["power"])]}
         me = live["me"]
         return me, me["teams"], me["power"], int(row["morale"])
 

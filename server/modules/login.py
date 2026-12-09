@@ -160,6 +160,11 @@ def handlers(
         # The client asks 5_2005 right after this Res (LoginSocketData.lua:
         # 300), so the login day and the stage counts are today's before
         # QueryMyselfRes is built.
+        # A re-login on the same TCP session must push VIP and the activity
+        # buttons again (vip.py keeps what it last sent here). Only these two
+        # keys go: magic_state and others are per-connection state of their own.
+        session.data.pop("vip_sent", None)
+        session.data.pop("functions_sent", None)
         checkin.record_login(conn, cfg, player_id, date.today().isoformat())
         level.roll_daily_counts(conn, player_id)
         # The arena's 05:00 reset and 21:00 rank mail 1110 (O-W5-5); a no-op

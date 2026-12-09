@@ -608,6 +608,16 @@ CREATE TABLE IF NOT EXISTS crusade_teams (
     buys          TEXT    NOT NULL DEFAULT '[0,0,0,0,0]',      -- crystal, point, goddess 1-3
     PRIMARY KEY (player_id, team_id)
 );
+-- Wave 18 A1: goddess flip cards, a memory match (O-W18-9, plan B6).
+CREATE TABLE IF NOT EXISTS flip_cards (
+    player_id     INTEGER PRIMARY KEY REFERENCES players(id),
+    day           TEXT    NOT NULL DEFAULT '',    -- db.day_key(5) of the deal
+    cards         TEXT    NOT NULL DEFAULT '[]',  -- JSON, 12 indexes into flipcards.FLIP_PRIZES
+    opened        TEXT    NOT NULL DEFAULT '[]',  -- JSON, 12 is_get values: 0 down, 1 matched, 2 face up pending
+    refresh_times INTEGER NOT NULL DEFAULT 0,     -- paid refreshes this day
+    double_next   INTEGER NOT NULL DEFAULT 0,     -- 1 = the next match pays x2
+    last_idx      INTEGER NOT NULL DEFAULT 0      -- 1-based index of the pending card (state 2), 0 = none
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -883,7 +893,30 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("sparda", "events", "TEXT NOT NULL DEFAULT '{}'"),           # JSON {"day", "opened": [ids]} (O-W13-10)
     # Wave 14 A2, settled 11: 战功 (category 74 COST_GVG_TYPE, ClientPlayer.crusade_point field 59), ClientPlayer.lua:81, 161, 446-447, 674-675.
     ("players", "crusade_point", "INTEGER NOT NULL DEFAULT 0"),
+    # Wave 18 A1
+    ("players", "vip_xp", "INTEGER NOT NULL DEFAULT 0"),            # ClientPlayer field 30; every diamond spent + vouchers (O-W18-1)
+    ("players", "vip_gift_flags2", "INTEGER NOT NULL DEFAULT 0"),   # ClientPlayer field 70; bit k = VIP k value pack bought
+    ("players", "vip_gift_week", "TEXT NOT NULL DEFAULT ''"),       # ISO Monday of vip_gift_flags (O-W18-6)
+    ("players", "vip_gift_flags", "INTEGER NOT NULL DEFAULT 0"),    # bit k = VIP k weekly pack bought this week
+    ("players", "fund_deadline", "INTEGER NOT NULL DEFAULT 0"),     # epoch end of the purchase window, 0 = not stamped (O-W18-7)
+    ("players", "fund_bought", "INTEGER NOT NULL DEFAULT 0"),       # 1 once the launch fund is bought
+    ("players", "fund_flags", "INTEGER NOT NULL DEFAULT 0"),        # bit i = open_server_prize row i+1 claimed
+    ("players", "money_cat_week", "TEXT NOT NULL DEFAULT ''"),      # ISO Monday of money_cat_times (O-W18-8)
+    ("players", "money_cat_times", "INTEGER NOT NULL DEFAULT 0"),   # spins used that week
 )
+
+# Wave 18 A1, O-W18-1: every diamond decrease is a spend and counts 1:1 as VIP
+# exp, on any code path (db.spend, the gacha charge, the banquet, any future
+# one), inside the caller's transaction so a rollback undoes it. Run in
+# connect() after ensure_columns, so an older world has vip_xp first.
+VIP_XP_TRIGGER = """
+CREATE TRIGGER IF NOT EXISTS players_vip_xp_on_spend
+AFTER UPDATE OF diamond ON players
+WHEN NEW.diamond < OLD.diamond
+BEGIN
+    UPDATE players SET vip_xp = vip_xp + (OLD.diamond - NEW.diamond) WHERE id = NEW.id;
+END;
+"""
 
 
 def day_key(hour: int, now: float | None = None) -> str:
@@ -910,6 +943,7 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     conn.commit()
     ensure_columns(conn)
+    conn.executescript(VIP_XP_TRIGGER)
     return conn
 
 

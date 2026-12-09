@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 
 from server import db
 from server.config import Config
-from server.modules import angel, breakthrough, events, guide, hero, item, mystery, notify
+from server.modules import angel, breakthrough, events, guide, hero, item, mystery, notify, openfund, vip
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -137,6 +137,11 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     # Wave 14 A2, settled 11: 战功 (category 74 COST_GVG_TYPE) travels as
     # crusade_point (field 59, int32, allProtos.proto:3385; ClientPlayer.lua:446-447).
     msg.crusade_point = int(row["crusade_point"])
+    # Wave 18 B1: vip_xp (field 30, required, ClientPlayer.lua:315-324) and
+    # vip_gift_flags2 (field 70, bit k = VIP k value pack), always sent: a nil
+    # one reads every value pack as bought (ClientPlayer.lua:829-840).
+    msg.vip_xp = int(row["vip_xp"])
+    msg.vip_gift_flags2 = int(row["vip_gift_flags2"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
@@ -232,6 +237,10 @@ def build_query_myself_res(
     # mails its done and unclaimed tasks before `unread` is read, so mail_new
     # counts them (O-W8-2).
     carnival.ensure_started(conn, player_id, now)
+    # Wave 18 B1, O-W18-7: the launch fund's purchase window starts at the
+    # first Wave 18 login; the row is re-read for client_fields below.
+    openfund.ensure_deadline(conn, cfg, player_id, now)
+    row = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
     carnival.settle_end(registry, cfg, conn, player_id, now)
     unread = conn.execute(
         "SELECT 1 FROM mails WHERE player_id = ? AND checked = 0 AND expires > ?"
@@ -257,6 +266,10 @@ def build_query_myself_res(
     msg.player.open_day = carnival.open_day(carnival.row_of(conn, player_id), now)
     msg.player.open_activity_delay_day = carnival.delay_days(cfg)
     msg.player.signet_fight_cnt = signet_fight_count(cfg, row, now)
+    # ClientPlayer 51 open_server_buy, 52 open_server_end, 53
+    # open_server_prize_flags, 55 open_server_deadline (openfund.client_fields).
+    for name, value in openfund.client_fields(cfg, row, now).items():
+        setattr(msg.player, name, value)
     msg.stats.CopyFrom(build_daily_stats(registry, row, today))
     for signet_row in conn.execute(
         "SELECT * FROM signets WHERE player_id = ? ORDER BY id", (player_id,)
@@ -367,6 +380,9 @@ def handlers(
         # recomputed on the way out instead of on a timer.
         row = db.refresh_energy(conn, cfg, row)
         events.refresh(conn, cfg, registry, None, session.player_id)
+        # Wave 18 B1 (O-W18-4): VIP exp spent since the last poll raises the
+        # stored VIP before the Res carries it.
+        vip.settle(conn, session.player_id, commit=True)
         log.info("sending QueryMyselfRes for player id %d", session.player_id)
         res = build_query_myself_res(registry, cfg, conn, row)
         # A merchant whose stay ran out while the player was away is told to

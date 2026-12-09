@@ -1,6 +1,6 @@
 # LOA private server — status and roadmap
 
-Updated 08-12-2026.
+Updated 09-12-2026.
 
 ## Done — Plan B1 "tutorial + hero summon + campaign chapter 1" (master, 32 commits `673e300..HEAD`, 257 tests)
 
@@ -277,6 +277,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             call whether it should come back. GM Store, Resource Store and Super Discount stay
             hidden only because 90380-90400 are blacklisted (`GameActivityBtnPanel.lua:764-767`).
             **Closed (Wave 16 C3):** won't fix: O-R-5, Card Master stays hidden (90010 blacklisted).
+            Wave 18: unchanged, O-R-5; Card Master's ids stay in `CLOSED_IDS` (O-W18-10).
       - [x] Slot 19 is the only red-point slot the server sends; any later feature that should
             light a city button (slots 1-48) has to be added to the `5_2039` answer.
             Closed by ACC-W10 (run 25, 03-12-2026): Wave 10 B5 sends slot 14 (Launch Carnival) next
@@ -321,7 +322,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] Unanswered ids new since run 16: `150_2059` SpardaRedPointReq (arena hub, sends
             nothing), `5_2435` QueryPicnicPriceReq (Banquet Hall; its zero stub raises
             `sociatyparty` `ipairs` nil), `5_2619` FriendVerifyReq (leaderboard row).
-      - [ ] Cosmetic: ancient-arena coins show in the header only after the shop is reopened; the
+      - [x] Cosmetic: ancient-arena coins show in the header only after the shop is reopened; the
             GVE replay's own damage counter disagrees with the server's (end screen right); the
             arena header always reads Power 5000; the profile reads "Guild: None" until the next
             login; the Hall of Merit stays 0/300 after donations.
@@ -338,6 +339,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             at the first open after the win); the GVE replay counter is won't fix (the replay counts its
             own replay, the end screen shows the server's figure); Power 5000 stays open as O-W16-4,
             default no change (the client reads `ClientHero.ability`).
+            **Closed (Wave 17 C3):** Power 5000 by B1 (O-W17-7, `ClientHero.ability` = `bots.power`, merge
+            `44aa125`): run 32 row 3, hero panel Power 8139, arena header 41444, no 5000 anywhere. The Hall
+            of Merit 0/300 was already closed by ACC-W13 (above).
       - [x] `docs/dev-loop.md` section 3/6 still name Android Studio's `jbr`, which is gone from
             this PC; run 17 built with `C:/Program Files/Java/jdk-21.0.10`. Corrected in the ACC-W9
             (run 24) commit: both sections now name the JDK 21 path.
@@ -537,10 +541,11 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] **`buy.buy_energy` still spends the diamonds and adds the energy in two commits**
             (`db.spend` commits, then `conn.commit()`); not one transaction. Closed by Wave 9 B5
             (`9c3df38`, energy and gold); run 24 row 10 bought energy on VIP 3 with the right totals.
-      - [ ] **O-W8-2 kind 4, owner decision pending:** a player who returns after the carnival's end
+      - [x] **O-W8-2 kind 4, owner decision pending:** a player who returns after the carnival's end
             gets every unclaimed daily-login reward mailed (100340), including days not logged in,
             because kind 4 counts as done once its day is open.
             **Open (Wave 16 C3):** O-W16-6, default keep as built.
+            **Closed (Wave 17 C3):** O-W17-10, owner 08-12-2026: keep as built.
       - [x] **`server/modules/guild.py:160-162` docstring is stale after patch 36** ("Nothing listens
             to 5_2818 ... the 'sent' one"): the client now registers a one-shot 5_2818 listener and
             floats h12042 only on success. Outside every Wave 8 file set; a docstring fix. Closed by
@@ -555,6 +560,9 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [x] Energy purchases (carnival kind 10) need VIP ≥ 1: at VIP 0 the Buy Stamina dialog reads
             "Daily use limit reached (0/0)" (client data); run 23 checked the progress on a VIP 3 copy.
             **Closed (Wave 16 C3):** won't fix: O-R-7 (no VIP progression).
+            **Reopened and closed (Wave 18 C4):** O-R-7 reversed 09-12-2026; VIP 1 is reached by spending or
+            the sign-in voucher (O-W18-1), and run 33 row 5 bought energy three times at VIP 1 ("Used Today
+            0/3", then `1/3`, `2/3` at 250 and `3/3` at 500).
       **Status 02-12-2026 (run 24a = Wave 9 A1 in `docs/dev-loop.md` section 7; export of `6f64a6b`,
       `data/player.db` SHA-1 unchanged):** B1, B2, B3 (with reports) and B4 are built. Score window,
       relay fight (four rounds, award float, replay to Victory), ladder (clock right, `defender_rank`
@@ -656,22 +664,29 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       the 14:00 poll push changing card 4, the next edition's recap, the `151_2011` gate and the
       energy fix all work. Server greps 0, logcat `LUA ERROR` 0, no new unanswered id, no `153_*`
       zero stub. Ready for Stefan's emulator pass. **New from that run:**
-      - [ ] **The level-72 test account never reaches the peak knock-out**: `prep-p-ko` ends overall
+      - [x] **The level-72 test account never reaches the peak knock-out**: `prep-p-ko` ends overall
             rank 78 (the bots spread over the whole ladder), so Cheer and Formation never show; run
             26 rows 5-8 and 11 used a copy with every hero at level 300. A later run needs a
             stronger account, or the bot spread is a design question for the owner.
             **Open (Wave 16 C3):** O-W16-7, default keep the bot spread.
+            Wave 17 B6b (O-W17-8, lead ranks from 1000) was not enough: run 32 row 13 FAILED, overall rank 59.
+            **Closed (Wave 18):** O-W18-14 fits the ladder bots to the player's power with a level floor
+            (`4dc095f`, `c88e6da`, merge `6c09268`). Run 34 row Peak (run 32 row 13) **PASS**: overall rank 9,
+            260 points against 247 for 32nd, stefan in the Lower bracket with Cheer and Formation
+            (`C:/tmp/loa-run34/peak-magicrank.txt`). The field may now be easy, see the Wave 18 open items.
       - [x] **The `5_2039` poll does not run while the peak window is open**: a knock-out round due
             while the bracket is on screen resolves only when the window is re-entered (run 26 row
             5: round 2 at 20:30, resolved at 20:31:40 on re-entry).
             **Closed (Wave 16 C3):** won't fix: client behaviour, moved to "Known client behaviour".
-      - [ ] **Store 22 has no entry outside the peak window**: the city Shop lists no Peak Shop tab,
+      - [x] **Store 22 has no entry outside the peak window**: the city Shop lists no Peak Shop tab,
             and the state-0 sign-up panel of a player with no previous edition has no Shop button
             (run 26 row 9, run 26a finding 4).
             **Open (Wave 16 C3), needs a re-check:** the Triage's "the client has no Peak Shop tab" is
             contradicted by run 31a finding 2: the Ancient Arena shop's Select list draws a "Peak Shop"
             tab on its first open (`e-03`, not tapped, nothing sent). Whether that tab reaches store 22
             outside the window is not checked.
+            **Closed (Wave 17 C3):** O-W17-13 by that path: run 32a row (j) and run 32 row 16, Ancient Arena →
+            商店 → Select → Peak Shop → `5_2129` → `5_2130`, the grid and a buy panel.
       - [x] Cosmetic (run 26): in state 5 the finals tab shows the player's own catalog-1 packets
             (10/10) in the finals cell (`magic._packets_total` ignores the catalog for the player);
             the clash panel draws no morale; an opened, unclaimed mail stays under Unread.
@@ -760,17 +775,27 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       Common banquet raise nobility (+300 with the advance panel, +100); nobility 28 gives Arena 6/5 at
       VIP 0 and the server refuses a seventh fight 331014. Server greps 0, logcat `LUA ERROR` 0, the nine
       Wave 13 ids answered, no new unanswered id. Ready for Stefan's emulator pass. **New from that run:**
-      - [ ] **Nobility effects are advertised but not applied (O-W13-2, owner ruling 04-12-2026)**: only
+      - [x] **Nobility effects are advertised but not applied (O-W13-2, owner ruling 04-12-2026)**: only
             the arena bonus is built. Level 1 advertises all heroes' max HP +200 (effect_type 1, arg0 200;
             run 28 rows 2 and 13), level 2 agility +50 (row 8's Title Up); shop slots and the discount
             come at levels 3-4, the client's 点金 (12), gold trial (25) and lunch energy (27) displays
             disagree with the server once reached. A later wave.
             **Open (Wave 16 C3):** O-W16-5, default not in Wave 16; a named later feature.
-      - [ ] **A boss tier's Stamina 20 is dropped above the energy cap** (run 28 row 9): `spardaboss.py:202`
+            **Closed (Wave 17 C3):** built in B1-B4 and B9-B10 (merges `44aa125`, `efb65f5`, `8c30286`,
+            `f1c9f02`, `a8027c2`, `b159ce7`). Run 32: stats in the panel and the fight (row 2), the live
+            re-push on a donation (row 4), store 1 at 10 cells and 9.0折 (row 5), hero-trial shares (row 6),
+            the gold-trial timer and +20 % (row 8), training slot 11 and +5 % (row 9), lunch +15 and the
+            20070 gift (row 10), the Hall tips (rows 18, 19); row 7 (goddess free chest) is not observable on
+            stock data. The 17 unreachable rows stay unbuilt: the 15 battle specials (O-W17-2) and the
+            VIP-gated effects 6 and 7 (O-W17-3), which Wave 18 makes reachable and lists as O-W18-12.
+      - [x] **A boss tier's Stamina 20 is dropped above the energy cap** (run 28 row 9): `spardaboss.py:202`
             calls `grant_prizes` without `energy_over_cap`, so 200/152 stays 200 while the Rewards panel
             shows Stamina 20 (server line `22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`).
             The general cap rule; the owner decides whether boss stamina passes the cap.
             **Open (Wave 16 C3):** O-W16-1, default keep the general cap rule.
+            **Closed (Wave 17 C3):** O-W17-9, B8 (merge `dc530ce`): the boss tier and the crusade goddess
+            donation pass the cap. Run 32 row 14: energy 200 → 220 (cap 152) on the boss tier, header 260/152
+            after the donation.
       - [x] Cosmetic (run 28): the 334108 float prints a literal `\n`; boss-fight merit does not count to
             the day's rank merit (by design, `sparda.py:43-44`); one grant can jump two nobility levels in
             one `5_2468` (Commoner 0 → Knight 2★).
@@ -801,7 +826,7 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             `972a588` for `152_2006`; run 29b: "Win to Get X22", "Finisher: stefan" after a win.** The
             `152_2023` bot path (`crusadeteam.py:280`) still sends no prize or finisher; it is
             client-unreachable (run 29 A1 d), so it stays as is.
-      - [ ] Cosmetic (run 29): every own team reads Power 5000. The client draws it from the login
+      - [x] Cosmetic (run 29): every own team reads Power 5000. The client draws it from the login
             `ClientHero.ability` (the stock npc row's flat 1000 per hero, `server/modules/hero.py:252`),
             not from the crusade `team_info`; the real fix is `ClientHero.ability`, which would change power
             displays game-wide (owner decision). The timetable shows "Round 0" before the first joined
@@ -809,10 +834,17 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             **Open (Wave 16 C3):** Power 5000 is O-W16-4, default no change (the client reads
             `ClientHero.ability`); "Round 0" won't fix: the server sends `number` 0 (O-W14-19) and the
             client draws the label anyway; the donation stamina is O-W16-1, default keep the cap.
-      - [ ] **Owner decisions to revisit (Wave 14):** O-W14-3 bots never attack (any score wins, risk 1);
+            **Closed (Wave 17 C3):** Power by B1 (O-W17-7, merge `44aa125`): run 32 row 3, crusade teams
+            39214 / 39082 / 34109; the donation stamina by B8 (O-W17-9): run 32 row 14, 260/152; "Round 0"
+            stays won't fix.
+      - [x] **Owner decisions to revisit (Wave 14):** O-W14-3 bots never attack (any score wins, risk 1);
             O-W14-12 the ranking holds the player alone (1875 战功 a week); O-W14-15 the goddess training
             mirrors 40 seats (1200 / 4000 exp a day).
             **Open (Wave 16 C3):** O-W16-7, defaults kept.
+            **Closed (Wave 17 C3):** O-W14-3 and O-W14-12 replaced by the owner ruling O-W17-8 (B6a, merge
+            `89e1244`): run 32 row 12, the six bots attack on a seeded schedule (3 per member, O-W17-14), rank
+            in the 战功 list with the player (stefan 3rd, 82), and a lost round settles with mail 101090.
+            O-W14-15 (40-seat goddess mirror) stays, as O-W17-8 says.
       **Wave 15 status 07-12-2026 (plan `2026-12-07-plan-b2-wave15.md`; run 30a = A1, `docs/dev-loop.md`
       §7; export of `972a588`, 378 handlers, no service-148 key):** the old island war 海岛争霸 and its guild
       boss 魔王入侵 (`148_*`, 37 request ids with the three `requestServerInfo` ones) are **unreachable for a
@@ -878,6 +910,41 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       rank; TODO 659 stays open); 49 `LUA ERROR` in one capture after input this run did not send
       (48 × `TaskBaseCell.lua:211` in a claim burst, not reproduced; 1 × `RoleSkillRender.lua:240` on level-300
       heroes). Box closures wait for C3. Ready for Stefan's emulator pass.
+      **Wave 18 status 09-12-2026 (ACC-W18, run 33, `docs/dev-loop.md` §7; export of `4a88777`, C2's APK `patched`
+      57, `lastUpdateTime 2026-12-09 14:31:23`; `data/player.db` SHA-1 unchanged):** VIP rises from spending (a
+      280-diamond buy shows as `vip_xp` 280 at the next poll) and from the sign-in voucher (+9,000, VIP 0 → 1 on
+      the badge with no relaunch); the view-only VIP window opens from the badge, "VIP Pack", "Top Up" and a shop
+      short-diamond prompt, with the ladder bar (patch 44); value pack VIP 1 for 1 diamond pays 1601000; Deluxe
+      banquet at VIP 4; 3 energy buys at VIP 1; weekly pack 58,888 at VIP 12; the six fund rows pay exactly; closed
+      ids answer 327974. **Open from run 33:** P2 FAILS: a `5_2046` push of 90270 / 90060 adds a clone of the
+      launch-fund icon (stock `GameActivityBtnPanel:addBtnById`, `:821-852` with `addBtn`, `:738-749`), so the flip
+      cards and the money cat have no icon and are tested on the server only (both pass there); the fund's Buy
+      button sits off screen in English (`OpenFundUI.lua:88`); every single Achievements claim raises
+      `TaskBaseCell.lua:211` repeatedly (run 32's 48, reproduced; client claim path, `NewTaskUICtr.lua:290-296`).
+      Box closures wait for C4. Ready for Stefan's emulator pass.
+      **Run 34 09-12-2026 (`d45333a`, `patched` 60, `lastUpdateTime 2026-12-09 15:37:09`; `data/player.db` SHA-1
+      unchanged):** all fixes hold in the client: the flip-card and money-cat icons (patch 47) with no fund clone,
+      the flip game played through (×1, armed ×2, miss, pending card over a reopen, refresh keeps the buff), a money-
+      cat spin paid as shown (2492); the fund line "Top-up 30: buy for 10000 Diamonds" keeps Buy on screen (VIP 0
+      `f00372`, VIP 2 buy and claims); single Achievements claims raise no `TaskBaseCell.lua:211` (patch 48); the VIP
+      window opens on VIP 1 for VIP 0 (patch 49); the level-72 copy reaches the peak knock-out (overall rank 9, 260
+      points against 247 for 32nd; run 32 row 13 closes). Server `ERROR` 0, logcat `LUA ERROR` 0.
+      **Wave 17 and Wave 18 closure 09-12-2026 (W17 C3, W18 C3-C4):** inventory
+      `docs/protocol-coverage-2026-12-09-w18.md` (sent 443; registered 373, handled 350, placeholder 23;
+      unregistered 70; 379 handler keys). Closed with their run evidence above: nobility effects, Power 5000
+      (two boxes), boss and donation stamina over the cap, crusade bots that attack, carnival kind 4, store
+      22, the peak knock-out (run 34 PASS) and the energy buys from VIP 1. Run 33's P2 icon clone, the
+      fund's off-screen Buy and the Achievements `TaskBaseCell.lua:211` are fixed by patches 47, 48 and the
+      `f00371` line (run 34). **Open:**
+      - [ ] **Peak balance (owner call):** after O-W18-14 the level-72 copy is stronger than 125 of the 127
+            bots in total team power (112411; qualifiers 97569-116725) and places 9th, so the knock-out may
+            be easy (run 34 finding 1, `C:/tmp/loa-run34/peak-magicrank.txt`). Not a defect.
+      - [ ] **Cosmetic: the weekly VIP pack above VIP 12 shows "buy" again on reopen.** The server keeps
+            the bought weekly bits in `vip_gift_flags` (`server/modules/vip.py:287-288`), but the bits above
+            VIP 12 are invisible to the client, so the window offers the pack again on reopen. Found after
+            run 34, not in a run table; whether a second buy above VIP 12 is refused was not checked here.
+      - [ ] **O-W18-12 follow-ups (newly reachable with VIP, not built):** nobility effects 6 and 7
+            (O-W17-3, `buy.py`), "keep the merchant" `5_2133` (VIP 14), mystic divination (VIP 16/21).
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
@@ -1013,6 +1080,7 @@ because `git worktree remove` deletes through them. Tests:
   3/3", because `IslandsChallengeUI.lua:405` shows the stored price and the server sends 0 when no buy is
   left (`spardafight.py:382`); OK is still refused 334101 and nothing is spent. A robbed mine's Plunder is
   refused by the client itself with the w03019 float (`IslandsChallengeUI.lua:296-298`, `mine_rob` 0); the
-  server's 334114 stays as a backstop.
+  server's 334114 stays as a backstop. The "Spend 0" text is gone since Wave 17 B5 (O-W17-12, merge
+  `441fca1`): run 32 row 11 reads "Spend 400 Diamonds … Purchases Today: 3/3", OK refused 334101.
 - Hero names wider than a hire card run past its edge (the stock name line `SociatyRentLineRenderBox.lua:49`,
   run 31 finding 3); patch 41 fits only the "From …" line.

@@ -421,11 +421,13 @@ def test_box_needs_3_stars(reg, world, caplog):
 
 
 def _red_points(reg, handlers, session):
-    """5_2039 SyncRedPointReq has no Res; the handler queues one 5_2008."""
+    """5_2039 SyncRedPointReq has no Res; the handler queues one ident-10 5_2008,
+    then (Wave 18 B1) the VIP announce frames, ident 1 and 5_2046, on change."""
     session.outbox.clear()
     req = reg.message_class("SyncRedPointReq")(angel_count=0)
     assert handlers[(5, 2039)](session, req) is None
-    assert [(s, c) for s, c, _m in session.outbox] == [(5, 2008)]
+    assert [(s, c) for s, c, _m in session.outbox][:1] == [(5, 2008)]
+    assert [(s, c) for s, c, _m in session.outbox][1:] in ([], [(5, 2008), (5, 2046)])
     msg = session.outbox[0][2]
     msg.SerializeToString()
     return msg
@@ -515,6 +517,16 @@ def _poll(reg, handlers, session):
     return session.outbox
 
 
+def _frames(out):
+    """(service, cmd, ident); 5_2046 has no ident (None)."""
+    return [(s, c, getattr(m, "ident", None)) for s, c, m in out]
+
+
+# Wave 18 B1: the first poll of a session also announces VIP (ident 1) and the
+# activity buttons (5_2046) after the ident-10 red points.
+VIP_FRAMES = [(5, 2008, 1), (5, 2046, None)]
+
+
 def _mail_rows(conn, pid):
     return conn.execute("SELECT * FROM mails WHERE player_id = ? ORDER BY id", (pid,)).fetchall()
 
@@ -528,19 +540,19 @@ def test_poll_settles_the_group_mail_at_1805_for_an_online_player(reg, cfg, worl
     got = _mail_rows(conn, pid)
     assert [(m["entry"], m["body"]) for m in got] == [(101500, "3")]
     assert json.loads(got[0]["attachments"]) == [[79, 0, 360]]
-    assert [(s, c, m.ident) for s, c, m in out] == [(5, 2008, 7), (5, 2008, 10)]
+    assert _frames(out) == [(5, 2008, 7), (5, 2008, 10)] + VIP_FRAMES
     row = conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()
     assert int(row["group_mailed"]) == 1
     clock["now"] = SAT_1805 + 60
     out = _poll(reg, handlers, session)
     assert len(_mail_rows(conn, pid)) == 1
-    assert [(s, c, m.ident) for s, c, m in out] == [(5, 2008, 10)]
+    assert _frames(out) == [(5, 2008, 10)]
 
 
 def test_poll_of_a_non_joined_player_loads_nothing(reg, world) -> None:
     conn, pid, handlers, session, clock = world
     clock["now"] = SAT_1805
-    assert [(s, c, m.ident) for s, c, m in _poll(reg, handlers, session)] == [(5, 2008, 10)]
+    assert _frames(_poll(reg, handlers, session)) == [(5, 2008, 10)] + VIP_FRAMES
     assert conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone() is None
     assert conn.execute("SELECT * FROM magic_editions").fetchall() == []
 
@@ -576,9 +588,10 @@ def test_poll_pushes_153_2026_once_after_a_state_change(reg, world) -> None:
     session.data["magic_state"] = 0             # the 153_2001 answer seen at sign-up
     clock["now"] = SAT_1400
     out = _poll(reg, handlers, session)
-    assert [(s, c) for s, c, _m in out] == [(5, 2008), (153, 2026)]
-    assert out[1][2].magic_state == 1
-    out[1][2].SerializeToString()
+    assert _frames(out[:3]) == [(5, 2008, 10)] + VIP_FRAMES
+    assert [(s, c) for s, c, _m in out[3:]] == [(153, 2026)]
+    assert out[3][2].magic_state == 1
+    out[3][2].SerializeToString()
     assert session.data["magic_state"] == 1
     clock["now"] = SAT_1400 + 60
     assert [(s, c) for s, c, _m in _poll(reg, handlers, session)] == [(5, 2008)]
@@ -589,5 +602,38 @@ def test_poll_without_reference_pushes_no_2026(reg, world) -> None:
     answer; no reference yet, so no push the 153_2002 would overwrite."""
     _conn, _pid, handlers, session, clock = world
     clock["now"] = SAT_1400
-    assert [(s, c) for s, c, _m in _poll(reg, handlers, session)] == [(5, 2008)]
+    assert _frames(_poll(reg, handlers, session)) == [(5, 2008, 10)] + VIP_FRAMES
     assert "magic_state" not in session.data
+
+
+# --- Wave 18 B1: VIP and the activity buttons on the city poll ---------------------
+def test_poll_pushes_vip_and_5_2046_once(reg, world) -> None:
+    """Settled 2: 5_2046 must follow QueryMyselfRes, and the city poll always
+    comes later; a second poll with nothing changed pushes neither."""
+    _conn, _pid, handlers, session, _clock = world
+    out = _poll(reg, handlers, session)
+    assert _frames(out) == [(5, 2008, 10)] + VIP_FRAMES
+    assert list(out[1][2].data) == [0.0, 0.0]                  # vip, vip_xp
+    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [(90270, 1), (90060, 0)]
+    out[2][2].SerializeToString()
+    assert _frames(_poll(reg, handlers, session)) == [(5, 2008, 10)]
+
+
+def test_poll_after_spend_pushes_new_vip_xp(reg, settings, cfg) -> None:
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg, diamond=50000)
+    _poll(reg, handlers, session)
+    db.spend(conn, pid, diamond=20000)
+    out = _poll(reg, handlers, session)
+    assert _frames(out) == [(5, 2008, 10), (5, 2008, 1)]
+    # The spend trigger counted 20,000; VIP 1 needs 18,000, VIP 2 45,000. The
+    # buttons are unchanged below VIP 12, so no second 5_2046.
+    assert list(out[1][2].data) == [1.0, 20000.0]              # vip, vip_xp
+    assert int(_player(conn, pid)["vip"]) == 1
+
+
+def test_poll_shows_money_cat_at_vip12(reg, settings, cfg) -> None:
+    _conn, _pid, handlers, session, _clock = _world(settings, cfg, reg, vip=12)
+    out = _poll(reg, handlers, session)
+    assert _frames(out) == [(5, 2008, 10)] + VIP_FRAMES
+    assert list(out[1][2].data) == [12.0, 0.0]
+    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [(90270, 1), (90060, 1)]

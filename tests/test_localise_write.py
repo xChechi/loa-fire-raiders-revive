@@ -268,3 +268,25 @@ def test_mail_subject_label_reads_subject_not_theme():
     from localise.write import KEY_OVERRIDES
 
     assert KEY_OVERRIDES["c00042"] == "Subject:"
+
+
+def test_launch_fund_price_line_leaves_room_for_the_buy_button(tmp_path: Path):
+    # f00371 = "累计充值30元，花费%d钻购买开服基金" is txt1 of OpenFundUI.lua:69-72,
+    # size 20, left-anchored at x 500 of the 1178-wide window; the Buy button
+    # (btnBg.png, 188 wide) is centred 100 past the line's end (:88). The
+    # cached "Total top-up of 30 reached. Spend %d Diamonds to buy the Launch
+    # Fund" (78 characters with 10000) put the line and the button past the
+    # screen (run 33 P4, row 6; frame p5-icon2: 66 characters over 816 units,
+    # about 12.4 per character).
+    from localise.write import KEY_OVERRIDES
+
+    en = KEY_OVERRIDES["f00371"]
+    assert en.count("%") == 1 and "%d" in en
+    assert "30" in en and "Diamonds" in en and "buy" in en
+    shown = en % 10000
+    assert 500 + len(shown) * 12.4 + 100 + 188 / 2 <= 1178 - 60
+    src = tmp_path / "Language_cn.lua"
+    src.write_bytes("Language = {\n    f00371 = [[累计充值30元，花费%d钻购买开服基金]],\n};\n".encode("utf-8"))
+    dst = tmp_path / "Language_en.lua"
+    write_lua(src, dst, Renderer({}, set()))
+    assert f'f00371 = "{en}",' in dst.read_text(encoding="utf-8")
