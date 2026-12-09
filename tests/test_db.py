@@ -1991,3 +1991,122 @@ def test_wave13_world_migrates_without_loss(tmp_path) -> None:
     for table in ("crusade", "crusade_teams"):
         assert conn.execute(f"SELECT * FROM {table}").fetchall() == [], table
     conn.close()
+
+
+# --- Wave 18 A1: VIP exp from every diamond spent (O-W18-1) -------------------
+
+W18_COLUMNS = {
+    "vip_xp": ("INTEGER", "0"), "vip_gift_flags2": ("INTEGER", "0"),
+    "vip_gift_week": ("TEXT", "''"), "vip_gift_flags": ("INTEGER", "0"),
+    "fund_deadline": ("INTEGER", "0"), "fund_bought": ("INTEGER", "0"),
+    "fund_flags": ("INTEGER", "0"), "money_cat_week": ("TEXT", "''"),
+    "money_cat_times": ("INTEGER", "0"),
+}
+
+
+def _w18_player(conn, diamond: int = 1000) -> int:
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("UPDATE players SET diamond = ? WHERE id = ?", (diamond, pid))
+    conn.execute("UPDATE players SET vip_xp = 0 WHERE id = ?", (pid,))
+    conn.commit()
+    return pid
+
+
+def _vip_xp(conn, pid) -> int:
+    return int(conn.execute("SELECT vip_xp FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def test_spend_adds_vip_xp(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = _w18_player(conn)
+    server_db.spend(conn, pid, diamond=250)
+    assert _vip_xp(conn, pid) == 250
+    conn.close()
+
+
+def test_raw_diamond_decrease_adds_vip_xp(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = _w18_player(conn)
+    conn.execute("UPDATE players SET diamond = diamond - ? WHERE id = ?", (40, pid))
+    conn.commit()
+    assert _vip_xp(conn, pid) == 40
+    conn.close()
+
+
+def test_gold_only_spend_adds_nothing(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = _w18_player(conn)
+    conn.execute("UPDATE players SET gold = 500 WHERE id = ?", (pid,))
+    conn.commit()
+    server_db.spend(conn, pid, gold=300)
+    assert _vip_xp(conn, pid) == 0
+    conn.close()
+
+
+def test_diamond_increase_adds_nothing(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = _w18_player(conn)
+    conn.execute("UPDATE players SET diamond = diamond + 900 WHERE id = ?", (pid,))
+    conn.commit()
+    assert _vip_xp(conn, pid) == 0
+    conn.close()
+
+
+def test_rollback_discards_vip_xp(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    pid = _w18_player(conn)
+    server_db.spend(conn, pid, diamond=250, commit=False)
+    assert _vip_xp(conn, pid) == 250
+    conn.rollback()
+    assert _vip_xp(conn, pid) == 0
+    conn.close()
+
+
+def test_connect_twice_keeps_one_trigger(tmp_path) -> None:
+    connect(tmp_path / "player.db").close()
+    conn = connect(tmp_path / "player.db")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'"
+        " AND name = 'players_vip_xp_on_spend'").fetchone()[0] == 1
+    conn.close()
+
+
+def test_plan_a_db_migrates_columns_then_trigger(tmp_path) -> None:
+    """The Wave 18 players columns come through ADDED_COLUMNS only, and a
+    players table that predates them gets vip_xp before the trigger needs it."""
+    added = {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    players_ddl = server_db.SCHEMA.split(
+        "CREATE TABLE IF NOT EXISTS players (", 1)[1].split(");", 1)[0]
+    for name in W18_COLUMNS:
+        assert ("players", name) in added
+        assert f" {name} " not in players_ddl
+    path = tmp_path / "old.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(server_db.PLAN_A_SCHEMA_PROBE)
+    raw.execute("INSERT INTO players (username, nickname, diamond, created_at)"
+                " VALUES ('stefan', 'stefan', 700, '2026-10-01')")
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    cols = _columns(conn, "players")
+    for name, (typ, dflt) in W18_COLUMNS.items():
+        assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+            typ, 1, dflt), name
+    pid = int(conn.execute("SELECT id FROM players").fetchone()[0])
+    assert _vip_xp(conn, pid) == 0
+    server_db.spend(conn, pid, diamond=200)
+    assert _vip_xp(conn, pid) == 200
+    conn.close()
+
+
+def test_flip_cards_table_exists(tmp_path) -> None:
+    conn = connect(tmp_path / "player.db")
+    cols = _columns(conn, "flip_cards")
+    assert list(cols) == ["player_id", "day", "cards", "opened", "refresh_times",
+                          "double_next", "last_idx"]
+    assert cols["player_id"]["pk"] == 1
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    conn.execute("INSERT INTO flip_cards (player_id) VALUES (?)", (pid,))
+    row = conn.execute("SELECT * FROM flip_cards").fetchone()
+    assert tuple(row) == (pid, "", "[]", "[]", 0, 0, 0)
+    conn.close()
