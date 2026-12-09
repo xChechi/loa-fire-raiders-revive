@@ -865,6 +865,33 @@ PATCHES: tuple[Patch, ...] = (
             f'\t\t\tlocal specialNum = {row}["arg"..(i-1)]*{row}.show_ratio\n',
             f'\t\t\tlocal specialNum = math.floor({row}["arg"..(i-1)]*{row}.show_ratio + 0.5)\n')
       for name, row in (("BanneretItemTip", "self.data"), ("BanneretAdvancePanel", "laterInfo"))],
+    # 44. DataManager:getVipExp (:808-817) reads vip_info row 10090, which is
+    #     0 for VIP 0-7 in stock, so the VIP page's "Top up: N" and its bar
+    #     (RechargeUpPanel.lua:62, getVipExp(vip + 1)) read 0. The server's
+    #     ladder is O-W18-2, server.modules.vip.VIP_EXP (9,000 x sign-in day);
+    #     w18[n] is the exp VIP n needs, written from those literal values
+    #     (tests/test_build_assets.py checks they match). VIP 0 and anything
+    #     past VIP 23 fall through to the stock row. Run 33 checks the page.
+    Patch("scripts/app/game/manager/DataManager.lua",
+          '  return tonumber( vipInfo["vip" .. vipLevel] )\n',
+          "  local w18 = {18000, 45000, 81000, 144000, 216000, 297000, 387000, "
+          "495000, 612000, 738000, 873000, 1017000, 1170000, 1332000, 1503000, "
+          "1683000, 1872000, 2070000, 2277000, 2493000, 2718000, 2952000, 3195000}\n"
+          '  return w18[toint(vipLevel)] or tonumber( vipInfo["vip" .. vipLevel] )\n'),
+    # 45. RechargeUI: the VIP window is view-only (O-W18-5): there is no
+    #     payment, so the recharge list (addList, the g_sdkManager:pay
+    #     buttons, :309-311) is never built and every opener gets the
+    #     privilege pages. A caller's data.isView still overrides (:138-140);
+    #     the stock openers pass true or nothing. Run 33 checks the window.
+    Patch("scripts/app/game/view/ui/RechargeUI.lua",
+          "    self.isView = false\n",
+          "    self.isView = true\n"),
+    # 46. RechargeUpPanel: the "Privileges" button (z00601) switches between
+    #     the privilege pages and the recharge list (RechargeUI.lua:552-564);
+    #     with no list to show (O-W18-5, patch 45) it is hidden. Run 33.
+    Patch("scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
+          "    self.btn_chakan:setVisible(true)\n",
+          "    self.btn_chakan:setVisible(false)\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

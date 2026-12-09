@@ -41,6 +41,8 @@ TOUCHED = (
     "scripts/app/GameGlobal.lua",
     "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretItemTip.lua",
     "scripts/app/game/view/ui/sociaty/sociatyBanneret/BanneretAdvancePanel.lua",
+    "scripts/app/game/view/ui/RechargeUI.lua",
+    "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua",
 )
 
 
@@ -816,3 +818,60 @@ def test_patch43_nobility_tip_rounds_the_shown_value(assets: Path, rel: str, row
     assert f'local specialNum = {row}["arg"..(i-1)]*{row}.show_ratio\n' not in text
     # the value still goes through des1's own %d
     assert f"vipItemTxt = string.format({row}.des1,specialNum)" in text
+
+
+def test_patch44_ladder_equals_vip_module(assets: Path) -> None:
+    import re
+
+    from server.modules.vip import VIP_EXP
+
+    rel = "scripts/app/game/manager/DataManager.lua"
+    anchor = '  return tonumber( vipInfo["vip" .. vipLevel] )\n'
+    patch44 = [p for p in PATCHES if p.relpath == rel and p.old == anchor]
+    assert len(patch44) == 1
+    # the Lua table the VIP page reads is the server's O-W18-2 ladder:
+    # w18[n] is the exp VIP n needs (RechargeUpPanel.lua:62 asks for vip + 1)
+    table = re.search(r"local w18 = \{([^}]*)\}", patch44[0].new)
+    assert table is not None
+    assert tuple(int(v) for v in table.group(1).split(",")) == VIP_EXP
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    dm = (assets / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+    # VIP 0 (and anything past the ladder) falls through to stock row 10090
+    assert ('  return w18[toint(vipLevel)] or tonumber( vipInfo["vip" .. vipLevel] )\n'
+            in dm)
+    assert dm.count("local w18 = {") == 1
+
+
+def test_patch45_46_view_only(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    ui = (assets / "scripts/app/game/view/ui/RechargeUI.lua").read_text(
+        encoding="utf-8").replace("\r\n", "\n")
+    # every opener gets the privilege pages; addList (the g_sdkManager:pay
+    # list) is built only when isView is false
+    assert "    self.isView = true\n" in ui
+    assert "    self.isView = false\n" not in ui
+    assert "    if self.isView == false then\n      self:addList()\n" in ui
+    # a caller's data.isView still overrides, as stock
+    assert "      self.isView = data.isView\n" in ui
+    up = (assets / "scripts/app/game/view/ui/recharge/RechargeUpPanel.lua").read_text(
+        encoding="utf-8").replace("\r\n", "\n")
+    # no switch from the privilege pages to the recharge list
+    assert "    self.btn_chakan:setVisible(false)\n" in up
+    assert "self.btn_chakan:setVisible(true)" not in up
+
+
+def test_patch45_anchor_once_in_the_english_overlay() -> None:
+    # The English overlay ships its own RechargeUI.lua (CRLF), and the
+    # patches apply on top of it; data/ is gitignored, so this skips in a
+    # worktree and runs in the main tree.
+    en = Path("data/en/assets/scripts/app/game/view/ui/RechargeUI.lua")
+    if not en.is_file():
+        pytest.skip("data/en overlay absent")
+    text = en.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    patch45 = [p for p in PATCHES if p.relpath == "scripts/app/game/view/ui/RechargeUI.lua"]
+    assert len(patch45) == 1
+    assert text.count(patch45[0].old) == 1
+
+
+def test_patch_count_is_57() -> None:
+    assert len(PATCHES) == 57
