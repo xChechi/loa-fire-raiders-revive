@@ -865,6 +865,19 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       then 334101 (B5); `BugReportReq` encodes once `attachments` is a table, and the frame reaches the server
       (patch 42 = that one fix). **New:** the Hall of Merit tip panel never opens in the English client (level 4
       `des1` `'Discount: Pay %d0%'` raises `BanneretItemTip.lua:75`), a `data/en` fix outside Wave 17's file sets.
+      **Wave 17 status 09-12-2026 (ACC-W17, run 32, `docs/dev-loop.md` §7; export of `b159ce7`, C1's APK
+      `patched` 54, `lastUpdateTime 2026-12-09 11:33:14`; `data/en` regenerated with B9's overrides;
+      `data/player.db` SHA-1 unchanged):** 16 of 19 rows PASS: nobility stats in the panel and the fight, real
+      power on five screens, the donation's live re-push, 10 discounted store-1 cells, hero-trial and gold-trial
+      shares, the 70 s timer, slot 11 and +5 % exp, lunch 95 and the 20070 gift, "Spend 400 … 3/3", crusade bots
+      that attack, rank and settle a lost round by mail, boss tier and donation stamina 220 / 260 over the cap,
+      the error log with its dedupe and summary, the Peak Shop, the Hall tips (level 4 "Pay 90%", level 16 in
+      Chinese order, level 26 "+10 / +20 sec" in the tip and the level-up panel). Row 7 (goddess free chest) is
+      not observable: the stock free drops pay only item 1900. **Open from run 32:** row 13 FAILS, the level-72
+      copy places 59th of 128 and misses the top-32 knock-out (`magic.py:284-290` lead ranks or the bot power by
+      rank; TODO 659 stays open); 49 `LUA ERROR` in one capture after input this run did not send
+      (48 × `TaskBaseCell.lua:211` in a claim burst, not reproduced; 1 × `RoleSkillRender.lua:240` on level-300
+      heroes). Box closures wait for C3. Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
