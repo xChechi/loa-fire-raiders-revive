@@ -986,3 +986,78 @@ def test_query_myself_sends_crusade_point(reg, cfg, row) -> None:
     parsed = reg.message_class("QueryMyselfRes")()
     parsed.ParseFromString(res.SerializeToString())
     assert parsed.player.crusade_point == 3075
+
+
+# --- Wave 18 B1: VIP, VIP exp and the launch-fund fields at login --------------------
+def _query_myself(reg, settings, conn, cfg):
+    from server.net.server import Session
+    handlers = player.handlers(reg, settings, conn, cfg)
+    res = handlers[(5, 2005)](Session(writer=None, peer="t", bound_port=0),
+                              reg.message_class("QueryMyselfReq")())
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    return parsed
+
+
+def test_query_myself_sends_vip_xp_and_gift_flags2(reg, settings, cfg, row) -> None:
+    """ClientPlayer vip_xp (30) and vip_gift_flags2 (70): field 70 always goes
+    out, because a nil one reads every value pack as bought (ClientPlayer.lua:829-840)."""
+    conn, r = row
+    fresh = _query_myself(reg, settings, conn, cfg).player
+    assert fresh.vip_xp == 0
+    assert fresh.HasField("vip_gift_flags2") and fresh.vip_gift_flags2 == 0
+    conn.execute("UPDATE players SET vip_xp = 9000, vip_gift_flags2 = 6 WHERE id = ?",
+                 (int(r["id"]),))
+    conn.commit()
+    res = _query_myself(reg, settings, conn, cfg).player
+    assert (res.vip_xp, res.vip_gift_flags2) == (9000, 6)
+
+
+def test_query_myself_settles_vip_from_vip_xp(reg, settings, cfg, row) -> None:
+    conn, r = row
+    conn.execute("UPDATE players SET vip = 0, vip_xp = 45000 WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    res = _query_myself(reg, settings, conn, cfg)
+    assert (res.player.vip, res.player.vip_xp) == (2, 45000)
+    assert int(find_player(conn, "stefan")["vip"]) == 2
+
+
+def test_query_myself_keeps_a_higher_stored_vip(reg, settings, cfg, row) -> None:
+    conn, r = row
+    conn.execute("UPDATE players SET vip = 12, vip_xp = 45000 WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    assert _query_myself(reg, settings, conn, cfg).player.vip == 12
+    assert int(find_player(conn, "stefan")["vip"]) == 12
+
+
+def test_query_myself_fund_fields_first_login(reg, cfg, row) -> None:
+    """O-W18-7: the first Wave 18 login stamps a 30-day purchase window
+    (OPEN_SERVER_VALID_DAYS); fields 51, 52, 53 and 55 all go out."""
+    from datetime import datetime
+
+    conn, r = row
+    now = int(datetime(2026, 12, 9, 12, 0).timestamp())
+    res = player.build_query_myself_res(reg, cfg, conn, r, now=now)
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    p = parsed.player
+    for name in ("open_server_buy", "open_server_end", "open_server_prize_flags",
+                 "open_server_deadline"):
+        assert p.HasField(name), name
+    assert p.open_server_deadline == now + 30 * 86400
+    assert int(find_player(conn, "stefan")["fund_deadline"]) == now + 30 * 86400
+    assert (p.open_server_buy, p.open_server_end, p.open_server_prize_flags) == (False, False, 0)
+    again = player.build_query_myself_res(reg, cfg, conn, find_player(conn, "stefan"),
+                                          now=now + 86400)
+    assert again.player.open_server_deadline == now + 30 * 86400
+
+
+def test_query_myself_fund_end_after_deadline_unbought(reg, cfg, row) -> None:
+    from datetime import datetime
+
+    conn, r = row
+    now = int(datetime(2026, 12, 9, 12, 0).timestamp())
+    conn.execute("UPDATE players SET fund_deadline = ? WHERE id = ?", (now - 1, int(r["id"])))
+    conn.commit()
+    p = player.build_query_myself_res(reg, cfg, conn, r, now=now).player
+    assert (p.open_server_buy, p.open_server_end, p.open_server_deadline) == (False, True, now - 1)

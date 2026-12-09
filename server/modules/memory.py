@@ -161,7 +161,7 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import carnival, drops, hero, item, magic, mystery, notify
+from server.modules import carnival, drops, hero, item, magic, mystery, notify, vip
 from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -909,6 +909,11 @@ def handlers(
             if seven is not None:
                 points[SLOT_CARNIVAL] = seven
         notify.red_points(registry, session, refer, points)
+        if row is not None:
+            # Wave 18 B1: ident 1 {vip, vip_xp} and 5_2046 (the flip-card and
+            # money-cat buttons) on change; the first poll follows
+            # QueryMyselfRes, which resets activity_function (settled 2).
+            vip.sync(registry, cfg, conn, session, int(row["id"]))
         magic.state_push(registry, cfg, session, now_of())
         return None
 
