@@ -903,6 +903,8 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("players", "fund_flags", "INTEGER NOT NULL DEFAULT 0"),        # bit i = open_server_prize row i+1 claimed
     ("players", "money_cat_week", "TEXT NOT NULL DEFAULT ''"),      # ISO Monday of money_cat_times (O-W18-8)
     ("players", "money_cat_times", "INTEGER NOT NULL DEFAULT 0"),   # spins used that week
+    # Wave 19 B2
+    ("players", "mystery_bought", "INTEGER NOT NULL DEFAULT 0"),  # store 2 bought for store_info(2).buy_cost (O-W19-2; ClientPlayer.buy_store)
 )
 
 # Wave 18 A1, O-W18-1: every diamond decrease is a spend and counts 1:1 as VIP
