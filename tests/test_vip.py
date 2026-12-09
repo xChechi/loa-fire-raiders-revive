@@ -105,6 +105,56 @@ def test_voucher_xp_unknown_price_raises(cfg) -> None:
         vip.voucher_xp(cfg, item)
 
 
+@pytest.mark.parametrize("arg0", ["30.9", "inf", "nan", "", None])
+def test_voucher_xp_bad_price_raises_keyerror(cfg, arg0) -> None:
+    item = dict(cfg.item(30000154))
+    item["arg0"] = arg0
+    with pytest.raises(KeyError, match="30000154"):
+        vip.voucher_xp(cfg, item)
+
+
+class _FakeCursor:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def fetchall(self):
+        return self._rows
+
+
+class _FakeMallCfg:
+    """A config whose mall answers one type-9 row with the given xp."""
+
+    def __init__(self, xp):
+        self._xp = xp
+
+    def conn(self, name):
+        assert name == "mall"
+        return self
+
+    def execute(self, _sql, _params):
+        return _FakeCursor([{"entry": 100997, "xp": self._xp}])
+
+
+@pytest.mark.parametrize("xp", [None, "", "None", "9000.5"])
+def test_voucher_xp_bad_mall_xp_raises_keyerror(cfg, xp) -> None:
+    with pytest.raises(KeyError, match="30000154"):
+        vip.voucher_xp(_FakeMallCfg(xp), cfg.item(30000154))
+
+
+class _FakeVipCfg:
+    def __init__(self, value):
+        self._value = value
+
+    def vip_value(self, entry, vip_level):
+        return self._value
+
+
+@pytest.mark.parametrize("value", [None, "None", "", "x"])
+def test_function_states_bad_spins_raise_keyerror(value) -> None:
+    with pytest.raises(KeyError, match=str(vip.MONEY_CAT_SPINS)):
+        vip.function_states(_FakeVipCfg(value), 12)
+
+
 def test_function_states_money_cat_from_vip12(cfg) -> None:
     assert vip.function_states(cfg, 11) == ((vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 0))
     assert vip.function_states(cfg, 12) == ((vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 1))
@@ -173,6 +223,23 @@ def test_reset_helpers_hold_across_a_dst_change(thursday) -> None:
     sat = datetime(thursday.year, thursday.month, thursday.day + 2, 12).timestamp()
     day = _local(vip.next_day_epoch(5, sat))
     assert (day.date(), day.hour) == (thursday + timedelta(days=3), 5)
+
+
+@pytest.mark.parametrize("now, expected", [
+    # Spring 28-03-2027: 03:00 -> 04:00, so 05:30 local is only 4.5 h past
+    # midnight in real time; epoch - 5 h lands on Saturday.
+    (datetime(2027, 3, 28, 5, 30), datetime(2027, 3, 29, 5, 0)),
+    # Autumn 31-10-2027: 04:00 -> 03:00, so 04:30 local is 5.5 h past midnight
+    # in real time; epoch - 5 h lands on Sunday.
+    (datetime(2027, 10, 31, 4, 30), datetime(2027, 10, 31, 5, 0)),
+])
+def test_next_day_epoch_in_the_dst_hour(now, expected) -> None:
+    """Probes the hour where epoch arithmetic and the wall clock disagree; on a
+    zone without DST it still passes but proves less."""
+    ts = now.timestamp()
+    nxt = vip.next_day_epoch(5, ts)
+    assert ts < nxt < ts + 24 * 3600
+    assert _local(nxt) == expected
 
 
 def test_module_imports_in_a_fresh_interpreter() -> None:

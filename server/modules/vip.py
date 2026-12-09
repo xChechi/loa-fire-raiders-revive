@@ -81,8 +81,10 @@ def next_week_epoch(now: float) -> int:
 
 
 def next_day_epoch(hour: int, now: float) -> int:
-    """The next `hour`:00 local after `now`: when db.day_key(hour) turns."""
-    day = date.fromisoformat(db.day_key(hour, now))
+    """The next `hour`:00 local after `now`. The day is taken from the local
+    wall clock, not from epoch - hour x 3600 (db.day_key), which is an hour off
+    in the DST-change hour."""
+    day = (datetime.fromtimestamp(now) - timedelta(hours=int(hour))).date()
     return _at(day + timedelta(days=1), hour)
 
 
@@ -122,7 +124,10 @@ def voucher_xp(cfg: Config, item_row) -> int:
     type-9 mall row whose price is the voucher's arg0 (rule 1: fail loud)."""
     entry = item_row["entry"]
     try:
-        price = int(float(item_row["arg0"]))
+        value = float(item_row["arg0"])
+        if not value.is_integer():  # also rejects inf and nan
+            raise ValueError("not a whole number")
+        price = int(value)
     except (TypeError, ValueError) as exc:
         raise KeyError(f"voucher item {entry}: arg0 {item_row['arg0']!r} is not a price") from exc
     rows = cfg.conn("mall").execute(
@@ -134,7 +139,12 @@ def voucher_xp(cfg: Config, item_row) -> int:
             f"voucher item {entry}: {len(rows)} mall rows of type"
             f" {RECHARGE_MALL_TYPE} at price {price}, need exactly 1"
         )
-    return int(rows[0]["xp"])
+    try:
+        return int(rows[0]["xp"])
+    except (TypeError, ValueError) as exc:
+        raise KeyError(
+            f"voucher item {entry}: mall {rows[0]['entry']} xp {rows[0]['xp']!r} is not a number"
+        ) from exc
 
 
 def function_states(cfg: Config, vip: int) -> tuple[tuple[int, int], ...]:
@@ -143,7 +153,11 @@ def function_states(cfg: Config, vip: int) -> tuple[tuple[int, int], ...]:
     spins = cfg.vip_value(MONEY_CAT_SPINS, vip)
     if spins is None:
         raise KeyError(f"vip_info {MONEY_CAT_SPINS} missing")
-    return ((FUNCTION_FLIP, 1), (FUNCTION_MONEY_CAT, int(int(spins) > 0)))
+    try:
+        count = int(spins)  # a NULL column reads back as "None" (Config.vip_value)
+    except (TypeError, ValueError) as exc:
+        raise KeyError(f"vip_info {MONEY_CAT_SPINS} vip{int(vip)}: {spins!r} is not a number") from exc
+    return ((FUNCTION_FLIP, 1), (FUNCTION_MONEY_CAT, int(count > 0)))
 
 
 def announce(registry: Registry, cfg: Config, session: Session, vip: int, xp: int) -> None:
