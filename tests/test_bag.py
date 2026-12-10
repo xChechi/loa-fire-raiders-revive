@@ -242,6 +242,43 @@ def test_item_buy_short_or_unconfigured_changes_nothing(reg, world) -> None:
     assert session.outbox == []
 
 
+# Wave 20 B2: Card Master tickets, category 77 refer 0 (ClientPlayer.COST_CARD_TYPE),
+# item_buy_info (77, 0) rate 100; the buy panel sends 5_2933 {prize {77, 0, n}}.
+
+def _buy_tickets(handlers, session, reg, amount):
+    req = reg.message_class("ItemBuyReq")()
+    req.prize.category, req.prize.refer, req.prize.amount = 77, 0, amount
+    res = handlers[(5, 2933)](session, req)
+    res.SerializeToString()
+    return res
+
+
+def test_item_buy_card_tickets_category_77_at_rate_100(reg, world) -> None:
+    conn, pid, handlers, session = world
+    res = _buy_tickets(handlers, session, reg, 3)
+    assert res.ListFields() == []
+    row = _player(conn, pid)
+    assert (int(row["diamond"]), int(row["card_master_gacha"])) == (18888 - 300, 3)
+    assert int(row["vip_xp"]) == 300   # a diamond spend (O-W20-14)
+    assert _items(conn, pid) == {}
+    notes = _notes(session, 1)
+    # diamond (field 9) before card_master_gacha (field 38), PLAYER_FIELDS order.
+    assert list(notes[0].data) == [18888.0 - 300, 3.0]
+    assert any(list(m.data) == [0.0, 300.0] for m in notes[1:])   # vip.announce {vip, vip_xp}
+
+
+def test_item_buy_category_77_short_changes_nothing(reg, world) -> None:
+    conn, pid, handlers, session = world
+    conn.execute("UPDATE players SET diamond = 299 WHERE id = ?", (pid,))
+    conn.commit()
+    xp = int(_player(conn, pid)["vip_xp"])   # the trigger counted the drop above
+    for amount in (3, 0):
+        _buy_tickets(handlers, session, reg, amount)
+    row = _player(conn, pid)
+    assert (int(row["diamond"]), int(row["card_master_gacha"]), int(row["vip_xp"])) == (299, 0, xp)
+    assert session.outbox == []
+
+
 def test_bag_no_longer_answers_2139(reg, world) -> None:
     """5_2139 moved to server/modules/train.py (Wave 2 A4)."""
     _conn, _pid, handlers, _session = world

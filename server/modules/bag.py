@@ -44,8 +44,15 @@ Using. The bag shows a "use" button per item_info.class (BagLeftPanel.lua:
 Item purchase (ItemBuyPanel.lua:89-112,158-171): the client prices an item at
 item_buy_info.rate diamonds per unit, matched on (category, refer). ItemBuyRes
 has no fields, so this handler cannot refuse: a short balance, an unknown
-(category, refer) or a category other than 20 (item) changes nothing and is
-logged at WARNING.
+(category, refer) or a category other than 20 (item) and 77 changes nothing
+and is logged at WARNING.
+
+Card Master tickets (Wave 20 B2, O-W20-6): category 77 refer 0
+(ClientPlayer.COST_CARD_TYPE) is what the Card Master buy panel sends
+(normalShop/ItemBuyPanel.lua:98-112, 141-144). The ticket count is
+players.card_master_gacha, bought at item_buy_info (77, 0).rate diamonds each
+in one transaction with vip.settle (a diamond spend, O-W20-14), then pushed as
+ident 1 {diamond, card_master_gacha} and vip.announce.
 """
 
 from __future__ import annotations
@@ -72,6 +79,7 @@ CLASS_RECHARGE_VOUCHER = 97  # item_info class 97 充值道具 (O-W18-1)
 CLASS_JUNK = 90          # AllShopUI.lua:1108 "class==90"
 CATEGORY_PLAYER_XP = 11  # ClientPlayer.PLAYER_EXP_TYPE
 CATEGORY_ITEM = 20       # ClientPlayer.ITEM_TYPE
+CATEGORY_CARD_TICKET = 77  # ClientPlayer.COST_CARD_TYPE, card_master_gacha (Wave 20 B2)
 
 
 def handlers(
@@ -216,11 +224,18 @@ def handlers(
         pid = int(_player(session)["id"])
         category, refer = int(req.prize.category), int(req.prize.refer)
         amount = int(req.prize.amount)
-        row = cfg.item_buy(refer)
-        if row is None or int(row["category"]) != category:
+        # Wave 20 B2: matched on (category, refer); cfg.item_buy matches on refer
+        # only, which finds the category-85 row for refer 0.
+        row = cfg.conn("item_buy_info").execute(
+            "SELECT * FROM item_buy_info WHERE category = ? AND refer = ?",
+            (category, refer),
+        ).fetchone()
+        if row is None:
             log.warning("item purchase by player %d of category %d refer %d: not in"
                         " item_buy_info, nothing changed", pid, category, refer)
             return _res(name)
+        if category == CATEGORY_CARD_TICKET and refer == 0:
+            return _buy_card_tickets(session, name, pid, amount, int(row["rate"]))
         if category != CATEGORY_ITEM or cfg.item(refer) is None or amount <= 0:
             log.warning("item purchase by player %d of category %d refer %d x%d:"
                         " not supported, nothing changed", pid, category, refer, amount)
@@ -236,6 +251,34 @@ def handlers(
         notify.items_changed(registry, session, [(refer, new_amount)])
         notify.player_changed(registry, session, {"diamond": int(_fresh(pid)["diamond"])})
         log.info("player %d bought %dx %d for %d diamonds", pid, amount, refer, cost)
+        return _res(name)
+
+    def _buy_card_tickets(session: Session, name: str, pid: int, amount: int, rate: int):
+        cost = rate * amount
+        if amount <= 0 or int(_fresh(pid)["diamond"]) < cost:
+            log.warning("card ticket purchase by player %d of %d needs %d diamonds"
+                        " (327938 钻石不足, ItemBuyRes cannot carry it), nothing"
+                        " changed", pid, amount, cost)
+            return _res(name)
+        mark = len(session.outbox)
+        try:
+            db.spend(conn, pid, diamond=cost, commit=False)
+            conn.execute(
+                "UPDATE players SET card_master_gacha = card_master_gacha + ? WHERE id = ?",
+                (amount, pid))
+            level, total = vip.settle(conn, pid, commit=False)
+            fresh = _fresh(pid)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            del session.outbox[mark:]
+            raise
+        notify.player_changed(registry, session, {
+            "card_master_gacha": int(fresh["card_master_gacha"]),
+            "diamond": int(fresh["diamond"]),
+        })
+        vip.announce(registry, cfg, session, level, total)
+        log.info("player %d bought %d card tickets for %d diamonds", pid, amount, cost)
         return _res(name)
 
     return {
