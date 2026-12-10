@@ -945,6 +945,25 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             run 34, not in a run table; whether a second buy above VIP 12 is refused was not checked here.
       - [ ] **O-W18-12 follow-ups (newly reachable with VIP, not built):** nobility effects 6 and 7
             (O-W17-3, `buy.py`), "keep the merchant" `5_2133` (VIP 14), mystic divination (VIP 16/21).
+      **Wave 19 status 10-12-2026 (probe run 35a 09-12-2026 and ACC-W19 run 35, `docs/dev-loop.md` §7; export of
+      `9ac3a91`, 380 handlers; no APK, `patched` 60, run 34's install `lastUpdateTime 2026-12-09 15:37:09`;
+      `data/player.db` SHA-1 unchanged):** 10 of 11 rows PASS. Nobility 11 shows and pays 170 stamina on the first
+      buy (VIP 4: the first two), then 150; nobility 12's 点金 preview 109560 in green equals the payment at crit 1,
+      the next is unbonused, and a four-buy at VIP 5 pays exactly the per-purchase formula (519,155, `fc35.py`: the
+      client has no multi-buy below VIP 11). Keep the merchant at VIP 14: PurchasePanel "VIP14 … 6880", −6,880
+      diamonds, `vip_xp` +6,880, `mystery_bought` 1, the shop opens and is still there after a relaunch; 329987 on a
+      second buy, 327951 at VIP 13, 327938 short of diamonds. Divination: card 3 shows three daily heroes and the
+      week hero from VIP 7 (tips on a long press), "Unlocks at VIP21" below 21 with a ticket and 327951 on the server;
+      at VIP 21 a draw takes one ticket and pays six prizes (soul stones of today's heroes), the third Again 327942;
+      the ticket buys for 5,888 with `vip_xp` +5,888. Weekly VIP 12/13 packs stay "Purchased" on reopen (P3, no patch
+      50). Server `ERROR` 0, logcat `LUA ERROR` 0. **Open from run 35:**
+      - [ ] **Row 9 FAILS: the peak knock-out header and the match view disagree after a stronger line-up.** The
+            report's `fightAbility` is the capped stored power (O-W19-10; 34110 for team 3), the match view sums the
+            live unit rows in `rec["units"]` (39618) (`magic.py` `save_bouts` / `_resolve_ko`;
+            `C:/tmp/loa-run35/peak-header.txt`). Equal when nothing changed after formation (run 34).
+      - [ ] **Run 35 finding 2:** one `5_2133` was lost to a client-side socket drop on the shifted clock (the
+            retry was answered); not reproduced.
+      Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
