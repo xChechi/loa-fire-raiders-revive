@@ -634,3 +634,20 @@ def test_roll_season_mails_the_group_prize_once(reg, conn, cfg, pid, monkeypatch
     assert len(_mails(conn, pid, magic.MAIL_GROUP)) == 1
     assert magicgroup.roll_season(reg, conn, cfg, pid, at(5, 18, 30)) == 0
     assert len(_mails(conn, pid)) == 1
+
+
+def test_load_pushes_diamond_after_an_auto_inspire(reg, hs, session, conn, pid, cfg, clock,
+                                                   monkeypatch, template):
+    # O-W20-10: the handler's load bought the morale; the client hears the new balance.
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    conn.execute("UPDATE players SET diamond = 31000 WHERE id = ?", (pid,))
+    _set(conn, pid, auto_inspire=1)
+    clock.t = at(5, 18, 5)
+    _call(reg, hs, session, (153, 2003))
+    assert session.reply_status == 0
+    assert _row(conn, pid)["morale"] == 100
+    diamonds = [m for svc, cmd, m in session.outbox
+                if (svc, cmd) == (5, 2008) and m.ident == notify.IDENT_PLAYER]
+    assert [list(m.data) for m in diamonds] == [[1000.0]]
