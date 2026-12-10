@@ -985,6 +985,57 @@ def test_group_report_header_equals_the_entrant_power(reg, cfg, conn, pid, monke
         assert _header_powers(reg, conn, m["reports"]) == list(me["power"])
 
 
+def _own_ko(reg, cfg, conn, pid, ed):
+    """(the player's first knock-out record, the match view's per-team sums of
+    the player's unit abilities)."""
+    ko = _ko(ed)
+    k, i = ko["own"][0]
+    rec = ko["matches"][k][i]
+    row = conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()
+    rep = magic.ko_report(reg, cfg, pid, row, ed, k, i)
+    side = rep.attacker_team if rec["a"] == 0 else rep.defender_team
+    return rec, [sum(int(u.ability) for u in side[7 * t:7 * t + 7]) for t in range(3)]
+
+
+def _powered(template, each):
+    return [{**u, "power": each} for u in json.loads(json.dumps(template))]
+
+
+def test_knockout_unit_rows_sum_to_the_decided_power(reg, cfg, conn, pid, monkeypatch,
+                                                     template):
+    # Run 35 row 9: a line-up refilled after the formation is decided on the
+    # frozen power; its stored unit rows (the match view) sum to that power.
+    tpl = _powered(template, 100_003)
+    assert sum(u["power"] for u in tpl) > 200_000
+    power = {"now": 200_000}
+    fixed(monkeypatch, tpl, self_power=lambda teams: power["now"])
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    power["now"] = 10**9
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    rec, view = _own_ko(reg, cfg, conn, pid, ed)
+    assert rec["power"] == [200_000] * 3
+    assert [sum(u["power"] for u in t) for t in rec["units"]] == [200_000] * 3
+    assert view == [200_000] * 3
+    for t in rec["units"]:
+        assert max(u["power"] for u in t) - min(u["power"] for u in t) <= 1
+    assert _header_powers(reg, conn, rec["reports"]) == [200_000] * 3
+
+
+def test_knockout_unit_rows_untouched_when_not_capped(reg, cfg, conn, pid, monkeypatch,
+                                                      template):
+    # Live power at or below the frozen one: the unit rows stay as they are.
+    tpl = _powered(template, 30_001)
+    fixed(monkeypatch, tpl, self_power=lambda teams: 200_000)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    rec, view = _own_ko(reg, cfg, conn, pid, ed)
+    assert rec["power"] == [200_000] * 3
+    assert rec["units"] == magic._strip({"teams": [tpl] * 3})["teams"]
+    assert view == [sum(u["power"] for u in tpl)] * 3
+
+
 def test_fit_bots_never_raises_a_bot(reg, cfg, template):
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}

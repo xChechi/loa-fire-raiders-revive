@@ -568,6 +568,23 @@ def save_bouts(registry: Registry, conn: sqlite3.Connection, pid: int, me: dict,
     return out
 
 
+def _rows_cut_to(team: list, target: int) -> list[dict]:
+    """A team's unit rows with "power" scaled down so they sum to `target`
+    exactly (remainder to the largest fractions, then row order); rows that
+    already sum to `target` or less are returned as they are. Fight bytes
+    are kept."""
+    total = sum(int(u["power"]) for u in team)
+    if total <= int(target):
+        return team
+    shares = [int(u["power"]) * int(target) // total for u in team]
+    rest = int(target) - sum(shares)
+    order = sorted(range(len(team)),
+                   key=lambda i: (-(int(team[i]["power"]) * int(target) % total), i))
+    for i in order[:rest]:
+        shares[i] += 1
+    return [{**u, "power": s} for u, s in zip(team, shares)]
+
+
 def _strip(entrant: dict) -> dict:
     return {**entrant, "teams": [[{k: v for k, v in u.items() if k != "fight"} for u in t]
                                  for t in entrant["teams"]]}
@@ -880,9 +897,12 @@ def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
         if "me" not in live:
             now_me = _entrant(registry, cfg, conn, pid, 0, {},
                               teams=_teams(row["lineup"] or row["signed"]))
-            # O-W18-14: never above the power the bots were fitted to at form
-            live["me"] = {**now_me, "power": [min(int(p), int(f)) for p, f
-                                              in zip(now_me["power"], e["power"])]}
+            # O-W18-14: never above the power the bots were fitted to at form;
+            # a capped team's unit rows are cut to sum to that power (run 35)
+            power = [min(int(p), int(f)) for p, f in zip(now_me["power"], e["power"])]
+            teams = [_rows_cut_to(t, f) if int(p) > f else t
+                     for t, p, f in zip(now_me["teams"], now_me["power"], power)]
+            live["me"] = {**now_me, "power": power, "teams": teams}
         me = live["me"]
         return me, me["teams"], me["power"], int(row["morale"])
 
