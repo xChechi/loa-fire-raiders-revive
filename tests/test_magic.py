@@ -1047,9 +1047,11 @@ def test_fit_bots_never_raises_a_bot(reg, cfg, template):
     assert out[2]["power"] == [cap, 50, cap]
     assert out[2]["teams"][1] == team
     f = cap / 500
-    assert [u["power"] for u in out[2]["teams"][0]] == [round(u["power"] * f) for u in team]
+    # O-W20-11: the cut rows sum to the cap (largest remainder); the fight
+    # bytes keep the stats cut by f
+    assert sum(u["power"] for u in out[2]["teams"][0]) == cap
     units = magic._parse_units(reg, out[2]["teams"][0])
-    assert [int(u.ability) for u in units] == [u["power"] for u in out[2]["teams"][0]]
+    assert [int(u.ability) for u in units] == [round(u["power"] * f) for u in team]
     # the floor: 0.8 x the field median (50) = 40, above a 10-power player's cap
     low = magic.fit_bots(reg, cfg, [{**me, "power": [10, 10, 10]}, weak, strong])
     assert low[1]["power"] == [40, 40, 40] and low[2]["power"] == [40, 40, 40]
@@ -1264,3 +1266,28 @@ def test_failed_auto_inspire_rolls_back_the_load(reg, cfg, conn, pid, monkeypatc
     assert _diamond(conn, pid) == 30_000
     assert dict(_row(conn, pid)) == row_before and _ed(conn, pid)["ko"] == before
     assert _count(conn, "fight_reports") == 45 and _mails(conn, pid) == []
+
+
+# -- peak unit sums (O-W20-11) ----------------------------------------------------
+
+
+def test_formed_unit_rows_sum_to_the_team_power(reg, cfg, conn, pid):
+    cache = {}
+    me = magic._entrant(reg, cfg, conn, pid, 0, cache,
+                        teams=magic._teams(json.dumps(_lineup(cfg))))
+    bot = magic._entrant(reg, cfg, conn, pid, 1000, cache)
+    for e in (me, bot):
+        assert [sum(u["power"] for u in t) for t in e["teams"]] == e["power"]
+
+
+def test_fitted_bot_rows_sum_to_the_capped_power(reg, cfg, template):
+    team = json.loads(json.dumps(template))
+    natural = sum(u["power"] for u in team)
+    s = bots.scale(cfg, 1000)
+    for share in (0.85, 0.87, 0.9, 0.93, 0.97):
+        me = {"rank": 0, "power": [round(natural * share / s)] * 3, "teams": [team] * 3}
+        bot = {"rank": 1000, "power": [natural] * 3, "teams": [team] * 3}
+        out = magic.fit_bots(reg, cfg, [me, bot])
+        cap = round(me["power"][0] * s)
+        assert cap < natural and out[1]["power"] == [cap] * 3
+        assert [sum(u["power"] for u in t) for t in out[1]["teams"]] == [cap] * 3, share

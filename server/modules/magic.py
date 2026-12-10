@@ -380,8 +380,9 @@ def _entrant(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int
         lead = team_bots[0]
         head = {"name": lead.nickname, "level": int(lead.level), "avatar": int(lead.avatar),
                 "avatar_type": int(lead.avatar_type)}
+    # O-W20-11: the unit rows sum exactly to the team power
     return {"rank": int(rank), **head, "power": [int(bots.power(u)) for u in units],
-            "teams": [_unit_rows(u) for u in units]}
+            "teams": [_rows_to(_unit_rows(u), int(bots.power(u))) for u in units]}
 
 
 def owner_of(entrant: dict, pid: int) -> int:
@@ -421,7 +422,7 @@ def fit_bots(registry: Registry, cfg: Config, entrants: list) -> list:
                 teams.append(team)
             else:
                 power.append(cap)
-                teams.append(_scaled_rows(registry, team, cap / natural))
+                teams.append(_rows_to(_scaled_rows(registry, team, cap / natural), cap))
         out.append({**e, "power": power, "teams": teams})
     return out
 
@@ -577,13 +578,13 @@ def save_bouts(registry: Registry, conn: sqlite3.Connection, pid: int, me: dict,
     return out
 
 
-def _rows_cut_to(team: list, target: int) -> list[dict]:
-    """A team's unit rows with "power" scaled down so they sum to `target`
-    exactly (remainder to the largest fractions, then row order); rows that
-    already sum to `target` or less are returned as they are. Fight bytes
-    are kept."""
+def _rows_to(team: list, target: int) -> list[dict]:
+    """A team's unit rows with "power" scaled up or down so they sum to
+    `target` exactly (remainder to the largest fractions, then row order;
+    O-W20-11); rows that already sum to `target`, or sum to 0, are returned
+    as they are. Fight bytes are kept."""
     total = sum(int(u["power"]) for u in team)
-    if total <= int(target):
+    if total == int(target) or total == 0:
         return team
     shares = [int(u["power"]) * int(target) // total for u in team]
     rest = int(target) - sum(shares)
@@ -944,7 +945,7 @@ def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
             # O-W18-14: never above the power the bots were fitted to at form;
             # a capped team's unit rows are cut to sum to that power (run 35)
             power = [min(int(p), int(f)) for p, f in zip(now_me["power"], e["power"])]
-            teams = [_rows_cut_to(t, f) if int(p) > f else t
+            teams = [_rows_to(t, f) if int(p) > f else t
                      for t, p, f in zip(now_me["teams"], now_me["power"], power)]
             live["me"] = {**now_me, "power": power, "teams": teams}
         me = live["me"]
