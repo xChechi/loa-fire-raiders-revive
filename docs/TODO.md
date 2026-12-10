@@ -1,6 +1,6 @@
 # LOA private server — status and roadmap
 
-Updated 09-12-2026.
+Updated 10-12-2026.
 
 ## Done — Plan B1 "tutorial + hero summon + campaign chapter 1" (master, 32 commits `673e300..HEAD`, 257 tests)
 
@@ -788,6 +788,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             20070 gift (row 10), the Hall tips (rows 18, 19); row 7 (goddess free chest) is not observable on
             stock data. The 17 unreachable rows stay unbuilt: the 15 battle specials (O-W17-2) and the
             VIP-gated effects 6 and 7 (O-W17-3), which Wave 18 makes reachable and lists as O-W18-12.
+            **Amended (Wave 19):** effects 6 and 7 are built in W19 (O-W19-1, `buy.py`); run 35 rows 2 and 3
+            PASS (energy 250 -> 170, 点金 preview 109560 equals the payment at crit 1).
       - [x] **A boss tier's Stamina 20 is dropped above the energy cap** (run 28 row 9): `spardaboss.py:202`
             calls `grant_prizes` without `energy_over_cap`, so 200/152 stays 200 while the Rewards panel
             shows Stamina 20 (server line `22:55:35 ... tiers [0] claimed, [(20, 1340200, 2), (2, 0, 20)]`).
@@ -939,15 +941,19 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **Peak balance (owner call):** after O-W18-14 the level-72 copy is stronger than 125 of the 127
             bots in total team power (112411; qualifiers 97569-116725) and places 9th, so the knock-out may
             be easy (run 34 finding 1, `C:/tmp/loa-run34/peak-magicrank.txt`). Not a defect.
-      - [ ] **Cosmetic: the weekly VIP pack above VIP 12 shows "buy" again on reopen.** The server keeps
+      - [x] **Cosmetic: the weekly VIP pack above VIP 12 shows "buy" again on reopen.** The server keeps
             the bought weekly bits in `vip_gift_flags` (`server/modules/vip.py:287-288`), but the bits above
-            VIP 12 are invisible to the client, so the window offers the pack again on reopen. Found after
-            run 34, not in a run table; whether a second buy above VIP 12 is refused was not checked here.
-      - [ ] **O-W18-12 follow-ups (newly reachable with VIP, not built):** nobility effects 6 and 7
+            VIP 12 are invisible to the client, so the window offered the pack again on reopen. Found after
+            run 34, not in a run table.
+            **Closed (Wave 19):** P3 (run 35a) and run 35 row 10 PASS: VIP 12 and 13 read "Purchased" on
+            reopen, no patch 50 (O-W19-9); the VIP-13 second buy is refused (a test was added).
+      - [x] **O-W18-12 follow-ups (newly reachable with VIP):** nobility effects 6 and 7
             (O-W17-3, `buy.py`), "keep the merchant" `5_2133` (VIP 14), mystic divination (VIP 16/21).
+            **Closed (Wave 19):** B1, B2 and B3 are built (O-W19-1, O-W19-2, O-W19-3, O-W19-4); run 35 rows
+            2-8 PASS (see the Wave 19 status below).
       **Wave 19 status 10-12-2026 (probe run 35a 09-12-2026 and ACC-W19 run 35, `docs/dev-loop.md` §7; export of
       `9ac3a91`, 380 handlers; no APK, `patched` 60, run 34's install `lastUpdateTime 2026-12-09 15:37:09`;
-      `data/player.db` SHA-1 unchanged):** 10 of 11 rows PASS. Nobility 11 shows and pays 170 stamina on the first
+      `data/player.db` SHA-1 unchanged):** rows 1-8, 10 and 11 PASS; row 9 FAILED (below) and PASSES in run 35b. Nobility 11 shows and pays 170 stamina on the first
       buy (VIP 4: the first two), then 150; nobility 12's 点金 preview 109560 in green equals the payment at crit 1,
       the next is unbonused, and a four-buy at VIP 5 pays exactly the per-purchase formula (519,155, `fc35.py`: the
       client has no multi-buy below VIP 11). Keep the merchant at VIP 14: PurchasePanel "VIP14 … 6880", −6,880
@@ -956,13 +962,33 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       week hero from VIP 7 (tips on a long press), "Unlocks at VIP21" below 21 with a ticket and 327951 on the server;
       at VIP 21 a draw takes one ticket and pays six prizes (soul stones of today's heroes), the third Again 327942;
       the ticket buys for 5,888 with `vip_xp` +5,888. Weekly VIP 12/13 packs stay "Purchased" on reopen (P3, no patch
-      50). Server `ERROR` 0, logcat `LUA ERROR` 0. **Open from run 35:**
-      - [ ] **Row 9 FAILS: the peak knock-out header and the match view disagree after a stronger line-up.** The
-            report's `fightAbility` is the capped stored power (O-W19-10; 34110 for team 3), the match view sums the
-            live unit rows in `rec["units"]` (39618) (`magic.py` `save_bouts` / `_resolve_ko`;
-            `C:/tmp/loa-run35/peak-header.txt`). Equal when nothing changed after formation (run 34).
-      - [ ] **Run 35 finding 2:** one `5_2133` was lost to a client-side socket drop on the shifted clock (the
-            retry was answered); not reproduced.
+      50). Server `ERROR` 0, logcat `LUA ERROR` 0. **Run 35 row 9 closed:**
+      - [x] **Row 9 FAILED: the peak knock-out header and the match view disagreed after a stronger line-up**
+            (header 34110, match view 39618 for team 3: the stored unit rows were live and uncapped;
+            `C:/tmp/loa-run35/peak-header.txt`). Owner decision 10-12-2026: scale the capped team's unit rows to
+            the decided power. Fixed in `6251af1`; run 35b (`9a26c65`, `docs/dev-loop.md` §7) row 9 PASS: match view
+            34110 equals the header. Full suite 2949 passed, 1 skipped.
+      Inventory `docs/protocol-coverage-2026-12-10-w19.md` (C3, `a5a0d2c`): sent 443; registered 374 (handled 351,
+      placeholder 23); unregistered 69; `5_2133` handled.
+      **Open (Wave 19):**
+      - [ ] **Known, cosmetic: the peak unit sums and the power differ by a few points.** Uncapped teams' unit
+            rows differ from `rec.power` (power is a weighted stat sum; the rows are never scaled up), and the bot
+            side differs by up to 2 from the per-unit rounding in `fit_bots` (run 35b: 34536 / 34538).
+      - [ ] **O-W19-8 auto-inspire and peak auto sign-up (VIP 16): not built.** They need invented rules (when to
+            spend and how much); the toggle keeps answering flag 0. A later wave.
+      - [ ] **O-W19-4 divination reading (owner check):** the pool reading is invented and lives in one module of
+            pure functions, so a retune is one file. A type-300 draw pays a slot hero about 0.9 % per draw; the
+            week hero is shown but never paid by a draw. Owner confirms or changes the reading.
+      - [ ] **Stock `localVIP` typo** (`MysteryUI.lua:609`, `PurchasePanel.lua:126, 139`): noted, not patched.
+      - [ ] **329990 refresh-after-purchase not adopted:** the stock rule that store 2 refreshes only after
+            a purchase (`ClientPlayer.buy_store`, no client reader) is left out.
+      - [ ] **Not verified, not reproduced (run 35 finding 2):** the first Activate `5_2133` was lost once to a
+            client socket drop 34 ms after the send (the retry was answered).
+      - [ ] **Not verified (run 35 row 4):** the adventure-map stage panel stopped responding to taps and Back
+            after a sweep (no error); the relaunch cleared it.
+      - [ ] **Owner open questions:** (a) the peak may be too easy (the level-72 copy beats 125 of 127 bots);
+            (b) a VIP-14 save with an old free stay: "Activate" still charges; (c) the 21 activities still closed
+            (O-R-6); (d) risk: the S25 Ultra may run arm64 only, and the APK ships armeabi-v7a only.
       Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
