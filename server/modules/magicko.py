@@ -109,6 +109,9 @@ def handlers(
                 row, ed, info = magic.load(registry, conn, cfg, pid, now, commit=False)
                 if info["mails"]:
                     notify.mail_arrived(registry, session)
+                if info["inspired"]:                # O-W20-10: the load bought morale
+                    notify.player_changed(registry, session, {"diamond": int(conn.execute(
+                        "SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0])})
                 status, why, res = body(pid, row, ed, magic.season(cfg, now), now)
                 conn.commit()
             except Exception:

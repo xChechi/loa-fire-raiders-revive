@@ -637,3 +637,26 @@ def test_poll_shows_money_cat_at_vip12(reg, settings, cfg) -> None:
     assert _frames(out) == [(5, 2008, 10)] + VIP_FRAMES
     assert list(out[1][2].data) == [12.0, 0.0]
     assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [(90270, 1), (90060, 1)]
+
+
+# --- Wave 20 B6: auto-inspire inside the poll's load (O-W20-10) ---------------------
+def test_poll_pushes_diamond_after_an_auto_inspire(reg, settings, cfg) -> None:
+    from server.modules import magic
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg, diamond=31000)
+    magic.load(reg, conn, cfg, pid, FRI_1200)
+    conn.execute("UPDATE magic SET joined = 1, auto_inspire = 1, lineup = ? WHERE player_id = ?",
+                 (json.dumps([0] * 21), pid))
+    # a qualified stand-in snapshot: entrant 0 is the player, in the bracket, no round played
+    conn.execute("INSERT INTO magic_editions (player_id, edition, entrants, groups, ko,"
+                 " group_rank) VALUES (?, ?, ?, '[]', ?, 3)",
+                 (pid, MAGIC_E, json.dumps([{"rank": 0}, {"rank": 1000}]),
+                  json.dumps({"bracket": [0, 1]})))
+    conn.commit()
+    clock["now"] = SAT_1805
+    out = _poll(reg, handlers, session)
+    assert int(_player(conn, pid)["diamond"]) == 1000
+    assert conn.execute("SELECT morale FROM magic WHERE player_id = ?",
+                        (pid,)).fetchone()[0] == 100
+    diamonds = [list(m.data) for s, c, m in out
+                if (s, c) == (5, 2008) and m.ident == 1 and len(m.data) == 1]
+    assert diamonds == [[1000.0]]

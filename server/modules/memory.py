@@ -893,6 +893,10 @@ def handlers(
                 info = magic.load(registry, conn, cfg, int(row["id"]), now_of(), commit=True)[2]
                 if info["mails"]:
                     notify.mail_arrived(registry, session)
+                if info["inspired"]:                # O-W20-10: the load bought morale
+                    notify.player_changed(registry, session, {"diamond": int(conn.execute(
+                        "SELECT diamond FROM players WHERE id = ?",
+                        (int(row["id"]),)).fetchone()[0])})
         claimable = 0
         if row is not None and _level_short(row) is None:
             pid = int(row["id"])
