@@ -1061,3 +1061,97 @@ def test_query_myself_fund_end_after_deadline_unbought(reg, cfg, row) -> None:
     conn.commit()
     p = player.build_query_myself_res(reg, cfg, conn, r, now=now).player
     assert (p.open_server_buy, p.open_server_end, p.open_server_deadline) == (False, True, now - 1)
+
+
+# --- Wave 20 A1: paid_user, first_recharge_reward and the Card Master fields --------
+DROP_900 = [(20, 800000, 70), (2, 0, 500), (20, 334000, 70), (20, 1120, 10)]
+
+
+def _parsed(reg, res):
+    parsed = reg.message_class("QueryMyselfRes")()
+    parsed.ParseFromString(res.SerializeToString())
+    return parsed
+
+
+def test_query_myself_seeds_paid_sent_on_the_session(reg, settings, cfg, row) -> None:
+    """The value QueryMyselfRes carries is stored as session.data["paid_sent"],
+    so B4's vip.announce pushes paid_user only on a later change."""
+    from server.net.server import Session
+    conn, r = row
+    handlers = player.handlers(reg, settings, conn, cfg)
+    session = Session(writer=None, peer="t", bound_port=0)
+    res = handlers[(5, 2005)](session, reg.message_class("QueryMyselfReq")())
+    assert session.data["paid_sent"] is False
+    assert _parsed(reg, res).player.paid_user is False
+    conn.execute("UPDATE players SET vip_xp = 1 WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    session = Session(writer=None, peer="t", bound_port=0)
+    res = handlers[(5, 2005)](session, reg.message_class("QueryMyselfReq")())
+    assert session.data["paid_sent"] is True
+    assert _parsed(reg, res).player.paid_user is True
+
+
+def test_query_myself_paid_user_false_at_vip_xp_0(reg, settings, cfg, row) -> None:
+    conn, _r = row
+    p = _query_myself(reg, settings, conn, cfg).player
+    assert p.HasField("paid_user")
+    assert p.paid_user is False
+
+
+def test_query_myself_paid_user_true_after_any_vip_xp(reg, settings, cfg, row) -> None:
+    """O-W20-8: paid = vip_xp > 0, the first diamond spent or voucher used."""
+    conn, r = row
+    conn.execute("UPDATE players SET vip_xp = 1 WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    assert _query_myself(reg, settings, conn, cfg).player.paid_user is True
+
+
+def test_query_myself_first_recharge_reward_is_drop_900_until_claimed(reg, cfg, row) -> None:
+    conn, r = row
+    res = _parsed(reg, player.build_query_myself_res(reg, cfg, conn, r))
+    assert [(e.category, e.refer, e.amount) for e in res.first_recharge_reward] == DROP_900
+
+
+def test_query_myself_first_recharge_reward_empty_once_claimed(reg, cfg, row) -> None:
+    conn, r = row
+    conn.execute("UPDATE players SET first_recharge_claimed = 1 WHERE id = ?", (int(r["id"]),))
+    conn.commit()
+    res = _parsed(reg, player.build_query_myself_res(reg, cfg, conn, find_player(conn, "stefan")))
+    assert len(res.first_recharge_reward) == 0
+
+
+def test_query_myself_card_master_fields_this_week(reg, cfg, row) -> None:
+    """ClientPlayer card_master_gacha (63, category 77 tickets) always, and
+    card_master_points (64) when card_master_week is this week."""
+    from datetime import datetime
+
+    from server.modules import breakthrough
+    conn, r = row
+    now = int(datetime(2026, 12, 10, 12, 0).timestamp())
+    conn.execute("UPDATE players SET card_master_gacha = 7, card_master_points = 120,"
+                 " card_master_week = ? WHERE id = ?", (breakthrough.week_key(now), int(r["id"])))
+    conn.commit()
+    p = _parsed(reg, player.build_query_myself_res(
+        reg, cfg, conn, find_player(conn, "stefan"), now=now)).player
+    assert (p.card_master_gacha, p.card_master_points) == (7, 120)
+
+
+def test_query_myself_card_master_points_0_after_the_week_turns(reg, cfg, row) -> None:
+    """The week turns at Monday 05:00: points of the earlier week read 0; the
+    tickets are kept."""
+    from datetime import datetime
+
+    from server.modules import breakthrough
+    conn, r = row
+    before = int(datetime(2026, 12, 14, 4, 59).timestamp())   # Monday 04:59
+    after = int(datetime(2026, 12, 14, 5, 0).timestamp())     # Monday 05:00
+    conn.execute("UPDATE players SET card_master_gacha = 7, card_master_points = 120,"
+                 " card_master_week = ? WHERE id = ?", (breakthrough.week_key(before), int(r["id"])))
+    conn.commit()
+    p = _parsed(reg, player.build_query_myself_res(
+        reg, cfg, conn, find_player(conn, "stefan"), now=before)).player
+    assert (p.card_master_gacha, p.card_master_points) == (7, 120)
+    p = _parsed(reg, player.build_query_myself_res(
+        reg, cfg, conn, find_player(conn, "stefan"), now=after)).player
+    assert p.HasField("card_master_points")
+    assert (p.card_master_gacha, p.card_master_points) == (7, 0)

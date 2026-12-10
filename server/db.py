@@ -618,6 +618,36 @@ CREATE TABLE IF NOT EXISTS flip_cards (
     double_next   INTEGER NOT NULL DEFAULT 0,     -- 1 = the next match pays x2
     last_idx      INTEGER NOT NULL DEFAULT 0      -- 1-based index of the pending card (state 2), 0 = none
 );
+-- Wave 20 A1
+CREATE TABLE IF NOT EXISTS turntables (
+    player_id INTEGER NOT NULL,
+    wheel     INTEGER NOT NULL,              -- 1 lucky wheel 90090, 2 permanent wheel 90360 (O-W20-3)
+    cycle     TEXT    NOT NULL DEFAULT '',   -- ISO Monday of the cycle
+    score     INTEGER NOT NULL DEFAULT 0,
+    boxes     INTEGER NOT NULL DEFAULT 0,    -- bit i-1 = box i claimed
+    PRIMARY KEY (player_id, wheel)
+);
+CREATE TABLE IF NOT EXISTS card_master_claims (
+    player_id INTEGER NOT NULL,
+    week      TEXT    NOT NULL,              -- ISO Monday (O-W20-6)
+    event_id  INTEGER NOT NULL,
+    used      INTEGER NOT NULL DEFAULT 0,    -- exchanges used / box claimed (1)
+    PRIMARY KEY (player_id, week, event_id)
+);
+CREATE TABLE IF NOT EXISTS activity_claims (
+    player_id   INTEGER NOT NULL,
+    activity_id INTEGER NOT NULL,
+    event_id    INTEGER NOT NULL,
+    period      TEXT    NOT NULL DEFAULT '', -- '' once-ever, the ISO Monday for weekly (O-W20-7)
+    used        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player_id, activity_id, event_id, period)
+);
+CREATE TABLE IF NOT EXISTS gift_codes_used (
+    player_id INTEGER NOT NULL,
+    code      TEXT    NOT NULL,              -- trimmed, upper-cased (O-W20-9)
+    used_at   INTEGER NOT NULL,              -- epoch seconds
+    PRIMARY KEY (player_id, code)
+);
 """
 
 # The Plan A schema exactly as it shipped, for the migration test only. Keep it
@@ -905,6 +935,12 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("players", "money_cat_times", "INTEGER NOT NULL DEFAULT 0"),   # spins used that week
     # Wave 19 B2
     ("players", "mystery_bought", "INTEGER NOT NULL DEFAULT 0"),  # store 2 bought for store_info(2).buy_cost (O-W19-2; ClientPlayer.buy_store)
+    # Wave 20 A1
+    ("players", "card_master_gacha", "INTEGER NOT NULL DEFAULT 0"),  # ClientPlayer field 63, category 77 tickets (O-W20-6)
+    ("players", "card_master_points", "INTEGER NOT NULL DEFAULT 0"),  # ClientPlayer field 64, points of card_master_week
+    ("players", "card_master_week", "TEXT NOT NULL DEFAULT ''"),  # ISO Monday of the points, box claims and exchanges
+    ("players", "first_recharge_claimed", "INTEGER NOT NULL DEFAULT 0"),  # 1 once 5_2329 paid drop 900 (O-W20-8)
+    ("magic", "auto_inspire", "INTEGER NOT NULL DEFAULT 0"),  # 1 = fill morale before each knock-out round (O-W20-10)
 )
 
 # Wave 18 A1, O-W18-1: every diamond decrease is a spend and counts 1:1 as VIP
