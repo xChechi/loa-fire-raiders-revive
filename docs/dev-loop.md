@@ -4405,6 +4405,34 @@ Files (all in `C:/tmp/loa-run35/`): copies, `db-before-*`, `db-after-*`, `db-pj-
 34 with paths changed, new `mkprep{,2}.py`, `goldcheck.py`, `itemdiff.py`, `pjpower.py`, `peakheader.py`,
 `srv/acc_35.py`, `srv/fc35.py`. Frames: `C:/tmp/loa-run35/frames/` (28 kept).
 
+### Run 35b (10-12-2026): run 35 row 9 recheck, peak match view after the unit-row fix
+
+Server: **`6251af1`** (`plan-b2-wave19`: `fix(server): peak report unit rows sum to the power the knock-out was
+decided on`; a capped team's stored unit rows are cut in `_resolve_ko` so they sum to `min(live, frozen)`, never
+scaled up; bots untouched), exported with `git archive 6251af1` into `C:/tmp/loa-run35b/srv/`
+(`export-sha.txt` `6251af19bec9522cb10641e5f0147ed47c3847a1`), plain `.stock` copy (`robocopy /E`, 493 MB, no
+reparse point). Launcher `srv/acc_35b.py` (run 35's, guard `C:/tmp/loa-run35b/`); helpers as run 35 with paths
+changed. No APK (`lastUpdateTime 2026-12-09 15:37:09`). `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at 13:00:55 and at 14:06:12. Emulator pid 29116 left running, app
+force-stopped at the end, listener 29720 killed by pid, nothing on 8112.
+
+Copy: `pj.db` = run 35's `db-pj-formed.db` (SHA-1 `f541ff48…`, read only, `snap.py` backup); `pjpower.py`: stored
+`[39084, 39217, 34110]`, live equal; `boost` (hero 300000 level 1 → 72): live `[39084, 39217, 39619]`, capped
+`[39084, 39217, 34110]`, as run 35. One server run, `server-pj` at Sat 12-12 20:05 (shifted):
+`1 knock-out rounds, final due, final rank 32`.
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 9 | Peak report header | **PASS** | Arena → Cross-Server Peak Battle → the stefan/Angelina 1087 magnifier: `153_2019` → `153_2020(1570)`; lost 1:2 as in run 35. stefan's teams read **39082 / 39214 / 34110** (run 35: 39618 for team 3). Team 3's replay → `211_2251` → `211_2252`; `peak-header.txt`: `rec.power [39084, 39217, 34110]`, unit-row sums **`[39082, 39214, 34110]`**, report 59 `fightAbility` **34110**. Teams 1-2 were not capped and keep run 35's 2-3 point rounding gap (the rows are never scaled up). | `r9-peak`, `r9-match`, `r9-report-4s`, `peak-header.txt`, `pjpower-{formed,boost}.txt`, `logcat-r9-{matchview,report}.txt` |
+
+Server `Traceback|ERROR` 0 in `server-pj.{err,out}.log`; logcat `LUA ERROR` 0 and `FATAL` 0 in both captures.
+Run 35 finding 1 is fixed for the capped team. Not changed: the bot side's view and header differ by up to 2
+(34536 / 34538, 35076 / 35078), the per-unit rounding of `fit_bots`, present since run 34.
+
+Files (all in `C:/tmp/loa-run35b/`): `pj.db`, `db-before-pj.db`, `QA-DELETE-ME-pj.txt`, `server-pj.{err,out}.log`,
+`startpid-server-pj.txt`, `logcat-r9-{matchview,report}.txt`, `sha1-{before,after}.txt`, `apk-dates.txt`,
+`export-sha.txt`, `pjpower-{formed,boost}.txt`, `peak-header.txt`. Frames: `C:/tmp/loa-run35b/frames/` (3 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
