@@ -1952,6 +1952,34 @@ def test_crusade_point_column_through_added_columns(tmp_path) -> None:
     conn.close()
 
 
+def test_mystery_bought_column_through_added_columns(tmp_path) -> None:
+    """Wave 19 B2, O-W19-2: players.mystery_bought (store 2 bought with 5_2133)
+    comes through ADDED_COLUMNS only, INTEGER NOT NULL DEFAULT 0, and reaches
+    a world whose players table predates it."""
+    assert ("players", "mystery_bought") in {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    assert " mystery_bought " not in server_db.SCHEMA.split(
+        "CREATE TABLE IF NOT EXISTS players (", 1)[1].split(");", 1)[0]
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "players")["mystery_bought"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0")
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    assert conn.execute(
+        "SELECT mystery_bought FROM players WHERE id = ?", (pid,)).fetchone()[0] == 0
+    conn.close()
+
+    path = tmp_path / "old.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(server_db.PLAN_A_SCHEMA_PROBE)
+    raw.execute("INSERT INTO players (username, nickname, created_at)"
+                " VALUES ('stefan', 'stefan', '2026-10-01')")
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    assert tuple(conn.execute("SELECT username, mystery_bought FROM players").fetchone()) == (
+        "stefan", 0)
+    conn.close()
+
+
 def test_wave13_world_migrates_without_loss(tmp_path) -> None:
     """The world kept before run 28 opens in a COPY, keeps every row of every
     table (players and mails among them; sparda where the world has it: the

@@ -62,6 +62,8 @@ EFFECT_ANGEL_TOKEN = 12         # level 24: 【女神试炼】free chest tokens 
 EFFECT_GOLD_TRIAL_GOLD = 13     # level 25: 【金币试炼】damage-reward gold +20 % (VIP 8: 30 %, VIP 12: 50 %)
 EFFECT_GOLD_TRIAL_TICKS = 14    # level 26: 【金币试炼】fight time +300 ticks (VIP 10: 600)
 EFFECT_MEAL_ENERGY = 15         # level 27: lunch / dinner energy +15 (VIP 11: +30)
+EFFECT_ENERGY_BUY = 6  # level 11: first 1 (VIP 4: 2) energy buys +20 (StrengthUI.lua:262-281)
+EFFECT_GOLD_BUY = 7  # level 12: first 1 (VIP 5: 2, VIP 8: 4) 点金 +50 % (DigUI.lua:586-614)
 
 # Attribute type -> ClientHeroUnit fields, a copy of signet.ATTR_FIELDS
 # (signet.py:321-327, GameAttrManager.lua:30-96,166-240): this module may not

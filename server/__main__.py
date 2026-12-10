@@ -16,7 +16,7 @@ from server.modules import (
     crusadeteam, crusadetrain, crusadeworld, devilpalace, events, fightreport,
     friends, gacha, godhood, godsoul, godtower, goldtrial, guide, guild, gve, helper,
     hero, herodevelop, herotrial, level, login, magicgroup, magicko, magicmorale,
-    mail, memory, mercenary, mojun,
+    mail, memory, mercenary, mojun, mystery,
     otherplayer, pet, picnic, player, rebirth, rune, runeseal, shop, signet,
     spardaboss, spardadefence, spardaevent, spardafight, spardamine, spardarank,
     spardaworld, starsoul,
@@ -155,6 +155,8 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(openfund.handlers(registry, settings, conn, cfg))
     handlers.update(moneycat.handlers(registry, settings, conn, cfg))
     handlers.update(flipcards.handlers(registry, settings, conn, cfg))
+    # Wave 19 (plan 2026-12-09, C1).
+    handlers.update(mystery.handlers(registry, settings, conn, cfg))
     return handlers
 
 

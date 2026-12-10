@@ -949,6 +949,93 @@ def test_knockout_uses_power_frozen_at_form(reg, cfg, conn, pid, monkeypatch, te
     assert all(200_000 in (b["p_a"], b["p_b"]) for b in rec["bouts"])
 
 
+def _header_powers(reg, conn, rids):
+    """The attacker header fightAbility of each stored report."""
+    cls = reg.message_class("FightReporterRes")
+    out = []
+    for rid in rids:
+        body = conn.execute("SELECT body FROM fight_reports WHERE id = ?", (rid,)).fetchone()
+        out.append(int(cls.FromString(bytes(body["body"])).teams[0].team.fightAbility))
+    return out
+
+
+def test_knockout_report_header_shows_the_frozen_power(reg, cfg, conn, pid, monkeypatch,
+                                                        template):
+    # O-W19-10: the report header shows the capped power the match was decided
+    # on, not the refilled live line-up.
+    power = {"now": 200_000}
+    fixed(monkeypatch, template, self_power=lambda teams: power["now"])
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    power["now"] = 10**9
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    ko = _ko(ed)
+    rids = [r for k, i in ko["own"] for r in ko["matches"][k][i]["reports"]]
+    assert rids
+    assert _header_powers(reg, conn, rids) == [200_000] * len(rids)
+
+
+def test_group_report_header_equals_the_entrant_power(reg, cfg, conn, pid, monkeypatch,
+                                                       template):
+    fixed(monkeypatch, template, self_power=lambda teams: 123_456)
+    _join(reg, cfg, conn, pid)
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 14))
+    me = json.loads(ed["entrants"])[0]
+    for m in json.loads(ed["own_matches"]):
+        assert _header_powers(reg, conn, m["reports"]) == list(me["power"])
+
+
+def _own_ko(reg, cfg, conn, pid, ed):
+    """(the player's first knock-out record, the match view's per-team sums of
+    the player's unit abilities)."""
+    ko = _ko(ed)
+    k, i = ko["own"][0]
+    rec = ko["matches"][k][i]
+    row = conn.execute("SELECT * FROM magic WHERE player_id = ?", (pid,)).fetchone()
+    rep = magic.ko_report(reg, cfg, pid, row, ed, k, i)
+    side = rep.attacker_team if rec["a"] == 0 else rep.defender_team
+    return rec, [sum(int(u.ability) for u in side[7 * t:7 * t + 7]) for t in range(3)]
+
+
+def _powered(template, each):
+    return [{**u, "power": each} for u in json.loads(json.dumps(template))]
+
+
+def test_knockout_unit_rows_sum_to_the_decided_power(reg, cfg, conn, pid, monkeypatch,
+                                                     template):
+    # Run 35 row 9: a line-up refilled after the formation is decided on the
+    # frozen power; its stored unit rows (the match view) sum to that power.
+    tpl = _powered(template, 100_003)
+    assert sum(u["power"] for u in tpl) > 200_000
+    power = {"now": 200_000}
+    fixed(monkeypatch, tpl, self_power=lambda teams: power["now"])
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    power["now"] = 10**9
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    rec, view = _own_ko(reg, cfg, conn, pid, ed)
+    assert rec["power"] == [200_000] * 3
+    assert [sum(u["power"] for u in t) for t in rec["units"]] == [200_000] * 3
+    assert view == [200_000] * 3
+    for t in rec["units"]:
+        assert max(u["power"] for u in t) - min(u["power"] for u in t) <= 1
+    assert _header_powers(reg, conn, rec["reports"]) == [200_000] * 3
+
+
+def test_knockout_unit_rows_untouched_when_not_capped(reg, cfg, conn, pid, monkeypatch,
+                                                      template):
+    # Live power at or below the frozen one: the unit rows stay as they are.
+    tpl = _powered(template, 30_001)
+    fixed(monkeypatch, tpl, self_power=lambda teams: 200_000)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+    rec, view = _own_ko(reg, cfg, conn, pid, ed)
+    assert rec["power"] == [200_000] * 3
+    assert rec["units"] == magic._strip({"teams": [tpl] * 3})["teams"]
+    assert view == [sum(u["power"] for u in tpl)] * 3
+
+
 def test_fit_bots_never_raises_a_bot(reg, cfg, template):
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}

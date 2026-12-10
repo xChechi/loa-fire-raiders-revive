@@ -4285,6 +4285,154 @@ Files (all in `C:/tmp/loa-run34/`): copies, `db-before-*`, `db-after-*`, `QA-DEL
 `dbdiff-{flip,restart}.txt`, `peak-magicrank.txt`, `unans-34.txt`, `data-en-backup/`, `run33-installed.apk`. Helpers
 as run 33, new `flipxy.sh`, `srv/acc_34.py`. Frames: `C:/tmp/loa-run34/frames/` (33 kept).
 
+### Run 35a (09-12-2026): keep the merchant, mystic divination and the weekly bits above VIP 12 (Plan B2 Wave 19 Phase A, P1-P3)
+
+Server: `git archive 9f05a99` into `C:/tmp/loa-run35a/srv/` (`export-sha.txt`), plain `.stock` copy, launcher
+`srv/probe_35a.py` (every monkeypatch lives there; no repo code changed). Client: run 34's install unchanged
+(`lastUpdateTime 2026-12-09 15:37:09`). Copies by `mkprep.py` from run 31's `prep-w` (read only, SHA-1 `19e887e5…`
+before and after): `p1a`/`p1b` VIP 14, diamond 20,000, `mystery_energy` 599, no store-2 row; `p2a` VIP 7; `p2b`
+VIP 21 + 3 × item 98; `p3` VIP 13 with weekly bits 12 and 13 set for this week. `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at the start (17:21:24) and the end; no empty `.db`. Rows ran 17:21-17:54.
+
+| # | Probe | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| P1a | Keep the merchant, no push after the Res | (a) **PASS**, (b) **the shop does not open** | Death Mine sweep ×1 → merchant (stay 120 in the launcher), stay ends un-met, the 神秘商人 sign → PurchasePanel **"congratulations on reaching VIP14 … Cost 6880 Unlock the Mystic Merchant permanently"** → Activate Now → `5_2134` status 0. Tapping the merchant sends `5_2129`, gets a full `5_2130` (stay 0), and the client logs `see then mystery stay<<120`: it keeps the expired stay and opens nothing. LUA ERROR 0. | `p1a-14-purchase-panel`, `p1a-16-activated-8s`, `p1a-20-tap-merchant`, `logcat-p1a-*.txt` |
+| P1b | The same with `5_2020 {stay_time 0, onEnergyCost false}` pushed after the Res | **PASS** | The push arrives 0.4 s after `5_2134`; the tap logs `see then mystery stay<<0` and 神秘商店 opens (8 goods, "Next auto-refresh: Today 21:00"). One walk-in, not doubled. Cosmetic: the push snaps the merchant to `MysteryPos[2]` mid-walk, so she and the stall end centre-stage behind the heroes. LUA ERROR 0. | `p1b-7-purchase-panel`, `sheet-p1b-walk`, `p1b-11-tap-merchant`, `logcat-p1b-*.txt` |
+| P2a | Divination, stock server, VIP 7 | **card 3 visible, its back crashes** | Card 3 (神秘占卜, 1 × item 98) shows at VIP 7 and flips to an empty back after 1 `LUA ERROR`: `MMHeroItem.lua:223: attempt to index field 'starPanel' (a nil value)` via `TavernCoins.addHeroCoins`, because the stock server sends `todays` empty and `week` 0. No `5_2123` is ever sent. | `p2a-card3-tap`, `logcat-p2a-card3.txt` (line 191) |
+| P2b | Divination, wrapped Res, VIP 21 + 3 tickets | **PASS** | `5_2122` with `todays [100000, 200000, 103000]`, `week 300000`: "Today's Highlights" (one hero) and "Today's Hot Picks" (three). A canned six-entry `5_2124` deals **six** cards with Flip All, plays the new-hero reveal and lists all six. LUA ERROR 0. | `p2b-2-card3-back`, `p2b-8-flipped`, `p2b-10-cards`, `logcat-p2b-*.txt` |
+| P3 | Weekly pack bits 12 and 13 | **PASS** | VIP 12 and VIP 13 show a greyed "Purchased" on the first open and after close and reopen; VIP 14 shows Buy. No patch 50. | `frames/sheet-p3`, `p3-2-vip13`, `p3-4-reopen13`, `logcat-p3-*.txt` |
+
+Answers for Phase B: build the merchant with the push (variant B); `todays` must carry three hero entry ids and `week`
+one, at every VIP; the six-prize `GachaRes` plays as is; no client patch for the weekly bits (O-W19-9 closes the TODO
+item, O-W19-11 keeps run 34's APK). Unanswered ids: `134_2001` (one-way), `150_2059`, `5_2039`.
+
+Deviations: (1) the launcher's `mystery.is_permanent` flips from False to True when `5_2133` is answered, so the
+post-purchase `5_2129` is not refused as "gone"; (2) one Death Mine sweep instead of a stage; (3) the arrival dialog on
+the adventure map was dismissed with a tap at (1700, 900); (4) P1b ran on the same device after P1a, with the
+merchant's `CCUserDefault` flags carried over. Not verified: the hero tip popups (no frame caught); P2 below VIP 21
+with a ticket in the bag; P1 after a relogin; the real 6,880 charge (the launcher's Res was canned).
+
+Files (all in `C:/tmp/loa-run35a/`): `record-35a.md`, `srv/probe_35a.py`, `mkprep.py` + `.log`, `server-p{1a,1b,2a,2b,3}`
+logs, `logcat-*.txt`, frames, `client-errors.log`, `sha1-before.txt`, `export-sha.txt`, `apk-dates.txt`,
+`QA-DELETE-ME-*.txt` (6).
+
+### Run 35 (10-12-2026): Wave 19 nobility 6/7, keep the merchant, mystic divination, peak header and the weekly bits (ACC-W19, rows 1-11)
+
+Server: **`9ac3a91`** (`plan-b2-wave19` after C1: B1-B5 merged, `5_2133` registered; 380 handlers), exported with
+`git archive 9ac3a91` into `C:/tmp/loa-run35/srv/` (`export-sha.txt` `9ac3a914f25948f629e48ba61e2f78d06e51c190`),
+plain `.stock` copy (`robocopy /E`, 493 MB, no reparse point under `C:/tmp/loa-run35`). `settings.toml` as run 34
+with paths moved. Launcher `srv/acc_35.py` (run 34's, guard `C:/tmp/loa-run35/`, optional clock, new flag `crit1`
+that sets `buy._roll` to +inf so every gold crit is 1). Server-only checks used `srv/fc35.py` (run 34's `fc34.py`,
+app force-stopped). No repo code changed.
+
+**No APK** (O-W19-11): `PATCHES` unchanged since run 34 (`git diff d45333a 9ac3a91 -- client/build_assets.py`
+empty, `len(PATCHES)` **60**, `patches.txt`); run 34's install stays, **`lastUpdateTime 2026-12-09 15:37:09`**
+(`apk-dates.txt`). `hcount.py`: **`build_handlers -> 380`**.
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `10-12-2026 10:55:00` and the same at
+`10-12-2026 12:08:09`; `data/player.db.pre-w19-acc` copied first (same SHA-1); `find .stock data -name "*.db"
+-size 0` prints nothing. Every adb, start and stop call under `timeout`; listeners killed by pid, nothing on 8112 at
+the end. Emulator pid 29116 left running. Rows ran 11:17-12:08.
+
+Copies (`mkprep.py`, `mkprep2.py`, `.log`; run 31's `prep-w`, SHA-1 `19e887e5…` before and after, only read;
+`diamond` written before `vip_xp`): `n11v1`, `n11v4`, `n12v1`, `n12v5` (nobility 11/12 at VIP 1/4/1/5), `v13` (VIP 13,
+diamond 200,000, weekly bits 12-13 of week 2026-12-07), `v14m` (VIP 14, diamond 20,000, run 35a's merchant recipe,
+`mystery_bought` 0), `v14p` (`v14m` with diamond 100), `v7`, `v7t` (VIP 7 + 1 × item 98, deviation 3), `v21t` (VIP 21,
+2 × item 98, diamond 20,000), `v21z` (VIP 21, no ticket), `pj` (run 34's peak recipe), `v0z` (diamond 50), `l`
+(hcount scratch source). One `QA-DELETE-ME-*.txt` each (14).
+
+| Log | Copy | Rows |
+|---|---|---|
+| `server-n11v1`, `-n11v4` | `n11v1`, `n11v4` | 2 |
+| `server-n12v1` (flag `crit1`), `-n12v5` | `n12v1`, `n12v5` | 3 (`fc35.py` multi-buy on `n12v5`) |
+| `server-v14m`, `-v14m-1240` (Thu 10-12 12:40) | `v14m` | 4; `fc35.py` second `5_2133` |
+| `server-v13`, `-v14p` | `v13`, `v14p` | 5 (`fc35.py`), 10 |
+| `server-v7`, `-v7t` | `v7`, `v7t` | 6; `fc35.py` draw at VIP 7 |
+| `server-v21t`, `-v21z` | `v21t`, `v21z` | 7, 8 |
+| `server-pj` (Sat 12-12 18:10), `-pj2` (Sat 12-12 20:05) | `pj` | 9 |
+| `server-v0z`, `-v0z2` | `v0z` | 11 |
+
+**Outcome: rows 1-8, 10 and 11 PASS; row 9 FAILS (finding 1). Server `Traceback|ERROR` 0 in all 16 logs, no "no
+handler", no "undecodable"; logcat `LUA ERROR` 0 and `FATAL` 0 in all 21 captures; 32 ids sent, without an answer key
+`150_2059`, `5_2039` (`unans-35.txt`).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server, APK | **PASS** | Export `9ac3a914…`; 380 handlers; `patched` 60 unchanged; `lastUpdateTime 2026-12-09 15:37:09`. | `export-sha.txt`, `hcount.log`, `patches.txt`, `apk-dates.txt` |
+| 2 | Nobility 6, energy | **PASS** | `n11v1`: Buy Stamina "250 → **170**" in green; OK → `bought 170 energy for 250 diamonds (1/3 today)`; the dialog re-renders "Used Today 1/3", **150** in white; `dbdiff`: energy 200 → 370, diamond −250. `n11v4`: float **"Obtained 170 Stamina"**, the second offer 170 green, bought (2/4), the third "500 → 150" white; energy 200 → 540. | `r2-n11v1-ask`, `r2-n11v1-ask2`, `sheet-r2-n11v4`, `r2-n11v4-ask3`, `dbdiff-r2-n11v{1,4}.txt` |
+| 3 | Nobility 7, gold | **PASS** (deviation 1) | `n12v1` (crit 1): Midas Touch "50 → **109560**" green; Use → `[109560] crit [1] (1/5)`, header 21,039,927 → 21,149,487; the next preview **83901** white, bought `[83901] crit [1]`; `dbdiff` gold +193,461. `n12v5`: the preview 109560 green, no multi-buy button at VIP 5; `fc35.py` `5_2143 {use_times 4}` → `[109560, 125852, 90989, 192754] crit [1, 1, 1, 2]`; `goldcheck.py`: n 1-2 bonused (+36520, +41951), n 3-4 not, Σ **519155** = `dbdiff` gold +519,155. The client's multi-buy formula gives 422,777 against 422,778 paid at crit 1 (1 gold, O-W19-1). | `sheet-r3-n12v1`, `r3-n12v1-second`, `dbdiff-r3-n12v1.txt`, `fc35-r3-n12v5.log`, `goldcheck-r3.txt`, `dbdiff-r3-n12v5.txt` |
+| 4 | Keep the merchant | **PASS** (deviation 2, finding 2) | `v14m`: Death Mine sweep ×1 → `appeared … after 605 energy (stay 3600)`; restart at 12:40 → `left player 1`; the 神秘商人 sign → **"congratulations on reaching VIP14 … Cost 6880 Unlock the Mystic Merchant permanently"** → Activate Now → `bought the mystery merchant for 6880 diamonds (VIP 14 xp 1338880)`, `5_2134` then `5_2020` (167 bytes); `dbdiff`: diamond 20,000 → 13,120, `vip_xp` +6,880, `mystery_bought` 0 → 1, `mystery_appear` set. One walk-in, she ends centre-stage (run 35a's cosmetic); the tap opens 神秘商店 (8 goods). Relaunch: `still in town … 5_2020 re-sent`, she stands at the right, the tap logs `stay<<0` and the shop opens. `fc35.py` second `5_2133` → **329987** ("already bought"), nothing written. | `r4-purchase-panel`, `sheet-r4-walk`, `r4-shop`, `r4-relaunch-1-city`, `r4-relaunch-shop`, `dbdiff-r4-buy.txt`, `fc35-r4-v14m-second.log`, `dbdiff-r4-fc.txt` |
+| 5 | Merchant refusals | **PASS** | `fc35.py` `5_2133`: `v13` → **327951** (`VIP 13 < 14`); `v14p` → **327938** (`diamond 100 < 6880`), `dbdiff`: login rollovers only, no diamond or `mystery_bought` change. | `fc35-r5-v13.log`, `fc35-r5-v14p.log`, `dbdiff-r5-v14p.txt` |
+| 6 | Divination card at VIP 7 | **PASS** (deviation 3) | `v7`: card 3's back shows "Today's Highlights" (Greatswordsman) and "Today's Hot Picks" (three heroes); a **long press** shows the tip (Greatswordsman, Mermaid; `5_2139` → `5_2140`); Summon with no ticket opens the ticket buy panel. `v7t` (1 ticket): `5_2121` → `5_2122(81)`, Summon → **"Unlocks at VIP21"**, nothing sent; `fc35.py` `5_2123 {3000000}` → **327951** (`VIP 7 < 21`). LUA ERROR 0. | `sheet-r6`, `sheet-r6-v7t`, `logcat-r6-v7t-*.txt`, `fc35-r6-v7t.log` |
+| 7 | Draws at VIP 21 | **PASS** | `v21t`: Summon → six cards, Flip All, six prizes listed (2 × Soul Stone (Mermaid), Medium EXP Potion 10, Ruby, Frostwolf Helm, Mithril Ingot); `itemdiff`: 98 −1, 106000 +4, 1110 +10, 40110, 1020, 1030 +1, exactly the logged six; `todays` = `[106000, 100000, 310000]` (Mermaid is slot 1, its soul stone is item 106000). Again → 98 1 → 0, 310000 +3 (slot 3). A third Again sends `5_2123` → `5_2124` **status 327942** (`1 x item 98, has 0`); the server had pushed 98 → 0 in `5_2008` ident 4 before it. No diamond, no `vip_xp`. | `sheet-r7-draw`, `r7-flipped2`, `r7-again2`, `itemdiff-r7-draw{1,2}.txt`, `todays-r7.txt`, `logcat-r7-again3.txt` |
+| 8 | Ticket purchase | **PASS** | `v21z`: Summon → "Mystic Divination Ticket, Owned 0 pcs … Buy 1 pcs 5888" → Confirm → `bought 1x 98 for 5888 diamonds`; `itemdiff`: 98 +1, diamond −5,888, **`vip_xp` +5,888**; Summon → six prizes (Soul Stone (Rose Knight) ×3, (Amazon Huntress) ×2, …), 98 −1. | `r8-buypanel`, `r8-bought`, `r8-drawn`, `itemdiff-r8-{buy,draw}.txt` |
+| 9 | Peak report header | **FAIL** (finding 1) | `pj` at Sat 18:10: `formed: 128 entrants, joined True, group rank 2`, bracket position 17, stored power `[39084, 39217, 34110]`. Server stopped; hero 300000 (team 3) raised from level 1 to 72 in the copy: live `[39084, 39217, 39619]`. At Sat 20:05: `1 knock-out rounds … final rank 32` (lost 1:2 to Angelina 1087). The match view (`153_2020`) shows stefan's teams **39082 / 39214 / 39618**; team 3's report (`211_2252`) carries **`fightAbility` 34110**. Header ≠ match view for team 3. | `r9-peak`, `r9-match`, `sheet-r9-report`, `peak-header.txt`, `pjpower-{formed,boost}.txt`, `logcat-r9-{matchview,report}.txt` |
+| 10 | Weekly bits above 12 | **PASS** | `v13`: VIP Weekly → VIP 12 "Purchased", VIP 13 "Purchased", VIP 14 "Buy" ("VIP14+ only" in red); close and reopen (second `5_2560(9)`) → VIP 13 still "Purchased". | `sheet-r10`, `logcat-r10-v13.txt` |
+| 11 | Relaunch, restart, greps | **PASS** | `v0z`: force-stop, listener killed, restart (`server-v0z2`), relaunch (no `created character`); `dbdiff-restart.txt`: **`players.energy_at` and the training timer only**. Greps and unanswered ids as above. | `dbdiff-restart.txt`, `unans-35.txt` |
+
+Findings (no repo code was changed):
+
+1. **Row 9: the knock-out match view and the report header disagree when the line-up got stronger after
+   formation.** The report's `fightAbility` is the capped `me["power"][k]` (O-W19-10, `magic.py:564` in
+   `save_bouts`), 34110 for team 3. The match view sums the unit rows that `_resolve_ko` stores in `rec["units"]`
+   (`_strip(mine)["teams"]`, the live units, uncapped): `peak-header.txt` gives `[39082, 39214, 39618]`, exactly what
+   the screen shows. With no change after formation the two agree within rounding (run 34: 39082 against a stored
+   39084). Fix sites to choose from: store unit rows scaled to the capped power, or put the live power in the header
+   (the plan's alternative for O-W19-10).
+2. **Row 4: the first Activate Now tap's `5_2133` was lost.** The client sent it at 11:34:42.393 and logged
+   `onDisconnected … 10.0.2.2:8112` 34 ms later, then reconnected and logged in again (server: new connections at
+   12:41:21 and 12:41:45 shifted, no `5_2133` line, no error, no "connection closed"). The second tap was answered.
+   Both happened on the shifted clock (offset 4023 s); not reproduced, cause unknown.
+3. The divination result screen's Again sent `5_2123` with no ticket in the bag, after the server had pushed
+   98 → 0; the card's Summon button checks the bag first (`TavernFace.lua:217-237`), the Again path was not traced.
+   The server's 327942 is the guard there; no float was caught.
+4. Hero tips on card 3 open on a long press, not a tap (answers run 35a's open tip question).
+
+Deviations: (1) Row 3's multi-buy ran through `fc35.py`: the client offers continuous 点金 only from `vip_info` 20000's
+first VIP with 1 (VIP 11, `DigUI.lua:198-213`), so `n12v5` (VIP 5) has single buys only. (2) Row 4's stay was the stock
+3,600 s; it was ended by restarting the server at Thu 10-12 12:40 (shifted), not by waiting. After the sweep the
+adventure-map stage panel did not respond to taps or Back (no error), so the relaunch at 12:40 also cleared it.
+(3) Row 6's "VIP21" popup needs a ticket in the bag (`TavernFace.lua:217-247`: no ticket opens the buy panel first),
+so `v7t` (VIP 7 + 1 × item 98) was added. `v7`'s card-3 logcat was cleared before it was saved; card 3 was re-captured
+on `v7t` (`logcat-r6-v7t-card3.txt`, LUA ERROR 0). (4) Row 5's "`v14m` with 100 diamonds" is a separate copy `v14p`.
+(5) Row 9's stronger line-up was made by raising hero 300000's level in the copy between the two server runs.
+(6) `login.sh`'s second tap (1600, 990) was dropped: it opened the guild map in this build.
+
+Files (all in `C:/tmp/loa-run35/`): copies, `db-before-*`, `db-after-*`, `db-pj-formed.db`, `QA-DELETE-ME-*.txt`
+(14); `server-*.{err,out}.log` (16), `logcat-*.txt` (21), `startpid-*.txt`, `sha1-{before,after}.txt`,
+`apk-dates.txt`, `patches.txt`, `export-sha.txt`, `hcount.log`, `mkprep{,2}.log`, `dbdiff-*.txt`, `itemdiff-*.txt`,
+`fc35-*.log`, `goldcheck-r3.txt`, `todays-r7.txt`, `pjpower-*.txt`, `peak-header.txt`, `unans-35.txt`. Helpers as run
+34 with paths changed, new `mkprep{,2}.py`, `goldcheck.py`, `itemdiff.py`, `pjpower.py`, `peakheader.py`,
+`srv/acc_35.py`, `srv/fc35.py`. Frames: `C:/tmp/loa-run35/frames/` (28 kept).
+
+### Run 35b (10-12-2026): run 35 row 9 recheck, peak match view after the unit-row fix
+
+Server: **`6251af1`** (`plan-b2-wave19`: `fix(server): peak report unit rows sum to the power the knock-out was
+decided on`; a capped team's stored unit rows are cut in `_resolve_ko` so they sum to `min(live, frozen)`, never
+scaled up; bots untouched), exported with `git archive 6251af1` into `C:/tmp/loa-run35b/srv/`
+(`export-sha.txt` `6251af19bec9522cb10641e5f0147ed47c3847a1`), plain `.stock` copy (`robocopy /E`, 493 MB, no
+reparse point). Launcher `srv/acc_35b.py` (run 35's, guard `C:/tmp/loa-run35b/`); helpers as run 35 with paths
+changed. No APK (`lastUpdateTime 2026-12-09 15:37:09`). `data/player.db` SHA-1
+`62c197ee07fa3e8c752e02c9ba58218373d1b049` at 13:00:55 and at 14:06:12. Emulator pid 29116 left running, app
+force-stopped at the end, listener 29720 killed by pid, nothing on 8112.
+
+Copy: `pj.db` = run 35's `db-pj-formed.db` (SHA-1 `f541ff48…`, read only, `snap.py` backup); `pjpower.py`: stored
+`[39084, 39217, 34110]`, live equal; `boost` (hero 300000 level 1 → 72): live `[39084, 39217, 39619]`, capped
+`[39084, 39217, 34110]`, as run 35. One server run, `server-pj` at Sat 12-12 20:05 (shifted):
+`1 knock-out rounds, final due, final rank 32`.
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 9 | Peak report header | **PASS** | Arena → Cross-Server Peak Battle → the stefan/Angelina 1087 magnifier: `153_2019` → `153_2020(1570)`; lost 1:2 as in run 35. stefan's teams read **39082 / 39214 / 34110** (run 35: 39618 for team 3). Team 3's replay → `211_2251` → `211_2252`; `peak-header.txt`: `rec.power [39084, 39217, 34110]`, unit-row sums **`[39082, 39214, 34110]`**, report 59 `fightAbility` **34110**. Teams 1-2 were not capped and keep run 35's 2-3 point rounding gap (the rows are never scaled up). | `r9-peak`, `r9-match`, `r9-report-4s`, `peak-header.txt`, `pjpower-{formed,boost}.txt`, `logcat-r9-{matchview,report}.txt` |
+
+Server `Traceback|ERROR` 0 in `server-pj.{err,out}.log`; logcat `LUA ERROR` 0 and `FATAL` 0 in both captures.
+Run 35 finding 1 is fixed for the capped team. Not changed: the bot side's view and header differ by up to 2
+(34536 / 34538, 35076 / 35078), the per-unit rounding of `fit_bots`, present since run 34.
+
+Files (all in `C:/tmp/loa-run35b/`): `pj.db`, `db-before-pj.db`, `QA-DELETE-ME-pj.txt`, `server-pj.{err,out}.log`,
+`startpid-server-pj.txt`, `logcat-r9-{matchview,report}.txt`, `sha1-{before,after}.txt`, `apk-dates.txt`,
+`export-sha.txt`, `pjpower-{formed,boost}.txt`, `peak-header.txt`. Frames: `C:/tmp/loa-run35b/frames/` (3 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

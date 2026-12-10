@@ -582,9 +582,10 @@ def test_login_after_the_stay_resends_no_5_2020(reg, settings, cfg) -> None:
 
 
 def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, settings, cfg) -> None:
-    """VIP >= vip_buy_level 14 has store 2 permanently (FunctionType.lua:
-    1184-1193), so an old timed stay that ran out is no leave: no 5_2022 {2}
-    at login, the stay is kept, and 5_2129 still opens it with its lastappear."""
+    """VIP >= vip_buy_level 14 and bought (O-W19-2) has store 2 permanently
+    (FunctionType.lua:1184-1193), so an old timed stay that ran out is no
+    leave: no 5_2022 {2} at login, the stay is kept, and 5_2129 still opens it
+    with its lastappear."""
     import time
 
     from server.modules import player, shop
@@ -592,7 +593,8 @@ def test_a_timed_store2_stay_of_a_player_now_vip14_is_not_told_to_leave(reg, set
     conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
     appeared = int(time.time()) - 7200
     conn.execute(
-        "UPDATE players SET vip = 14, mystery_appear = ?, mystery_stay = 3600 WHERE id = ?",
+        "UPDATE players SET vip = 14, mystery_bought = 1, mystery_appear = ?,"
+        " mystery_stay = 3600 WHERE id = ?",
         (appeared, pid),
     )
     conn.commit()
@@ -707,13 +709,14 @@ def test_build_handlers_covers_wave4_ids(reg, settings) -> None:
     tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
     magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
     island-war ids: 352; Wave 13 C1 registers 9 island-war ids: 361; Wave 14
-    C1 registers 17 crusade ids: 378; Wave 17 registers 134_2001 (clientlog): 379."""
+    C1 registers 17 crusade ids: 378; Wave 17 registers 134_2001 (clientlog): 379;
+    Wave 19 registers 5_2133 (mystery): 380."""
     from server.__main__ import build_handlers
 
     assert len(WAVE4_IDS) == len(set(WAVE4_IDS)) == 50
     handlers = build_handlers(reg, settings)
     assert [k for k in WAVE4_IDS if k not in handlers] == []
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the five finished Wave 5 modules register (plan 2026-11-30, C1),
@@ -759,8 +762,14 @@ def test_build_handlers_covers_wave5_ids(reg, settings, cfg) -> None:
     # (WAVE9_IDS); Wave 11 C1 moves 153_2001 out of the 222 (player) into
     # magicgroup and registers 9 peak ids (WAVE11_IDS); Wave 12 C1 registers
     # 18 island-war ids (WAVE12_IDS); Wave 13 C1 registers 9 island-war ids
-    # (WAVE13_IDS); Wave 14 C1 registers 17 crusade ids (WAVE14_IDS); Wave 17 registers 134_2001 (clientlog).
-    assert len(handlers) == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 + 18 + 9 + 17 + 1 == 379
+    # (WAVE13_IDS); Wave 14 C1 registers 17 crusade ids (WAVE14_IDS); Wave 17 registers 134_2001 (clientlog);
+    # Wave 19 registers 5_2133 (mystery).
+    assert (
+        len(handlers)
+        == 222 - 2 + 65 + 1 + 2 + 19 + 2 - 1 + 17 - 1 + 10 + 18 + 9 + 17 + 1
+        + 1  # 5_2133 (mystery, Wave 19)
+        == 380
+    )
 
 
 # Every id the three new Wave 6 modules register (plan 2026-11-30, C1): B1
@@ -803,8 +812,9 @@ def test_build_handlers_covers_wave6_ids(reg, settings, cfg) -> None:
     # tournament ids: 325; Wave 11 C1 moves 153_2001 from player to
     # magicgroup and registers 9 peak ids: 334; Wave 12 C1 registers 18
     # island-war ids: 352; Wave 13 C1 registers 9 island-war ids: 361; Wave 14
-    # C1 registers 17 crusade ids: 378; Wave 17 registers 134_2001: 379.
-    assert len(handlers) == 379
+    # C1 registers 17 crusade ids: 378; Wave 17 registers 134_2001: 379;
+    # Wave 19 registers 5_2133: 380.
+    assert len(handlers) == 380
 
 
 # Every id the new Wave 8 module registers (plan 2026-12-01, C1): B1 carnival,
@@ -829,7 +839,7 @@ def test_build_handlers_covers_wave8_ids(reg, settings, cfg) -> None:
     for key in ids:
         assert key not in closed
         assert handlers[key].__module__ == "server.modules.carnival"
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the three Wave 9 tournament modules register (plan 2026-12-02,
@@ -860,7 +870,7 @@ def test_build_handlers_covers_wave9_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (151, 2041) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(151, 2041)].__module__ == "server.modules.tourpoint"
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the three Wave 11 peak PvP modules register (plan 2026-12-03, C1):
@@ -890,7 +900,7 @@ def test_build_handlers_covers_wave11_ids(reg, settings, cfg) -> None:
             assert handlers[key].__module__ == f"server.modules.{name}"
     assert (153, 2001) not in player.handlers(reg, settings, conn, cfg)
     assert handlers[(153, 2001)].__module__ == "server.modules.magicgroup"
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the four Wave 12 island-war modules register (plan 2026-12-03, C1):
@@ -919,7 +929,7 @@ def test_build_handlers_covers_wave12_ids(reg, settings, cfg) -> None:
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
         for key in keys:
             assert handlers[key].__module__ == f"server.modules.{name}"
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the three Wave 13 island-war modules register (plan 2026-12-04, C1):
@@ -946,7 +956,7 @@ def test_build_handlers_covers_wave13_ids(reg, settings, cfg) -> None:
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
         for key in keys:
             assert handlers[key].__module__ == f"server.modules.{name}"
-    assert len(handlers) == 379
+    assert len(handlers) == 380
 
 
 # Every id the five Wave 14 crusade modules register (plan 2026-12-07, C1):
@@ -977,7 +987,12 @@ def test_build_handlers_covers_wave14_ids(reg, settings, cfg) -> None:
         assert sorted(module.handlers(reg, settings, conn, cfg)) == sorted(keys), name
         for key in keys:
             assert handlers[key].__module__ == f"server.modules.{name}"
-    assert len(handlers) == 361 + len(ids) + 1 == 379  # + 134_2001 (clientlog, Wave 17)
+    assert (
+        len(handlers)
+        == 361 + len(ids) + 1  # + 134_2001 (clientlog, Wave 17)
+        + 1  # 5_2133 (mystery, Wave 19)
+        == 380
+    )
 
 
 def test_build_handlers_registers_the_client_error_upload(reg, settings) -> None:
@@ -998,7 +1013,8 @@ WAVE18_IDS = {
 
 def test_build_handlers_routes_wave18_ids(reg, settings) -> None:
     """Wave 18 C1: the ten ids leave activity's closed set for their modules;
-    the count stays 379 because each id was already routed (to "closed")."""
+    the count stays 379 because each id was already routed (to "closed");
+    Wave 19 registers 5_2133 (mystery): 380."""
     from server.__main__ import build_handlers
 
     ids = [k for keys in WAVE18_IDS.values() for k in keys]
@@ -1007,7 +1023,18 @@ def test_build_handlers_routes_wave18_ids(reg, settings) -> None:
     for name, keys in WAVE18_IDS.items():
         for key in keys:
             assert handlers[key].__module__ == f"server.modules.{name}", key
-    assert len(handlers) == 379
+    assert len(handlers) == 380
+
+
+def test_build_handlers_routes_5_2133_to_mystery(reg, settings) -> None:
+    """Wave 19 C1: 5_2133 BuyStoreReq (keep the merchant, O-W19-2) goes to
+    mystery; before Wave 19 it was unregistered."""
+    from server.__main__ import build_handlers
+
+    handlers = build_handlers(reg, settings)
+    assert reg.name_for(5, 2133) == "BuyStoreReq"
+    assert handlers[(5, 2133)].__module__ == "server.modules.mystery"
+    assert len(handlers) == 380
 
 
 @pytest.mark.parametrize("cmd", [2001, 2003])

@@ -52,7 +52,9 @@ meets bots of its own strength (about 25 stronger, scale > 1 above rank
 the field median: 1 % 0, 50 % 0, 80 % 0, 100 % 69, 150 % 100 qualify (floor
 0.75 lets 80 % in at 69). The knock-out reads the player's live line-up but
 never above the team power frozen in entrants[0] at form, so a line-up
-stripped for the formation and refilled after it gains nothing. Alternative:
+stripped for the formation and refilled after it gains nothing. The report
+header shows that stored (capped) power, the one the match was decided on
+(O-W19-10). Alternative:
 scale every bot's total to the player's total x scale(rank), keeping the
 bot's own team shape (80 of 100 for an even account, 28 of 100 for a
 32k/41k/50k account, so it was not taken).
@@ -559,11 +561,28 @@ def save_bouts(registry: Registry, conn: sqlite3.Connection, pid: int, me: dict,
         mine = _parse_units(registry, my_teams[k])
         theirs = bots.routed(SimpleNamespace(units=tuple(_parse_units(registry, opp_teams[k]))),
                              bots.ROUT_WIN if won else bots.ROUT_LOSS)
-        att = _team_base(registry, me, pid, bots.power(mine), mine)
+        att = _team_base(registry, me, pid, int(me["power"][k]), mine)
         dfd = _team_base(registry, opp, pid, int(opp["power"][k]), theirs)
         out.append(fightreport.save(registry, conn, pid, FIGHT_TYPE, att, [dfd],
                                     1 if won else 0, int(score), rng, int(when)))
     return out
+
+
+def _rows_cut_to(team: list, target: int) -> list[dict]:
+    """A team's unit rows with "power" scaled down so they sum to `target`
+    exactly (remainder to the largest fractions, then row order); rows that
+    already sum to `target` or less are returned as they are. Fight bytes
+    are kept."""
+    total = sum(int(u["power"]) for u in team)
+    if total <= int(target):
+        return team
+    shares = [int(u["power"]) * int(target) // total for u in team]
+    rest = int(target) - sum(shares)
+    order = sorted(range(len(team)),
+                   key=lambda i: (-(int(team[i]["power"]) * int(target) % total), i))
+    for i in order[:rest]:
+        shares[i] += 1
+    return [{**u, "power": s} for u, s in zip(team, shares)]
 
 
 def _strip(entrant: dict) -> dict:
@@ -878,9 +897,12 @@ def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
         if "me" not in live:
             now_me = _entrant(registry, cfg, conn, pid, 0, {},
                               teams=_teams(row["lineup"] or row["signed"]))
-            # O-W18-14: never above the power the bots were fitted to at form
-            live["me"] = {**now_me, "power": [min(int(p), int(f)) for p, f
-                                              in zip(now_me["power"], e["power"])]}
+            # O-W18-14: never above the power the bots were fitted to at form;
+            # a capped team's unit rows are cut to sum to that power (run 35)
+            power = [min(int(p), int(f)) for p, f in zip(now_me["power"], e["power"])]
+            teams = [_rows_cut_to(t, f) if int(p) > f else t
+                     for t, p, f in zip(now_me["teams"], now_me["power"], power)]
+            live["me"] = {**now_me, "power": power, "teams": teams}
         me = live["me"]
         return me, me["teams"], me["power"], int(row["morale"])
 

@@ -25,7 +25,7 @@
 | O-R-4 | Where nobility (`nobility_level_info`, always 0 today, `server/modules/player.py:86-87`) comes from. | Re-scoped by O-W10-4 (Wave 10 plan): nobility exp from the guild-donation 功勋 (level 0's `des1` "赶紧到公会捐献升级爵位吧！"; a donation pays 300, `GUILD_TECH_DONATE_GOLD` / `_DIAMOND`) **plus** island-war merit as the stock client shows it (`view/scenes/GuildBattleScene.lua:699-706`), built **with** the level effects (hero stats, shop, trial potions, arena attempts, `arena.py:78-80`). This also closes the Hall of Merit 0/300 (the nobility panel, `SociatyBanneretUI.lua:98-100, 161-166`). **Built in W13: merit and donation 功勋 → nobility; arena bonus; other effects open** (O-W13-2; run 28: the Hall of Merit reads 骑士 1★, Arena 6/5 at level 28). | W13 |
 | O-R-5 | Card Master leaves the city when the red-point push sends slot 24 = 0 (TODO line 256). | Stays hidden (function 90010 blacklisted, `server/modules/activity.py:69-74`). | — |
 | O-R-6 | The 31 server-run activities in `activity.CLOSED_IDS` (`server/modules/activity.py:63-75` since W18). | **Stay closed.** The client ships none of their numbers. Only `money_cat_info` and `open_server_prize` exist, and both functions are blacklisted. Alternative: a wave of invented-number activities. **Reversed 09-12-2026; W18 built the VIP packs, launch fund, money cat and flip cards (10 ids); 21 closed (O-W18-10).** Runs 33-34, `docs/protocol-coverage-2026-12-09-w18.md`. | W18 |
-| O-R-7 | VIP never rises (no payment path). | **No VIP progression.** VIP-gated content stays locked: mystic divination card 3, VIP Pack, energy purchases at VIP 0 (TODO line 484). **Reversed 09-12-2026; W18: VIP exp from spending plus sign-in vouchers, ladder O-W18-2.** Mystic divination and "keep the merchant" stay unbuilt (O-W18-12). | W18 |
+| O-R-7 | VIP never rises (no payment path). | **No VIP progression.** VIP-gated content stays locked: mystic divination card 3, VIP Pack, energy purchases at VIP 0 (TODO line 484). **Reversed 09-12-2026; W18: VIP exp from spending plus sign-in vouchers, ladder O-W18-2.** Mystic divination and "keep the merchant" stay unbuilt (O-W18-12). **W19 built keep the merchant and mystic divination** (O-W19-2, O-W19-4; run 35). | W18; W19 |
 | O-R-8 | Client Lua error upload `134_2001` (dropped by run 22a: `protobuf.encode` raises in the error handler). | **Off.** Alternative: a client patch that fixes the encode (`attachments` sent as `""` for a repeated field), then Wave 7's O-W7-2. **Settled in W16 (O-W16-2, default, 08-12-2026): off.** No patch, `134_2001` unregistered, 378 handlers; it stays in the inventory as out of scope (`docs/protocol-coverage-2026-12-07.md`). **Built in W17 (O-W17-11):** patch 42, function 40020 blacklisted, `server/modules/clientlog.py` (B7, merge `c63f6b8`), 379 handlers; run 32 row 15 (`docs/protocol-coverage-2026-12-09.md`). | W16: off; W17: built |
 | O-R-9 | Demon Onslaught roster (TODO 197), divinity applied flat (TODO 250). | Accept as is. | — |
 | O-R-10 | The old island war and guild boss (`148_*`). Wave 6 settled 6: reachable only from a `GUILD_BATTLE_RES` return into `Sociaty_Wharf` (55006). | Probe first; build only the sub-flows a solo player reaches. **Settled in W15 (run 30a, 07-12-2026): unreachable.** The scene opens only from a `148_2006` (`FunctionType.lua:875-879`), the loop closes through `Sociaty_Wharf` 55006 and fight types 9/10/11 (`:289-306`), no stock row names 55006. Nothing built; the server-push door is not used (O-W15-1). | W15 |
@@ -68,7 +68,7 @@ comm -23 $S/sent.txt $S/reg_ids.txt   # 133
 | `211_2255`, `211_2261` | Debug battle tester (`^testFight` cheat) | unreachable in play |
 | `5_2021`, `5_2311` | No `msgIDMap.lua` entry, so nothing leaves the client | unreachable |
 | `5_2079`-`5_2091` (7) | Red envelopes; the window never opens | O-R-11 / O-W7-8: not built |
-| `5_2133` | "Keep the merchant": VIP ≥ 14 | O-R-7: locked; reachable since W18 (VIP rises), not built (O-W18-12) |
+| `5_2133` | "Keep the merchant": VIP ≥ 14 | O-R-7: built in W19 (O-W19-2; run 35 rows 4-5) |
 | `5_2853`-`5_2859` (4) | Charity; opener commented out, 90230 blacklisted | unreachable |
 | `5_2903` | Facebook invite (SDK) | unreachable |
 | `5_2917`-`5_2929` (7) | Gemstones, function 90300 at level 999 | unreachable |
@@ -96,7 +96,7 @@ The seven `Battlefield*Req` name sends (`149_*`) have no `msgIDMap.lua` entry an
 | `148_*` | W15 (probe) |
 | Cross-server `153_*` | W11 |
 | Red envelopes (O-W7-8); battlefield `149_*` | not built (O-R-11; no `msgIDMap` entries) |
-| Mystic divination daily/weekly souls if VIP rises | not built (O-R-7 reversed in W18, VIP rises; divination still not built, O-W18-12) |
+| Mystic divination daily/weekly souls if VIP rises | built in W19 (O-W19-4; run 35 rows 6-8; the reading is invented, an owner check) |
 
 ### 5. Open items of `docs/TODO.md` → disposition
 
@@ -207,6 +207,10 @@ Order: by what the player meets next, then by what a wave unlocks. The player is
 ### Wave 18: VIP progression without payment and five server-run activities
 
 - **Status 09-12-2026:** built (plan `2026-12-09-plan-b2-wave18.md`; merges B7 `ad7e31b`, B1 `7ea6593`, B2 `2c029e6`, B3 `021d5a3`, B4 `f533980`, B5 `803fbc2`, B6 `b3e31dc`, C1 `4a88777`; the peak ladder fit `6c09268` (O-W18-14); client fixes `d45333a`); 379 handlers. O-R-6 and O-R-7 reversed: VIP exp from every diamond spent plus sign-in vouchers on the O-W18-2 ladder, a view-only VIP window, value and weekly VIP packs, the launch fund, the money cat and the flip cards (10 ids out of `CLOSED_IDS`, 21 stay closed). Run 33 (ACC-W18, `4a88777`): P1, P3, P4, P7 and rows 1-5, 9-12 PASS, P2 FAILED (icon clone), so the money cat and flip cards passed on the server only. Run 34 (`d45333a`, patches 47-49 and the fund price line): every row PASS, the flip cards and money cat in the client, and the level-72 copy reaches the peak knock-out (run 32 row 13). Inventory `docs/protocol-coverage-2026-12-09-w18.md` (handled 350, placeholder 23). Open: the peak field may be easy now (owner balance call), weekly-pack bits above VIP 12 not shown by the client, the O-W18-12 follow-ups. Ready for the owner's emulator pass, not shipped.
+
+### Wave 19: nobility effects 6 and 7, keep the merchant, mystic divination, peak header
+
+- **Status 10-12-2026:** built (plan `2026-12-09-plan-b2-wave19.md`; branch `plan-b2-wave19`, not merged to `master` yet); 380 handlers. Nobility effects 6 and 7 (O-W19-1), keep the merchant `5_2133` at VIP 14 for 6,880 diamonds (O-W19-2), mystic divination with the VIP 21 gate (O-W19-3, O-W19-4), the weekly bits above VIP 12 (run 35a: no patch). Run 35a (09-12-2026) and run 35 (ACC-W19, 10-12-2026): rows 1-8, 10 and 11 PASS, row 9 FAILED (peak report header 34110 against match view 39618). Owner decision 10-12-2026: scale the capped team's unit rows to the decided power; fixed in `6251af1`, run 35b (`9a26c65`) row 9 PASS; suite 2949 passed, 1 skipped. Inventory `docs/protocol-coverage-2026-12-10-w19.md` (`a5a0d2c`; registered 374, handled 351, placeholder 23, unregistered 69). Open: auto-inspire (O-W19-8), the divination reading as an owner check (O-W19-4), the stock `localVIP` typo, 329990 not adopted, a peak that may be too easy, a VIP-14 save with an old free stay (Activate still charges), the 21 closed activities, the S25 Ultra arm64 risk (APK armeabi-v7a only); known cosmetic: unit sums differ from the power by a few points. Ready for the owner's emulator pass, not shipped.
 
 ---
 
