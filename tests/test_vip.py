@@ -520,3 +520,26 @@ def test_failed_weekly_buy_rolls_back(reg, hs, session, conn, pid, monkeypatch) 
         _call(reg, hs, session, WEEKLY, vip=12)
     assert tuple(_row(conn, pid)) == before
     assert session.outbox == [(1, 1, None)]
+
+
+# -- Wave 20 B4: paid_user rides the ident-1 push once (O-W20-8) ----------------------
+
+def test_announce_pushes_paid_user_when_vip_xp_turns_positive(reg, cfg) -> None:
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.data["paid_sent"] = False
+    vip.announce(reg, cfg, session, 0, 9000)
+    notes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
+    assert len(notes) == 1
+    assert notes[0].ident == notify.IDENT_PLAYER
+    assert list(notes[0].data) == [0.0, 9000.0, 1.0]
+    assert notes[0].flags == notify.flags_for(["vip", "vip_xp", "paid_user"])
+    assert session.data["paid_sent"] is True
+
+
+def test_announce_does_not_repeat_paid_user(reg, cfg) -> None:
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.data["paid_sent"] = False
+    vip.announce(reg, cfg, session, 0, 9000)
+    vip.announce(reg, cfg, session, 1, 18000)
+    notes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
+    assert [list(n.data) for n in notes] == [[0.0, 9000.0, 1.0], [1.0, 18000.0]]

@@ -627,7 +627,7 @@ def test_poll_after_spend_pushes_new_vip_xp(reg, settings, cfg) -> None:
     assert _frames(out) == [(5, 2008, 10), (5, 2008, 1)]
     # The spend trigger counted 20,000; VIP 1 needs 18,000, VIP 2 45,000. The
     # buttons are unchanged below VIP 12, so no second 5_2046.
-    assert list(out[1][2].data) == [1.0, 20000.0]              # vip, vip_xp
+    assert list(out[1][2].data) == [1.0, 20000.0, 1.0]         # vip, vip_xp, paid_user (O-W20-8, B4)
     assert int(_player(conn, pid)["vip"]) == 1
 
 

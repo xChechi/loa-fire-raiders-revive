@@ -178,10 +178,21 @@ def function_states(cfg: Config, vip: int) -> tuple[tuple[int, int], ...]:
 
 def announce(registry: Registry, cfg: Config, session: Session, vip: int, xp: int) -> None:
     """Push what changed since the last announce on this session: ident 1
-    {vip, vip_xp}, then 5_2046 with the activity buttons."""
+    {vip, vip_xp}, then 5_2046 with the activity buttons.
+
+    Wave 20 B4 (O-W20-8): paid_user (vip_xp > 0) joins the ident-1 push only
+    when it differs from session.data["paid_sent"], seeded at QueryMyselfRes; a
+    session without the seed takes the current value, so nothing extra goes
+    out. A paid change always comes with a vip_xp change."""
     pair = (int(vip), int(xp))
+    paid = pair[1] > 0
+    last = session.data.setdefault("paid_sent", paid)
     if pair != session.data.get("vip_sent"):
-        notify.player_changed(registry, session, {"vip": pair[0], "vip_xp": pair[1]})
+        fields = {"vip": pair[0], "vip_xp": pair[1]}
+        if paid != last:
+            fields["paid_user"] = paid
+            session.data["paid_sent"] = paid
+        notify.player_changed(registry, session, fields)
         session.data["vip_sent"] = pair
     states = function_states(cfg, vip)
     if states != session.data.get("functions_sent"):
