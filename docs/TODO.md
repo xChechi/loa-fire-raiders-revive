@@ -1030,12 +1030,20 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **The wonderful window opens on the client's privilege-card tab** with a Chinese "recharge 68 yuan" text
             (`WonderfulActivityUI2.lua:92-105`); not patched.
       - [ ] **Peak auto sign-up (20280) not built.**
-      - [ ] **Stock client bug, reproduced: `OpenFundUI.lua:31` once a minute after the Launch Fund is closed.**
+      - [x] **Stock client bug, reproduced: `OpenFundUI.lua:31` once a minute after the Launch Fund is closed.**
             `updateTimeHandler` (`OpenFundUI.lua:26-36`) is never unscheduled (`closeBtnCall`, `:130-132`, stops only
-            `ActionHandle`). Not a server issue; Wave 21 patch 50 will address it.
-      - [ ] **Peak difficulty (owner call):** Wave 21; the owner chose to raise the limit to 2.0.
-      - [ ] **VIP-14 legacy free stay still charges "Activate"** (Wave 19 owner question b): Wave 21 B3.
-      - [ ] **O-W19-6 client-only VIP gates:** Wave 21 B1.
+            `ActionHandle`). Not a server issue.
+            **Closed (Wave 21):** patch 50, first version failed in run 37 row 2, fixed in `1c70601` (the handle is
+            kept in a local `fundTick`); run 37b (`docs/dev-loop.md` §7) PASS.
+      - [x] **Peak difficulty (owner call):** **Closed (Wave 21):** B2 `b6ca42d`; the owner chose `FIT_RAISE_MAX` 2.0
+            (the knob in the peak module; 1.0 restores the old field). At 150 % of the field median the qualify rate
+            is 69/100 (was 100/100) with 26 bots stronger. Run 37: 26 bots out-power the player, the account placed
+            4th in its group and went out in knock-out round 1.
+      - [x] **VIP-14 legacy free stay still charges "Activate"** (Wave 19 owner question b): **Closed (Wave 21):** B3
+            `d74e22d`; run 37 row 3 activates it with no charge. The Purchase panel still shows the stock text "Cost
+            6880" although nothing is charged.
+      - [x] **O-W19-6 client-only VIP gates:** **Closed (Wave 21):** B1 `ba5f184`, server backstops (run 37 rows 1
+            and 4).
       - [ ] **Test: `tests/test_gen_luaj_stubs.py` fails in a fresh worktree** (stub CRLF against LF):
             `gen_luaj_stubs.py:139` `write_text` writes CRLF on Windows while `.gitattributes` says `eol=lf`. Full
             suite at `1b16e25`: 3060 passed, 1 skipped; the money-cat worktree run: 3044 passed, 19 skipped, 1
@@ -1047,6 +1055,43 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             refresh.
       - [ ] **Emulator note, cause unknown:** the AVD's Android userspace restarted once during run 36 (kernel
             uptime unchanged, empty crash buffer); app starts were slower after it.
+      Ready for Stefan's emulator pass.
+      **Wave 21 status 11-12-2026 (ACC-W21 run 37, `docs/dev-loop.md` §7; export of `9a7df94`, 380 handlers,
+      `CLOSED_IDS` 8; one APK in C2, `patched` 61, SHA-256 `7ab2d2be…`, `lastUpdateTime 2026-12-11 16:27:37`;
+      `data/player.db` SHA-1 unchanged):** rows 1, 3, 4, 5, 10 and the W20 glances PASS, row 2 FAILED (below) and PASSES
+      in run 37b (patch 50 fix `1c70601`, new APK SHA-256 `88ac1f96…`, `lastUpdateTime 2026-12-11 17:40:01`).
+      The VIP backstops refuse what the stock client never sends: gold ×2 at VIP 10 → 327951, a ×10 sweep at level 60
+      VIP 0 → `flag 1` (327951 logged), item 98 at VIP 20 → 327951, each writing nothing; the allowed cases still work
+      in the client (gold Use Repeatedly ×6 at VIP 11, Sweep 10 times at VIP 4 paying ten runs, item 98 at VIP 21 for
+      5,888 diamonds). A pre-Wave-19 free merchant stay activates with no charge (`mystery_bought` 0 → 1, diamond and
+      `vip_xp` unchanged, the shop opens and stays after a relaunch, a second `5_2133` answers 329987), while a VIP-14
+      save without a stay still pays 6,880. The peak at `FIT_RAISE_MAX` 2.0 ran formation, group and knock-out without
+      an error: in that edition 26 of 127 bots out-power the player (1.00-1.05 ×), who placed 4th in the group,
+      qualified and went out in the first knock-out round (final rank 32). Flip cards and the money cat stay after
+      ≥ 2 polls. Server `ERROR` 0; logcat `LUA ERROR` 7, all row 2's. **Open from run 37:**
+      - [x] **Row 2 FAILED: patch 50 does not stop the Launch Fund timer.** After the close, `self.updateTimeHandler`
+            reads nil inside the tick as `deadTimeTxt` does, so the guard calls `scheduler.unscheduleGlobal(nil)` and
+            fails at `OpenFundUI.lua:30` once a minute per closed window (one tap, two taps and a reopened window
+            alike). The handle needs to live in a local upvalue (`C:/tmp/loa-run37/logcat-fund1.txt`,
+            `client-errors.log`).
+            **Closed (Wave 21):** `1c70601` keeps the handle in a local `fundTick`; run 37b row 2 PASS: `LUA ERROR` 0
+            over 5 min after the first close, the countdown still ticks while the window is open. The cosmetic
+            "Cost 6880" text and the rows not run are listed below.
+      **Open (Wave 21):**
+      - [ ] **Not run in run 37:** plan rows 6 (auto-inspire from a poll), 7 (Card Master and wheel boxes) and 9
+            (mailbox frame against `5_2224`).
+      - [ ] **Per-team raise limit not checked in-game** (one edition only; no replay).
+      - [ ] **The client keeps merchant flags on the device across save copies** (run 37 deviation 3): a reused
+            device shows the previous copy's merchant state until a reset login.
+      - [ ] **Cosmetic: `s60` shows both sweep buttons although ×10 is refused** (the stock top-up tip, nothing
+            sent; run 37 deviation 4).
+      - [ ] **The `5_2020` push next to a refused second `5_2133` in the fake client** (likely the fake login's
+            re-send); not traced.
+      - [ ] **Test: `tests/test_gen_luaj_stubs.py` CRLF failure in fresh worktrees is still open** (see Open
+            (Wave 20)).
+      Full suite at `9a7df94`: 3088 passed, 1 skipped; `PATCHES` 61; handlers 380. Inventory
+      `docs/protocol-coverage-2026-12-11-w21.md`: sent 443; registered 374 (handled 365, placeholder 9);
+      `150_2071` moved from placeholder to handled (O-W21-6). Updated 11-12-2026.
       Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)

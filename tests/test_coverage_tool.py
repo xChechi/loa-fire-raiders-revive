@@ -86,6 +86,11 @@ def test_counts_add_up(inv):
     assert statuses[(9, 3115)] == "silent"
 
 
+def test_150_2071_counts_as_handled(inv):
+    statuses = {r.key: r.status for r in inv.rows}
+    assert statuses[(150, 2071)] == "handled"  # O-W21-6: bots own no artifact
+
+
 def test_indirect_senders_listed(tmp_path):
     lua = tmp_path / "scripts"
     (lua / "a").mkdir(parents=True)

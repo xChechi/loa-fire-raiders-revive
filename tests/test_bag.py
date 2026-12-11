@@ -314,3 +314,41 @@ def test_sell_all_with_no_junk_answers_ok_and_changes_nothing(reg, world) -> Non
     assert int(_player(conn, pid)["gold"]) == 1000
     assert session.outbox == []
     res.SerializeToString()
+
+
+# O-W21-2: item 98 (the divination ticket, item_buy_info (20, 98) rate 5888) is
+# sold from divination.use_vip (21), ItemBuyPanel.lua:72-79. ItemBuyRes has no
+# fields, so the refusal goes in the header through session.reply_status.
+
+def _buy_ticket_98(handlers, session, reg, amount):
+    req = reg.message_class("ItemBuyReq")()
+    req.prize.category, req.prize.refer, req.prize.amount = 20, 98, amount
+    res = handlers[(5, 2933)](session, req)
+    res.SerializeToString()
+    return res
+
+
+def test_item_98_buy_below_vip_21_refused_327951_in_the_header(reg, world) -> None:
+    from server.modules import vip
+    conn, pid, handlers, session = world
+    conn.execute("UPDATE players SET vip = 20, vip_xp = ? WHERE id = ?",
+                 (vip.VIP_EXP[20] - 1, pid))
+    conn.commit()
+    before = dict(_player(conn, pid))
+    res = _buy_ticket_98(handlers, session, reg, 1)
+    assert res.ListFields() == []
+    assert session.reply_status == 327951
+    assert dict(_player(conn, pid)) == before
+    assert _items(conn, pid) == {}
+    assert session.outbox == []
+
+
+def test_item_98_buy_at_vip_21_charges_its_rate(reg, world) -> None:
+    conn, pid, handlers, session = world
+    conn.execute("UPDATE players SET vip = 21 WHERE id = ?", (pid,))
+    conn.commit()
+    res = _buy_ticket_98(handlers, session, reg, 2)
+    assert res.ListFields() == []
+    assert session.reply_status == 0
+    assert int(_player(conn, pid)["diamond"]) == 18888 - 2 * 5888
+    assert _items(conn, pid) == {98: 2}

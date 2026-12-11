@@ -47,6 +47,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
     "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
     "scripts/app/game/view/ui/recharge/RechargePage.lua",
+    "scripts/app/game/view/ui/OpenFundUI.lua",
 )
 
 
@@ -1115,5 +1116,91 @@ end
     assert "self.curVip=math.max(min_vip_level,math.min(max_vip_level,vip));" in gift
 
 
-def test_patch_count_is_60() -> None:
-    assert len(PATCHES) == 60
+FUND_UI = "scripts/app/game/view/ui/OpenFundUI.lua"
+FUND_GUARD = ("\tlocal fundTick\n"
+              "\tfundTick = scheduler.scheduleGlobal(function()\n"
+              "\t\tif self.deadTimeTxt == nil or tolua.isnull(self.deadTimeTxt) then\n"
+              "\t\t\tscheduler.unscheduleGlobal(fundTick)\n"
+              "\t\t\treturn\n"
+              "\t\tend\n"
+              "\t\tlocal remaindNum = g_roleData.player.open_server_deadline-g_timeManager:getTime()\n")
+
+
+def test_patch50_guard_stops_the_fund_timer_text(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    raw = (assets / FUND_UI).read_bytes()
+    # the stock file is CRLF and stays CRLF: no bare "\n" after the patch
+    assert raw.count(b"\n") == raw.count(b"\r\n")
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    assert text.count(FUND_GUARD) == 1
+    assert text.count("scheduler.scheduleGlobal(") == 1
+    # tolua.isnull comes from the stock framework, so the guard calls a real function
+    ext = (STOCK_SCRIPTS / "framework/cocos2dx/CCNodeExtend.lua").read_text(encoding="utf-8")
+    assert "tolua.isnull" in ext
+
+
+def test_patch50_fund_timer_stops_after_close(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+TIMERS, NEXT = {{}}, 0
+LOADED["framework.scheduler"] = {{
+    scheduleGlobal = function(f, interval) NEXT = NEXT + 1; TIMERS[NEXT] = f; return NEXT end,
+    -- the real one passes the handle to sharedScheduler:unscheduleScriptEntry,
+    -- which raises on nil (OpenFundUI.lua:30, run 37 row 2)
+    unscheduleGlobal = function(h)
+        if h == nil then error("argument #2 is 'nil'") end
+        TIMERS[h] = nil
+    end,
+}}
+ERRORS = {{}}
+function tick()
+    for _, f in pairs(TIMERS) do
+        local ok, err = pcall(f)
+        if not ok then ERRORS[#ERRORS + 1] = err end
+    end
+end
+tolua = {{isnull = function(o) return o.freed == true end}}
+g_roleData = {{player = {{open_server_deadline = 1000}}}}
+g_timeManager = {{getTime = function() return 400 end}}
+g_tools = {{getDiffTimeStrForOpenFundRemaind = function(_, n) return tostring(n) end}}
+g_lan = {{getTxt = function() return "left %s" end}}
+local UI = loadfile("{lua_path(assets / FUND_UI)}")()
+local label = {{setString = function(self, s) self.text = s end, setVisible = noop}}
+local w = setmetatable({{deadTimeTxt = label}}, {{__index = UI}})
+w:updateTime()
+local handle = NEXT
+tick()
+io.write(tostring(label.text), " ")
+-- the window closed (X, back, close_all_about_open_fund_ui_event): by the next
+-- tick both the label and the handle field are gone (run 37 row 2)
+w.deadTimeTxt = nil
+w.updateTimeHandler = nil
+tick()
+tick()
+io.write(#ERRORS, " ", tostring(TIMERS[handle] == nil), " ")
+-- every field of self wiped
+local w3 = setmetatable({{deadTimeTxt = {{setString = noop, setVisible = noop}}}}, {{__index = UI}})
+w3:updateTime()
+local handle3 = NEXT
+for k in pairs(w3) do w3[k] = nil end
+tick()
+io.write(#ERRORS, " ", tostring(TIMERS[handle3] == nil), " ")
+-- a freed label that is still referenced also stops the timer
+local label2 = {{setString = noop, setVisible = noop}}
+local w2 = setmetatable({{deadTimeTxt = label2}}, {{__index = UI}})
+w2:updateTime()
+local handle2 = NEXT
+label2.freed = true
+w2.updateTimeHandler = nil
+tick()
+io.write(#ERRORS, " ", tostring(TIMERS[handle2] == nil), " ", tostring(next(TIMERS)), " ")
+for _, e in ipairs(ERRORS) do io.write("[", tostring(e), "]") end
+io.write("\\n")
+""")
+    # stock: every tick after a close raised OpenFundUI.lua:31 (run 36 row 15);
+    # the first patch 50 raised at :30 on unscheduleGlobal(nil) (run 37 row 2)
+    assert out == "left 600 0 true 0 true 0 true nil \n"
+
+
+def test_patch_count_is_61() -> None:
+    assert len(PATCHES) == 61

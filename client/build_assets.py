@@ -940,6 +940,23 @@ PATCHES: tuple[Patch, ...] = (
     Patch("scripts/app/game/view/ui/recharge/RechargePage.lua",
           "  local curVip = (g_roleData.player.vip) == 0 and min_vip_level or g_roleData.player.vip\n",
           "  local curVip = (g_roleData.player.vip) == 0 and 1 or g_roleData.player.vip\n"),
+    # 50. OpenFundUI:updateTime (:26-36) schedules updateTimeHandler every 60 s
+    #     and closeBtnCall (:130-138) stops only ActionHandle, so after a close
+    #     the tick indexed the freed label (OpenFundUI.lua:31, run 36 row 15).
+    #     The tick now stops itself once its label is gone, whichever path
+    #     closed the window (O-W21-5). The handle lives in a local the closure
+    #     captures: by the first tick after a close self.updateTimeHandler is
+    #     nil too, so unscheduleGlobal(self.updateTimeHandler) raised at :30
+    #     and the timer never stopped (run 37 row 2). Nothing else reads
+    #     updateTimeHandler, so the field is no longer set.
+    Patch("scripts/app/game/view/ui/OpenFundUI.lua",
+          "\tself.updateTimeHandler = scheduler.scheduleGlobal(function()\n",
+          "\tlocal fundTick\n"
+          "\tfundTick = scheduler.scheduleGlobal(function()\n"
+          "\t\tif self.deadTimeTxt == nil or tolua.isnull(self.deadTimeTxt) then\n"
+          "\t\t\tscheduler.unscheduleGlobal(fundTick)\n"
+          "\t\t\treturn\n"
+          "\t\tend\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")

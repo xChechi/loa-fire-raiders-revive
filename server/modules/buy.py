@@ -32,6 +32,12 @@ so it can be up to n - 1 gold below the payment (accepted in O-W19-1).
 
 At VIP 0 both allowances are 0, so every purchase is refused with 327952
 购买次数不足 (plan settled point 16).
+
+Continuous gold (O-W21-2): DigUI offers the multi-use button only from
+continueVIP, the first VIP in 0..12 with vip_info 20000 = 1, else 0
+(DigUI.lua:199-216), which is 11 in stock. After every other refusal a
+use_times > 1 below that level, read on max(vip, level_for(vip_xp)) without a
+write, is refused with 327951 VIP等级不足 and nothing changes.
 """
 
 from __future__ import annotations
@@ -45,6 +51,7 @@ from datetime import date
 from server import db
 from server.config import Config
 from server.modules import events, nobility, notify
+from server.modules import vip as vip_mod
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -54,6 +61,11 @@ log = logging.getLogger("loa.buy")
 STATUS_OK = 0
 STATUS_NOT_ENOUGH_DIAMONDS = 327938  # language.db 钻石不足
 STATUS_NO_PURCHASES_LEFT = 327952    # language.db 购买次数不足
+STATUS_VIP_LOW = 327951              # language.db VIP等级不足
+
+CONTINUE_VIP_ENTRY = 20000  # vip_info 连续点金; DigUI.lua:199
+CONTINUE_VIP_MAX = 12       # DigUI.lua:203, the loop's upper bound
+CONTINUE_VIP_FALLBACK = 0   # DigUI.lua:201
 
 VIP_ENERGY_BUYS = 10000   # vip_info 体力购买次数
 VIP_GOLD_BUYS = 10010     # vip_info 点金次数
@@ -68,6 +80,18 @@ def _today() -> str:
 def _roll() -> float:
     """One uniform draw in [0, 1) for a gold crit; tests replace it."""
     return random.random()
+
+
+def continue_vip(cfg: Config) -> int:
+    """The VIP the multi-use gold button opens at, as DigUI.lua:199-210
+    computes it. A missing vip_info row raises KeyError."""
+    for level in range(0, CONTINUE_VIP_MAX + 1):
+        value = cfg.vip_value(CONTINUE_VIP_ENTRY, level)
+        if value is None:
+            raise KeyError(f"vip_info has no row {CONTINUE_VIP_ENTRY}")
+        if value == "1":
+            return level
+    return CONTINUE_VIP_FALLBACK
 
 
 def _tier_price(cost_str: str, n: int) -> int:
@@ -233,6 +257,13 @@ def handlers(
             log.info("gold purchase x%d by player %d refused %d: %d diamonds needed",
                      times, pid, STATUS_NOT_ENOUGH_DIAMONDS, price)
             return _res(name, status=STATUS_NOT_ENOUGH_DIAMONDS, used=used, max=most)
+        if times > 1:
+            need = continue_vip(cfg)
+            level = max(vip, vip_mod.level_for(int(row["vip_xp"])))
+            if level < need:
+                log.info("gold purchase x%d by player %d refused %d: VIP %d < %d",
+                         times, pid, STATUS_VIP_LOW, level, need)
+                return _res(name, status=STATUS_VIP_LOW, used=used, max=most)
         res = _res(name, status=STATUS_OK, used=used + times, max=most)
         for n in range(used + 1, used + times + 1):
             crit = _crit(vip)
