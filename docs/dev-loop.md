@@ -4770,6 +4770,32 @@ Files (all in `C:/tmp/loa-run37/`, beside C2's `build_assets.log`, `gradle.log`,
 `peak-field.txt`, `client-errors.log`, `unans-37.txt`. Helpers as run 36 with paths changed, `mkprep.py`,
 `mkprep2.py`, `peakfield.py`, `srv/acc_37.py`, `srv/fc37.py`. Frames: `C:/tmp/loa-run37/frames/` (37 kept).
 
+### Run 37b (11-12-2026): run 37 row 2 recheck, the Launch Fund timer after patch 50's fix
+
+Server and APK: **`1c70601`** (`plan-b2-wave21` off 3fdf426: `fix(client): patch 50 keeps the Launch Fund timer handle
+in a local (run 37 row 2)`; the tick captures `local fundTick` from `scheduleGlobal` and unschedules that,
+`self.updateTimeHandler` is no longer set), exported with `git archive 1c70601` into `C:/tmp/loa-run37b/srv/`
+(`export-sha.txt` `1c7060187edaf504725bf82a3f4ad3fb73c9c224`), plain `.stock` copy (`robocopy /E`, 521 MB).
+`build_assets` printed the same 61 `patched` lines as run 37; the built `OpenFundUI.lua` carries `fundTick`; gradle
+`BUILD SUCCESSFUL`. APK SHA-256 `88ac1f963e51802a1c12a817d853fd94af3d2c0ae6d9bdb0b18b92aad487191f`, `adb install -r`,
+**`lastUpdateTime 2026-12-11 17:40:01`** (`apk-sha.txt`, `apk-dates.txt`). `data/player.db` SHA-1 `62c197ee…` at 17:40:22
+and at 17:52:36. Emulator pid 29116 left running, app force-stopped, listener 37688 killed by pid, nothing on 8112.
+
+Copy: `wc.db` by `mkprep37b.py` = run 37's `wc` recipe; SHA-1 `20a28886c2be7e6f65702e4ff401100bc223ad7f`, equal to run 37's
+`wc.db`. One server run, `server-wc`, real clock.
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 2 | Launch Fund timer (patch 50, fixed) | **PASS** | Open 17:45:33 ("29 Days 23 Hour 59"); kept open 72 s, then "... 23 Hour 58", so the countdown still ticks while the window is open. Close and reopen three times (single X tap, two quick taps, single tap), city until 17:52:05 (5 min after the first close). Logcat: 3 × `打开ui ... OpenFundUI`, 3 × `新手引导 > OpenFundUI 清除成功`; **`LUA ERROR` 0**, `FATAL` 0, `unscheduleScriptEntry` 0; no `client-errors.log`. (Run 37: `LUA ERROR` at `:30` every minute per closed window.) | `fund-open-a`, `fund-tick-pair`, `fund-closed1`, `fund-reclosed`, `fund-after-wait`, `logcat-fund.txt`, `fund-times.txt` |
+
+Server `Traceback|ERROR` 0 in `server-wc.{err,out}.log`; logcat 32,847 lines, the poll `id_5_2039` sent 6 times over the
+wait. Run 37 row 2 is closed.
+
+Files (all in `C:/tmp/loa-run37b/`): `wc.db`, `db-before-wc.db`, `db-after-fund.db`, `QA-DELETE-ME-wc.txt`,
+`mkprep37b.py`, `server-wc.{err,out}.log`, `logcat-fund.txt`, `fund-times.txt`, `sha1-{before,after}.txt`,
+`apk-sha.txt`, `apk-dates.txt`, `export-sha.txt`, `build_assets.log`, `gradle.log`, `robocopy.log`. Frames:
+`C:/tmp/loa-run37b/frames/` (9 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds
