@@ -18,6 +18,9 @@ MAX_SHOW_STORE_TIMES is 1 per day; function(10350).unlock_level is 16
   0) only for VIP >= vip_buy_level (14) **and** after the player bought it
   with 5_2133 BuyStoreReq for buy_cost (6880 diamonds), players.mystery_bought
   (O-W19-2, Wave 19 B2; this replaces Wave 2's free permanence at VIP 14).
+  A stay kept free before Wave 19 (mystery_stay 0, mystery_appear > 0,
+  mystery_bought 0) is grandfathered: 5_2133 sets mystery_bought = 1 with no
+  charge and the same push (O-W21-3, Wave 21 B3).
 - 5_2133 answers BuyStoreRes {status} and, after it, pushes 5_2020
   {store 2, stay_time 0, onEnergyCost false}: without that push the client
   keeps its expired stay and the shop does not open (run 35a P1). Known
@@ -349,11 +352,13 @@ def handlers(
             cost, need = int(store_row["buy_cost"]), int(store_row["vip_buy_level"])
             player = conn.execute("SELECT * FROM players WHERE id = ?", (pid,)).fetchone()
             status, why = 0, ""
+            # O-W21-3: a free permanent stay from before Wave 19 is kept free.
+            legacy = int(player["mystery_stay"]) == 0 and int(player["mystery_appear"]) > 0
             if level < need:
                 status, why = STATUS_VIP_LOW, f"VIP {level} < {need}"
             elif int(player["mystery_bought"]) == 1:
                 status, why = STATUS_STORE_BOUGHT, "already bought"
-            elif int(player["diamond"]) < cost:
+            elif not legacy and int(player["diamond"]) < cost:
                 status, why = STATUS_NO_DIAMOND, f"diamond {player['diamond']} < {cost}"
             if status:
                 res.status = status
@@ -361,7 +366,8 @@ def handlers(
                 conn.rollback()
                 log.info("5_2133 for player %d refused %d: %s", pid, status, why)
                 return res
-            db.spend(conn, pid, diamond=cost, commit=False)
+            if not legacy:
+                db.spend(conn, pid, diamond=cost, commit=False)
             appear = int(player["mystery_appear"]) or now
             conn.execute(
                 "UPDATE players SET mystery_bought = 1, mystery_appear = ?, mystery_stay = 0"
@@ -398,8 +404,11 @@ def handlers(
         notify.player_changed(registry, session, {"diamond": diamond})
         session.queue(5, 2020, push)
         vip.announce(registry, cfg, session, level, xp)
-        log.info("player %d bought the mystery merchant for %d diamonds (VIP %d xp %d)",
-                 pid, cost, level, xp)
+        if legacy:
+            log.info("5_2133 player %d: legacy free stay kept, no charge (O-W21-3)", pid)
+        else:
+            log.info("player %d bought the mystery merchant for %d diamonds (VIP %d xp %d)",
+                     pid, cost, level, xp)
         return res
 
     return {(5, 2133): keep}

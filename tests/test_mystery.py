@@ -618,6 +618,67 @@ def test_failed_keep_rolls_back(reg, cfg, world, tmp_path, monkeypatch) -> None:
     assert conn.execute("SELECT * FROM stores WHERE player_id = ?", (pid,)).fetchall() == []
 
 
+# --- Wave 21 B3: the legacy free stay (O-W21-3) ------------------------------
+# Before Wave 19 VIP >= 14 got stay 0 for free; such a row (stay 0, appear > 0,
+# bought 0) is grandfathered: 5_2133 marks it bought without a charge.
+
+def _legacy(conn, pid, level, **cols) -> None:
+    _at_vip(conn, pid, level, mystery_appear=int(T0) - 86400, mystery_stay=0,
+            mystery_bought=0, **cols)
+
+
+def test_keep_on_a_legacy_free_stay_marks_bought_without_charge(
+        reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _legacy(conn, pid, 14, diamond=100)
+    before = _row(conn, pid)
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 0 and session.reply_status == 0
+    res.SerializeToString()
+    row = _row(conn, pid)
+    assert int(row["diamond"]) == int(before["diamond"]) == 100
+    assert int(row["vip_xp"]) == int(before["vip_xp"])
+    assert int(row["mystery_bought"]) == 1
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (int(T0) - 86400, 0)
+    assert not conn.in_transaction
+    assert mystery.is_permanent(cfg.store(2), row)
+
+
+def test_keep_legacy_stay_pushes_5_2020_stay_0(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _legacy(conn, pid, 14, diamond=100)
+    assert _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session).status == 0
+    (msg,) = _pushed(session, 2)
+    assert msg.onEnergyCost is False
+    assert (msg.store.lastappear, msg.store.stay_time) == (int(T0) - 86400, 0)
+    assert len(msg.store.merchandise) == 12
+    msg.SerializeToString()
+
+
+def test_keep_legacy_stay_below_vip14_refused_327951(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _legacy(conn, pid, 13, diamond=10000)
+    before = tuple(_row(conn, pid))
+    res = _keep(reg, _keep_handlers(reg, cfg, conn, tmp_path), session)
+    assert res.status == 327951
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == []
+    assert not conn.in_transaction
+
+
+def test_keep_after_a_legacy_grant_refused_329987(reg, cfg, world, tmp_path) -> None:
+    conn, pid, session = world
+    _legacy(conn, pid, 14, diamond=10000)
+    hs = _keep_handlers(reg, cfg, conn, tmp_path)
+    assert _keep(reg, hs, session).status == 0
+    session.outbox.clear()
+    before = tuple(_row(conn, pid))
+    assert int(_row(conn, pid)["diamond"]) == 10000   # the grant charged nothing
+    assert _keep(reg, hs, session).status == 329987
+    assert tuple(_row(conn, pid)) == before
+    assert session.outbox == []
+
+
 def test_vip14_unbought_appearance_is_timed(reg, cfg, world) -> None:
     conn, pid, session = world
     conn.execute("UPDATE players SET vip = 14 WHERE id = ?", (pid,))
