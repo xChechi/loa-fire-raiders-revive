@@ -1,6 +1,6 @@
 # LOA private server — status and roadmap
 
-Updated 10-12-2026.
+Updated 11-12-2026.
 
 ## Done — Plan B1 "tutorial + hero summon + campaign chapter 1" (master, 32 commits `673e300..HEAD`, 257 tests)
 
@@ -278,6 +278,8 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             hidden only because 90380-90400 are blacklisted (`GameActivityBtnPanel.lua:764-767`).
             **Closed (Wave 16 C3):** won't fix: O-R-5, Card Master stays hidden (90010 blacklisted).
             Wave 18: unchanged, O-R-5; Card Master's ids stay in `CLOSED_IDS` (O-W18-10).
+            **Reopened (Wave 20):** O-W20-2 reverses O-R-5; W20 built Card Master and the city button is always
+            on (slot 24 = 1); run 36 row 3 PASS (the draws, tickets, exchange and boxes).
       - [x] Slot 19 is the only red-point slot the server sends; any later feature that should
             light a city button (slots 1-48) has to be added to the `5_2039` answer.
             Closed by ACC-W10 (run 25, 03-12-2026): Wave 10 B5 sends slot 14 (Launch Carnival) next
@@ -971,11 +973,14 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       Inventory `docs/protocol-coverage-2026-12-10-w19.md` (C3, `a5a0d2c`): sent 443; registered 374 (handled 351,
       placeholder 23); unregistered 69; `5_2133` handled.
       **Open (Wave 19):**
-      - [ ] **Known, cosmetic: the peak unit sums and the power differ by a few points.** Uncapped teams' unit
+      - [x] **Known, cosmetic: the peak unit sums and the power differ by a few points.** Uncapped teams' unit
             rows differ from `rec.power` (power is a weighted stat sum; the rows are never scaled up), and the bot
             side differs by up to 2 from the per-unit rounding in `fit_bots` (run 35b: 34536 / 34538).
-      - [ ] **O-W19-8 auto-inspire and peak auto sign-up (VIP 16): not built.** They need invented rules (when to
-            spend and how much); the toggle keeps answering flag 0. A later wave.
+            **Closed (Wave 20):** B6 change 2: every entrant's unit rows sum to its team power; run 36 row 10 PASS.
+      - [x] **O-W19-8 auto-inspire (VIP 16): not built.** It needed invented rules (when to spend and how much);
+            the toggle answered flag 0.
+            **Closed (Wave 20):** B6 builds auto-inspire from VIP 16 (morale to 100, up to 30,000 diamonds per
+            edition); run 36 row 9 PASS. Peak auto sign-up (20280) is not built: see the Wave 20 open items.
       - [ ] **O-W19-4 divination reading (owner check):** the pool reading is invented and lives in one module of
             pure functions, so a retune is one file. A type-300 draw pays a slot hero about 0.9 % per draw; the
             week hero is shown but never paid by a draw. Owner confirms or changes the reading.
@@ -988,12 +993,12 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             after a sweep (no error); the relaunch cleared it.
       - [ ] **Owner open questions:** (a) the peak may be too easy (the level-72 copy beats 125 of 127 bots);
             (b) a VIP-14 save with an old free stay: "Activate" still charges; (c) the 21 activities still closed
-            (O-R-6); (d) risk: the S25 Ultra may run arm64 only, and the APK ships armeabi-v7a only.
+            (O-R-6; **amended (Wave 20):** 13 built, 8 stay closed, O-W20-13); (d) risk: the S25 Ultra may run arm64 only, and the APK ships armeabi-v7a only.
       Ready for Stefan's emulator pass.
       **Wave 20 status 11-12-2026 (probe run 36a 10-12-2026 and ACC-W20 run 36, `docs/dev-loop.md` §7; export of
       `1b16e25`, 380 handlers, `CLOSED_IDS` 8; no APK, `patched` 60, run 34's install `lastUpdateTime 2026-12-09
       15:37:09`; `data/player.db` SHA-1 unchanged):** rows 1-13 PASS, row 15 reproduces run 36a finding 2, row 14
-      FAILS (below). The wonderful activity opens behind the client's privilege tab; Milestones pays L70 (600
+      FAILED (below) and PASSES in run 36b (`d41c690`, merged `e731d63`). The wonderful activity opens behind the client's privilege tab; Milestones pays L70 (600
       diamonds, 500,000 gold) and "Go" opens the map; Refinery exchanges 3 of max 10 (1120 −15, 1130 +3, 17/20 left).
       Card Master: a normal draw takes one ticket for 10 points and a ♠2-♠9 card, Deluxe ×10 at 29 tickets opens the
       buy panel at 100, 5 tickets cost 500 diamonds and add 500 VIP exp, exchange 1 and box 11 pay. The wheels stop
@@ -1005,20 +1010,43 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       VIP 15. The peak match view equals the report headers for all three teams on both sides, and every entrant's
       unit rows sum to its power. The flip-card button survives seven polls. Server `ERROR` 0; logcat `LUA ERROR` 0
       except the 2 of the deliberate row-15 reproduction. **Open from run 36:**
-      - [ ] **Row 14 FAILS: the money cat vanishes at the second poll for VIP ≥ 12.** Slot 31 is never sent, so the
-            poll's slot walk runs `removeBtn2(MONEY_CAT)` (`GameToolsBtnPanel.lua:927-934`); `5_2046` re-adds it
-            only at login. Same cause as run 36a finding 1 (slot 39, fixed in C1, `memory.py:928-931`); fix: send slot
-            31 from the money-cat state (`C:/tmp/loa-run36/frames/moneycat-v15-*.jpg`, `logcat-v15-login.txt`).
+      - [x] **Row 14 FAILED: the money cat vanished at the second poll for VIP ≥ 12.** Slot 31 was never sent, so
+            the poll's slot walk ran `removeBtn2(MONEY_CAT)` (`GameToolsBtnPanel.lua:927-934`); `5_2046` re-adds it
+            only at login. Same cause as run 36a finding 1 (slot 39, fixed in C1, `memory.py:928-931`)
+            (`C:/tmp/loa-run36/frames/moneycat-v15-*.jpg`, `logcat-v15-login.txt`).
+            **Closed (Wave 20):** `d41c690` (merged `e731d63`): `SLOT_MONEY_CAT = 31`, its value from the vip
+            money-cat condition (VIP ≥ 12) with the same poll's settled VIP. Run 36b (`docs/dev-loop.md` §7) row 14
+            PASS: 5 polls, both buttons kept. Slot sweep: no other slot in the client poll walk removes a button
+            the server shows.
+      Inventory `docs/protocol-coverage-2026-12-11-w20.md` (C3, `dfeb096`): sent 443; registered 374 (handled 364,
+      placeholder 10); unregistered 69. **Built in Wave 20:** 13 of the 21 closed ids (the two wheels, Card Master,
+      the wonderful activity, first recharge, gift code `LOA2026`), auto-inspire from VIP 16, peak unit rows that
+      sum to the team power for every entrant, the slot 39 flip-card fix and the slot 31 money-cat fix. 8 ids stay
+      closed with reasons (O-W20-13).
+      **Open (Wave 20):**
+      - [ ] **Owner checks (invented tables):** the wheel prizes (O-W20-4), the wheel ranking and bots (O-W20-5),
+            Card Master (O-W20-6), the wonderful activity (O-W20-7) and the gift code table (O-W20-9). Each lives in
+            one module, so a retune is one file.
+      - [ ] **The wonderful window opens on the client's privilege-card tab** with a Chinese "recharge 68 yuan" text
+            (`WonderfulActivityUI2.lua:92-105`); not patched.
+      - [ ] **Peak auto sign-up (20280) not built.**
       - [ ] **Stock client bug, reproduced: `OpenFundUI.lua:31` once a minute after the Launch Fund is closed.**
             `updateTimeHandler` (`OpenFundUI.lua:26-36`) is never unscheduled (`closeBtnCall`, `:130-132`, stops only
-            `ActionHandle`). A client patch candidate; not a server issue.
-      - [ ] **Cosmetic: mails delivered by a poll are missing from the first mailbox open** (the badge counts them,
-            a reopen lists them; run 36 row 6).
-      - [ ] **Not verified:** the full suite at `1b16e25` was not re-run in run 36 (3060 passed, 1 skipped as
-            reported for C1); auto-inspire firing from a poll and stopping when diamonds run out; Card Master Deluxe
-            draws and boxes above 100; wheel 2 boxes and the countdown reaching 0.
-      - [ ] **Emulator note:** the AVD's Android userspace restarted once during run 36 (kernel uptime unchanged,
-            empty crash buffer); app starts were slower after it.
+            `ActionHandle`). Not a server issue; Wave 21 patch 50 will address it.
+      - [ ] **Peak difficulty (owner call):** Wave 21; the owner chose to raise the limit to 2.0.
+      - [ ] **VIP-14 legacy free stay still charges "Activate"** (Wave 19 owner question b): Wave 21 B3.
+      - [ ] **O-W19-6 client-only VIP gates:** Wave 21 B1.
+      - [ ] **Test: `tests/test_gen_luaj_stubs.py` fails in a fresh worktree** (stub CRLF against LF):
+            `gen_luaj_stubs.py:139` `write_text` writes CRLF on Windows while `.gitattributes` says `eol=lf`. Full
+            suite at `1b16e25`: 3060 passed, 1 skipped; the money-cat worktree run: 3044 passed, 19 skipped, 1
+            failed (the skips are untracked `data/` files missing in the worktree).
+      - [ ] **Cosmetic: the first mailbox open showed 2 of 4 mails delivered by a poll** (the badge counted 4, a
+            reopen listed all four; run 36 row 6).
+      - [ ] **Not verified (run 36):** auto-inspire firing from a poll and stopping when the diamonds run out; Card
+            Master Deluxe ×10 and point boxes above 100; wheel 2 boxes and the countdown reaching 0; the 300 s
+            refresh.
+      - [ ] **Emulator note, cause unknown:** the AVD's Android userspace restarted once during run 36 (kernel
+            uptime unchanged, empty crash buffer); app starts were slower after it.
       Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
