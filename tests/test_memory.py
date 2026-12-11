@@ -443,8 +443,9 @@ def _points(msg) -> dict[int, float]:
 
 # Wave 20 C1: the slots every poll of a player row carries besides 14 and 19 —
 # wonderful 7 (a level milestone is claimable from level 20), Card Master
-# 24-27, the wheels 33/34 and 47/48, and the flip-card button 39.
-WAVE20_SLOTS = {7: 1.0, 24: 1.0, 25: 0.0, 26: 0.0, 27: 0.0, 33: 1.0, 34: 0.0,
+# 24-27, the wheels 33/34 and 47/48, the flip-card button 39 and the money cat
+# button 31 (0 below VIP 12).
+WAVE20_SLOTS = {7: 1.0, 24: 1.0, 25: 0.0, 26: 0.0, 27: 0.0, 31: 0.0, 33: 1.0, 34: 0.0,
                 39: 1.0, 47: 1.0, 48: 0.0}
 
 
@@ -530,6 +531,33 @@ def test_red_points_keep_the_flip_cards_button_on_every_poll(reg, world) -> None
         msg = _red_points(reg, handlers, session)
         assert msg.flags & 1 << 38
         assert _points(msg)[39] == 1.0
+
+
+def test_red_points_keep_the_money_cat_button_on_every_poll(reg, settings, cfg) -> None:
+    """Run 36 row 14: slot 31 = 0 runs removeBtn2(MONEY_CAT)
+    (GameToolsBtnPanel.lua:927-934), so on VIP >= 12 the money cat button
+    vanished from the second poll on. Every poll sends 31 = 1 exactly while
+    vip.function_states shows the money cat (vip_info 20270 > 0, O-W18-8)."""
+    _conn, _pid, handlers, session, _clock = _world(settings, cfg, reg, vip=12)
+    for _ in range(2):
+        msg = _red_points(reg, handlers, session)
+        assert msg.flags & 1 << 30
+        assert _points(msg)[31] == 1.0
+
+
+def test_red_points_hide_the_money_cat_below_vip12(reg, world) -> None:
+    _conn, _pid, handlers, session, _clock = world
+    assert _points(_red_points(reg, handlers, session))[31] == 0.0
+
+
+def test_red_points_money_cat_follows_the_vip_this_poll_settles(reg, settings, cfg) -> None:
+    """vip_xp already at VIP 12 with players.vip still 0: the same poll's
+    vip.sync settles VIP 12 and shows 90060, so slot 31 must not remove it."""
+    from server.modules import vip
+    conn, pid, handlers, session, _clock = _world(settings, cfg, reg)
+    conn.execute("UPDATE players SET vip_xp = ? WHERE id = ?", (vip.VIP_EXP[11], pid))
+    conn.commit()
+    assert _points(_red_points(reg, handlers, session))[31] == 1.0
 
 
 def test_poll_settles_a_closed_wheel_cycle_and_queues_the_mail(reg, settings, cfg) -> None:
