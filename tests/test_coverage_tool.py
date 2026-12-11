@@ -53,6 +53,11 @@ def test_real_stock_counts(inv):
     # Wave 19 C1: 5_2133 is registered (mystery), so it has no reason left.
     assert {r.key: r.status for r in inv.rows}[(5, 2133)] == "handled"
     assert (5, 2133) not in coverage.REASONS
+    # Wave 20 C1: the 13 ids moved out of activity.CLOSED_IDS are handled.
+    wave20 = [(5, c) for c in (2819, 2821, 2947, 2949, 2749, 2751, 2753, 2755,
+                               2319, 2321, 2595, 2329, 2037)]
+    statuses = {r.key: r.status for r in inv.rows}
+    assert {statuses[k] for k in wave20} == {"handled"}
     assert inv.stale_reasons == []
 
 
@@ -75,7 +80,7 @@ def test_counts_add_up(inv):
     assert c["registered"] == c["handled"] + c["placeholder"]
     assert c["without reason"] == 0
     statuses = {r.key: r.status for r in inv.rows}
-    assert statuses[(5, 2319)] == "placeholder"  # activity.CLOSED_IDS
+    assert statuses[(5, 2885)] == "placeholder"  # activity.CLOSED_IDS
     assert statuses[(150, 2059)] == "placeholder"  # hand list: no Res, no red point
     assert statuses[(148, 2001)] == "zero-stub"
     assert statuses[(9, 3115)] == "silent"

@@ -1037,6 +1037,35 @@ def test_build_handlers_routes_5_2133_to_mystery(reg, settings) -> None:
     assert len(handlers) == 380
 
 
+WAVE20_IDS = {
+    "turntable": [(5, 2819), (5, 2821), (5, 2947), (5, 2949)],
+    "cardmaster": [(5, 2749), (5, 2751), (5, 2753), (5, 2755)],
+    "wonderful": [(5, 2319), (5, 2321), (5, 2595)],
+    "firstrecharge": [(5, 2329)],
+    "giftcode": [(5, 2037)],
+}
+
+
+def test_build_handlers_routes_wave20_ids(reg, settings, cfg) -> None:
+    """Wave 20 C1: the 13 ids leave activity's closed set for their modules;
+    the count stays 380 because each id was already routed (to "closed")."""
+    from server.__main__ import build_handlers
+    from server.modules import activity
+
+    ids = [k for keys in WAVE20_IDS.values() for k in keys]
+    assert len(ids) == len(set(ids)) == 13
+    handlers = build_handlers(reg, settings)
+    for name, keys in WAVE20_IDS.items():
+        for key in keys:
+            assert handlers[key].__module__ == f"server.modules.{name}", key
+    conn = connect(settings.db_path)
+    try:
+        assert set(ids).isdisjoint(activity.handlers(reg, settings, conn, cfg))
+    finally:
+        conn.close()
+    assert len(handlers) == 380
+
+
 @pytest.mark.parametrize("cmd", [2001, 2003])
 def test_login_drops_the_stale_vip_and_button_references(reg, settings, cfg, cmd) -> None:
     """A re-login on the same TCP session must push VIP and the activity

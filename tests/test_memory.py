@@ -433,6 +433,21 @@ def _red_points(reg, handlers, session):
     return msg
 
 
+def _points(msg) -> dict[int, float]:
+    """{slot: value} of an ident-10 notify: bit i-1 of flags names slot i, data
+    holds one value per set bit in slot order (notify.red_points)."""
+    slots = [i + 1 for i in range(64) if msg.flags >> i & 1]
+    assert len(slots) == len(msg.data)
+    return dict(zip(slots, msg.data))
+
+
+# Wave 20 C1: the slots every poll of a player row carries besides 14 and 19 —
+# wonderful 7 (a level milestone is claimable from level 20), Card Master
+# 24-27, the wheels 33/34 and 47/48, and the flip-card button 39.
+WAVE20_SLOTS = {7: 1.0, 24: 1.0, 25: 0.0, 26: 0.0, 27: 0.0, 33: 1.0, 34: 0.0,
+                39: 1.0, 47: 1.0, 48: 0.0}
+
+
 def test_red_point_notify_creates_the_chronicles_slot(reg, world):
     # GameToolsBtnPanel.lua:102 sends 5_2039 from its ctor; the ident-10
     # 5_2008 builds serverGetAlertAry (GameBtnDataManager.lua:42-54), which
@@ -440,25 +455,25 @@ def test_red_point_notify_creates_the_chronicles_slot(reg, world):
     _conn, pid, handlers, session, _clock = world
     msg = _red_points(reg, handlers, session)
     assert msg.ident == 10
-    assert msg.flags == 1 << 18        # notifyAry[19] 回忆录, GameToolsBtnPanel.lua:58
+    assert msg.flags & 1 << 18         # notifyAry[19] 回忆录, GameToolsBtnPanel.lua:58
     assert msg.refer == pid
-    assert list(msg.data) == [0.0]
+    assert _points(msg) == {**WAVE20_SLOTS, 19: 0.0}
 
 
 def test_red_point_lit_while_a_box_is_claimable(reg, world):
     conn, pid, handlers, session, _clock = world
     _seed(conn, pid, BOOK1_CHAPTERS[0], [1, 3, 7])     # 3 stars, box 0 needs 3
-    assert list(_red_points(reg, handlers, session).data) == [1.0]
+    assert _points(_red_points(reg, handlers, session))[19] == 1.0
     _box(reg, handlers, session, 1, 0)
-    assert list(_red_points(reg, handlers, session).data) == [0.0]
+    assert _points(_red_points(reg, handlers, session))[19] == 0.0
 
 
 def test_red_point_sent_below_64_with_the_slot_off(reg, settings, cfg):
     conn, pid, handlers, session, _clock = _world(settings, cfg, reg, level=10)
     _seed(conn, pid, BOOK1_CHAPTERS[0], [1, 3, 7])
     msg = _red_points(reg, handlers, session)
-    assert msg.flags == 1 << 18
-    assert list(msg.data) == [0.0]
+    # level 10: no level milestone reached yet, so slot 7 is 0
+    assert _points(msg) == {**WAVE20_SLOTS, 7: 0.0, 19: 0.0}
 
 
 # --- slot 14, the city carnival red point (plan B2 Wave 10 B5, O-W10-9) -------------
@@ -481,15 +496,58 @@ def test_red_points_carry_slot_14_and_19(reg, world) -> None:
     carnival.ensure_started(conn, pid, T0)       # day 1: login 10000 done, unclaimed
     msg = _red_points(reg, handlers, session)
     assert msg.ident == 10
-    assert msg.flags == 1 << 13 | 1 << 18        # notifyAry[14] 七日活动, [19] 回忆录
-    assert list(msg.data) == [1.0, 0.0]          # slot order: 14, then 19
+    assert msg.flags & (1 << 13 | 1 << 18) == 1 << 13 | 1 << 18  # notifyAry[14] 七日活动, [19] 回忆录
+    assert _points(msg) == {**WAVE20_SLOTS, 14: 1.0, 19: 0.0}
 
 
 def test_red_points_without_a_carnival_send_slot_19_alone(reg, world) -> None:
     _conn, _pid, handlers, session, _clock = world
     msg = _red_points(reg, handlers, session)
-    assert msg.flags == 1 << 18
-    assert list(msg.data) == [0.0]
+    assert _points(msg) == {**WAVE20_SLOTS, 19: 0.0}
+
+
+def test_red_points_carry_the_wave20_slots(reg, settings, cfg) -> None:
+    """Wave 20 C1 (O-W20-2): a fresh level-72 player sees the wonderful dot (7,
+    level milestones claimable), the Card Master button (24) and both wheel
+    buttons (33, 47); no exchange, box, draw or wheel-box dot."""
+    _conn, _pid, handlers, session, _clock = _world(settings, cfg, reg, level=72)
+    msg = _red_points(reg, handlers, session)
+    for slot in (7, 24, 25, 26, 27, 33, 34, 47, 48):
+        assert msg.flags & 1 << (slot - 1), slot
+    got = _points(msg)
+    assert {k: got[k] for k in (7, 24, 25, 26, 27, 33, 34, 47, 48)} == {
+        7: 1.0, 24: 1.0, 25: 0.0, 26: 0.0, 27: 0.0, 33: 1.0, 34: 0.0, 47: 1.0, 48: 0.0}
+
+
+def test_red_points_keep_the_flip_cards_button_on_every_poll(reg, world) -> None:
+    """Run 36a finding 1: the ident-10 push walks all 48 serverGetAlertAry slots
+    (pre-filled 0, GameBtnDataManager.lua:43-49), and slot 39 = 0 runs
+    removeBtn2(HERO_FLOP) (GameToolsBtnPanel.lua:986-991), so the flip-card
+    button vanished from the second poll on. Every poll sends 39 = 1 while
+    vip.function_states shows the flip cards (always, O-W18-9)."""
+    _conn, _pid, handlers, session, _clock = world
+    for _ in range(2):
+        msg = _red_points(reg, handlers, session)
+        assert msg.flags & 1 << 38
+        assert _points(msg)[39] == 1.0
+
+
+def test_poll_settles_a_closed_wheel_cycle_and_queues_the_mail(reg, settings, cfg) -> None:
+    """Wave 20 C1: the poll settles the wheels first (O-W20-5); a mailed cycle
+    queues mail_arrived (ident 7) before the red points."""
+    from server.modules import turntable
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg, level=72)
+    conn.execute("INSERT INTO turntables (player_id, wheel, cycle, score, boxes)"
+                 " VALUES (?, 1, '2026-01-05', 3000, 0)", (pid,))
+    conn.commit()
+    out = _poll(reg, handlers, session)
+    assert _frames(out)[:2] == [(5, 2008, 7), (5, 2008, 10)]
+    entries = [m["entry"] for m in _mail_rows(conn, pid)]
+    assert turntable.WHEELS[1].mail_rank in entries
+    assert turntable.WHEELS[1].mail_box in entries
+    row = conn.execute("SELECT cycle, score FROM turntables WHERE player_id = ? AND wheel = 1",
+                       (pid,)).fetchone()
+    assert row["cycle"] != "2026-01-05" and row["score"] == 0
 
 
 # --- the peak PvP settlement on the city poll (plan B2 Wave 11 B5) ------------------
@@ -614,7 +672,8 @@ def test_poll_pushes_vip_and_5_2046_once(reg, world) -> None:
     out = _poll(reg, handlers, session)
     assert _frames(out) == [(5, 2008, 10)] + VIP_FRAMES
     assert list(out[1][2].data) == [0.0, 0.0]                  # vip, vip_xp
-    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [(90270, 1), (90060, 0)]
+    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [
+        (90270, 1), (90060, 0), (10360, 1)]
     out[2][2].SerializeToString()
     assert _frames(_poll(reg, handlers, session)) == [(5, 2008, 10)]
 
@@ -636,7 +695,8 @@ def test_poll_shows_money_cat_at_vip12(reg, settings, cfg) -> None:
     out = _poll(reg, handlers, session)
     assert _frames(out) == [(5, 2008, 10)] + VIP_FRAMES
     assert list(out[1][2].data) == [12.0, 0.0]
-    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [(90270, 1), (90060, 1)]
+    assert [(a.entry, a.show_status) for a in out[2][2].activitys] == [
+        (90270, 1), (90060, 1), (10360, 1)]
 
 
 # --- Wave 20 B6: auto-inspire inside the poll's load (O-W20-10) ---------------------
