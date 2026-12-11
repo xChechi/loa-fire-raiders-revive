@@ -22,6 +22,7 @@ from server.modules import (
     spardaworld, starsoul,
     team, toparena, tourboard, tourmaster, tourpoint, train, upgradesoul,
     flipcards, moneycat, openfund, vip,
+    cardmaster, firstrecharge, giftcode, turntable, wonderful,
 )
 from server.net.registry import Registry
 from server.net.server import Server
@@ -157,6 +158,12 @@ def build_handlers(registry: Registry, settings) -> dict:
     handlers.update(flipcards.handlers(registry, settings, conn, cfg))
     # Wave 19 (plan 2026-12-09, C1).
     handlers.update(mystery.handlers(registry, settings, conn, cfg))
+    # Wave 20 (plan 2026-12-10, C1).
+    handlers.update(turntable.handlers(registry, settings, conn, cfg))
+    handlers.update(cardmaster.handlers(registry, settings, conn, cfg))
+    handlers.update(wonderful.handlers(registry, settings, conn, cfg))
+    handlers.update(firstrecharge.handlers(registry, settings, conn, cfg))
+    handlers.update(giftcode.handlers(registry, settings, conn, cfg))
     return handlers
 
 

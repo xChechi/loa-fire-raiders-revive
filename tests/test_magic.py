@@ -317,7 +317,7 @@ def test_qualifiers_are_the_global_top_32(cfg, monkeypatch, template, conn, pid,
 def test_load_creates_the_row(reg, cfg, conn, pid):
     row, ed, info = magic.load(reg, conn, cfg, pid, at(4, 12))
     assert row["edition"] == E and row["joined"] == 0 and row["lineup"] == ""
-    assert ed is None and info == {"mails": 0}
+    assert ed is None and info == {"mails": 0, "inspired": 0}
     assert _count(conn, "magic") == 1
 
 
@@ -451,12 +451,12 @@ def test_group_mail_101500_once_at_18(reg, cfg, conn, pid, monkeypatch, template
     magic.load(reg, conn, cfg, pid, at(5, 14))
     conn.execute("UPDATE magic_editions SET group_rank = 3 WHERE player_id = ?", (pid,))
     conn.commit()
-    assert magic.load(reg, conn, cfg, pid, at(5, 17, 59))[2] == {"mails": 0}
-    assert magic.load(reg, conn, cfg, pid, at(5, 18))[2] == {"mails": 1}
+    assert magic.load(reg, conn, cfg, pid, at(5, 17, 59))[2] == {"mails": 0, "inspired": 0}
+    assert magic.load(reg, conn, cfg, pid, at(5, 18))[2] == {"mails": 1, "inspired": 0}
     got = _mails(conn, pid, magic.MAIL_GROUP)
     assert len(got) == 1 and got[0]["body"] == "3"
     assert json.loads(got[0]["attachments"]) == [[79, 0, 360]]
-    assert magic.load(reg, conn, cfg, pid, at(5, 18, 30))[2] == {"mails": 0}
+    assert magic.load(reg, conn, cfg, pid, at(5, 18, 30))[2] == {"mails": 0, "inspired": 0}
     assert len(_mails(conn, pid)) == 1
 
 
@@ -475,7 +475,7 @@ def test_playoff_mail_by_rank(reg, cfg, conn, pid):
 def test_non_joined_player_gets_no_mail(reg, cfg, conn, pid, monkeypatch, template):
     fixed(monkeypatch, template)
     for when in (at(4, 12), at(5, 14), at(5, 18, 5), at(5, 21, 45), at(6, 12)):
-        assert magic.load(reg, conn, cfg, pid, when)[2] == {"mails": 0}
+        assert magic.load(reg, conn, cfg, pid, when)[2] == {"mails": 0, "inspired": 0}
     assert _mails(conn, pid) == []
 
 
@@ -497,7 +497,7 @@ def test_catch_up_settles_an_old_edition_before_the_reset(reg, cfg, conn, pid, m
     conn.execute("UPDATE magic_editions SET final_rank = 1 WHERE player_id = ?", (pid,))
     conn.commit()
     row, ed, info = magic.load(reg, conn, cfg, pid, at(9, 12))    # edition 12-12, prev 05-12
-    assert info == {"mails": 2}
+    assert info == {"mails": 2, "inspired": 0}
     assert [(m["entry"], m["body"]) for m in _mails(conn, pid)] == [
         (magic.MAIL_GROUP, "1"), (magic.MAIL_CHAMPION, "")]
     assert (row["edition"], row["prev_edition"], row["prev_join"]) == (NEXT, E, 1)
@@ -704,7 +704,7 @@ def test_a_newer_stored_edition_is_left_alone(reg, cfg, conn, pid, monkeypatch, 
     before = dict(_row(conn, pid))
     assert before["edition"] == NEXT
     row, ed, info = magic.load(reg, conn, cfg, pid, at(4, 12))  # the clock moved back to 05-12
-    assert dict(row) == before and ed is None and info == {"mails": 0}
+    assert dict(row) == before and ed is None and info == {"mails": 0, "inspired": 0}
     assert _count(conn, "magic_editions") == 0 and _mails(conn, pid) == []
 
 
@@ -1047,9 +1047,11 @@ def test_fit_bots_never_raises_a_bot(reg, cfg, template):
     assert out[2]["power"] == [cap, 50, cap]
     assert out[2]["teams"][1] == team
     f = cap / 500
-    assert [u["power"] for u in out[2]["teams"][0]] == [round(u["power"] * f) for u in team]
+    # O-W20-11: the cut rows sum to the cap (largest remainder); the fight
+    # bytes keep the stats cut by f
+    assert sum(u["power"] for u in out[2]["teams"][0]) == cap
     units = magic._parse_units(reg, out[2]["teams"][0])
-    assert [int(u.ability) for u in units] == [u["power"] for u in out[2]["teams"][0]]
+    assert [int(u.ability) for u in units] == [round(u["power"] * f) for u in team]
     # the floor: 0.8 x the field median (50) = 40, above a 10-power player's cap
     low = magic.fit_bots(reg, cfg, [{**me, "power": [10, 10, 10]}, weak, strong])
     assert low[1]["power"] == [40, 40, 40] and low[2]["power"] == [40, 40, 40]
@@ -1151,3 +1153,141 @@ def test_table_id_is_the_group_round_number(reg, cfg, conn, pid, monkeypatch, te
     for bad in (0, 16):
         with pytest.raises(ValueError):
             magic.group_report(reg, cfg, pid, ed, bad, at(5, 17))
+
+
+# -- auto-inspire (O-W20-10) ------------------------------------------------------
+
+
+def _diamond(conn, pid):
+    return int(conn.execute("SELECT diamond FROM players WHERE id = ?", (pid,)).fetchone()[0])
+
+
+def _auto(conn, pid, diamond):
+    conn.execute("UPDATE players SET diamond = ? WHERE id = ?", (diamond, pid))
+    _set(conn, pid, auto_inspire=1)
+
+
+def _own_round_0(ed):
+    ko = _ko(ed)
+    k, i = ko["own"][0]
+    assert k == 0
+    rec = ko["matches"][k][i]
+    return rec["morale"][0 if rec["a"] == 0 else 1]
+
+
+def test_auto_inspire_fills_morale_to_the_cap_before_round_1_resolves(reg, cfg, conn, pid,
+                                                                        monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _auto(conn, pid, 30_000)
+    row, ed, info = magic.load(reg, conn, cfg, pid, at(5, 20))
+    assert info["inspired"] == 10
+    assert _diamond(conn, pid) == 0
+    assert (row["morale"], row["inspires"]) == (100, 10)
+    assert _own_round_0(ed) == 100
+    row, _, info = magic.load(reg, conn, cfg, pid, at(5, 20, 15))   # full: nothing to buy
+    assert info["inspired"] == 0 and row["morale"] == 100
+
+
+def test_auto_inspire_stops_when_diamonds_run_out(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _auto(conn, pid, 10_000)
+    row, _, info = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    assert info["inspired"] == 4                         # 2000 + 2000 + 2500 + 2500
+    assert _diamond(conn, pid) == 1000
+    assert (row["morale"], row["inspires"]) == (40, 4)
+
+
+@pytest.mark.parametrize("case", ["group stage", "not qualified", "knocked out", "final over"])
+def test_auto_inspire_only_while_still_in_and_in_states_3_to_5(reg, cfg, conn, pid, monkeypatch,
+                                                                 template, case):
+    power = {"not qualified": lambda teams: 0, "knocked out": _strong_if_full}.get(case)
+    fixed(monkeypatch, template, self_power=power)
+    _join(reg, cfg, conn, pid)
+    if case == "group stage":
+        _auto(conn, pid, 30_000)
+        row, _, info = magic.load(reg, conn, cfg, pid, at(5, 15))
+    elif case == "not qualified":
+        _auto(conn, pid, 30_000)
+        row, _, info = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    elif case == "knocked out":
+        magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+        _weaken(cfg, conn, pid)
+        _, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 20))
+        assert not magic.still_in(ed, pid, at(5, 20, 5))
+        _auto(conn, pid, 30_000)
+        row, _, info = magic.load(reg, conn, cfg, pid, at(5, 20, 5))
+    else:
+        _auto(conn, pid, 30_000)
+        row, _, info = magic.load(reg, conn, cfg, pid, at(5, 21, 40))
+    assert info["inspired"] == 0
+    assert _diamond(conn, pid) == 30_000
+    assert (row["morale"], row["inspires"]) == (0, 0)
+
+
+def test_auto_inspire_adds_packets_and_vip_xp(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _auto(conn, pid, 30_000)
+    xp = int(conn.execute("SELECT vip_xp FROM players WHERE id = ?", (pid,)).fetchone()[0])
+    row, ed, _ = magic.load(reg, conn, cfg, pid, at(5, 18, 5))
+    assert magic.packets_rest(row, ed, pid, magic.CATALOG_KO) == 50       # 5 x 10 inspires
+    assert int(conn.execute("SELECT vip_xp FROM players WHERE id = ?",
+                            (pid,)).fetchone()[0]) == xp + 30_000
+
+
+def test_auto_inspire_off_spends_nothing(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    conn.execute("UPDATE players SET diamond = 30000 WHERE id = ?", (pid,))
+    conn.commit()
+    row, ed, info = magic.load(reg, conn, cfg, pid, at(5, 20))
+    assert info["inspired"] == 0 and _diamond(conn, pid) == 30_000
+    assert (row["morale"], row["inspires"]) == (0, 0)
+    assert _own_round_0(ed) == 0
+
+
+def test_failed_auto_inspire_rolls_back_the_load(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 14))
+    _auto(conn, pid, 30_000)
+    before, row_before = _ed(conn, pid)["ko"], dict(_row(conn, pid))
+    conn.execute("CREATE TRIGGER boom BEFORE UPDATE OF morale ON magic"
+                 " BEGIN SELECT RAISE(ABORT, 'boom'); END")
+    conn.commit()
+    with pytest.raises(Exception, match="boom"):
+        magic.load(reg, conn, cfg, pid, at(5, 20))
+    assert _diamond(conn, pid) == 30_000
+    assert dict(_row(conn, pid)) == row_before and _ed(conn, pid)["ko"] == before
+    assert _count(conn, "fight_reports") == 45 and _mails(conn, pid) == []
+
+
+# -- peak unit sums (O-W20-11) ----------------------------------------------------
+
+
+def test_formed_unit_rows_sum_to_the_team_power(reg, cfg, conn, pid):
+    cache = {}
+    me = magic._entrant(reg, cfg, conn, pid, 0, cache,
+                        teams=magic._teams(json.dumps(_lineup(cfg))))
+    bot = magic._entrant(reg, cfg, conn, pid, 1000, cache)
+    for e in (me, bot):
+        assert [sum(u["power"] for u in t) for t in e["teams"]] == e["power"]
+
+
+def test_fitted_bot_rows_sum_to_the_capped_power(reg, cfg, template):
+    team = json.loads(json.dumps(template))
+    natural = sum(u["power"] for u in team)
+    s = bots.scale(cfg, 1000)
+    for share in (0.85, 0.87, 0.9, 0.93, 0.97):
+        me = {"rank": 0, "power": [round(natural * share / s)] * 3, "teams": [team] * 3}
+        bot = {"rank": 1000, "power": [natural] * 3, "teams": [team] * 3}
+        out = magic.fit_bots(reg, cfg, [me, bot])
+        cap = round(me["power"][0] * s)
+        assert cap < natural and out[1]["power"] == [cap] * 3
+        assert [sum(u["power"] for u in t) for t in out[1]["teams"]] == [cap] * 3, share

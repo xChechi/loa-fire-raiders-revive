@@ -28,7 +28,8 @@ built on vip_info 20320 and 20160.
 
 5_2046 ControlActivityFunctionNotify {activitys: [{entry, show_status}]}
 (allProtos.proto:3797-3803, 4989-4993; GameBtnDataManager.lua:77-107) shows
-the flip cards always and the money cat from the VIP where vip_info 20270 > 0.
+the flip cards always, the money cat from the VIP where vip_info 20270 > 0 and
+(Wave 20 C1, O-W20-2) the wonderful activity always.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ VIP_EXP = tuple(VOUCHER_DAY_XP * d for d in VIP_DAYS)
 
 MONEY_CAT_SPINS = 20270      # vip_info: money cat spins a week per VIP (0 below VIP 12)
 FUNCTION_FLIP = 90270        # 女神翻牌 (FunctionType.lua:1352-1354)
+FUNCTION_WONDERFUL = 10360   # FunctionType.lua:75; addBtnById :830-833
 FUNCTION_MONEY_CAT = 90060   # 招财猫 (FunctionType.lua:1626-1627)
 
 RECHARGE_MALL_TYPE = 9       # mall type 9: the recharge rows
@@ -165,7 +167,7 @@ def voucher_xp(cfg: Config, item_row) -> int:
 
 def function_states(cfg: Config, vip: int) -> tuple[tuple[int, int], ...]:
     """The 5_2046 list: flip cards always shown, the money cat from the VIP where
-    vip_info 20270 gives spins (O-W18-8)."""
+    vip_info 20270 gives spins (O-W18-8), the wonderful activity always (O-W20-2)."""
     spins = cfg.vip_value(MONEY_CAT_SPINS, vip)
     if spins is None:
         raise KeyError(f"vip_info {MONEY_CAT_SPINS} missing")
@@ -173,15 +175,26 @@ def function_states(cfg: Config, vip: int) -> tuple[tuple[int, int], ...]:
         count = int(spins)  # a NULL column reads back as "None" (Config.vip_value)
     except (TypeError, ValueError) as exc:
         raise KeyError(f"vip_info {MONEY_CAT_SPINS} vip{int(vip)}: {spins!r} is not a number") from exc
-    return ((FUNCTION_FLIP, 1), (FUNCTION_MONEY_CAT, int(count > 0)))
+    return ((FUNCTION_FLIP, 1), (FUNCTION_MONEY_CAT, int(count > 0)), (FUNCTION_WONDERFUL, 1))
 
 
 def announce(registry: Registry, cfg: Config, session: Session, vip: int, xp: int) -> None:
     """Push what changed since the last announce on this session: ident 1
-    {vip, vip_xp}, then 5_2046 with the activity buttons."""
+    {vip, vip_xp}, then 5_2046 with the activity buttons.
+
+    Wave 20 B4 (O-W20-8): paid_user (vip_xp > 0) joins the ident-1 push only
+    when it differs from session.data["paid_sent"], seeded at QueryMyselfRes; a
+    session without the seed takes the current value, so nothing extra goes
+    out. A paid change always comes with a vip_xp change."""
     pair = (int(vip), int(xp))
+    paid = pair[1] > 0
+    last = session.data.setdefault("paid_sent", paid)
     if pair != session.data.get("vip_sent"):
-        notify.player_changed(registry, session, {"vip": pair[0], "vip_xp": pair[1]})
+        fields = {"vip": pair[0], "vip_xp": pair[1]}
+        if paid != last:
+            fields["paid_user"] = paid
+            session.data["paid_sent"] = paid
+        notify.player_changed(registry, session, fields)
         session.data["vip_sent"] = pair
     states = function_states(cfg, vip)
     if states != session.data.get("functions_sent"):

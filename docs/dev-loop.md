@@ -4433,6 +4433,249 @@ Files (all in `C:/tmp/loa-run35b/`): `pj.db`, `db-before-pj.db`, `QA-DELETE-ME-p
 `startpid-server-pj.txt`, `logcat-r9-{matchview,report}.txt`, `sha1-{before,after}.txt`, `apk-dates.txt`,
 `export-sha.txt`, `pjpower-{formed,boost}.txt`, `peak-header.txt`. Frames: `C:/tmp/loa-run35b/frames/` (3 kept).
 
+### Run 36a (10-12-2026): the wonderful activity, Card Master, the two wheels and first recharge (Plan B2 Wave 20 Phase A, P1-P4)
+
+- Date: 10-12-2026, 15:36-16:16 local (rows 15:42-16:15). Plan: `docs/superpowers/plans/2026-12-10-plan-b2-wave20.md`
+  on branch `plan-b2-wave20` (`986e2e4`), section "P1-P4: probe rows".
+- Server: `git archive a836902` in `C:/tmp/loa-run36a/srv/` (`export-sha.txt` `a836902a1e3f479d3fe7ff577d70f2b480e3b172`),
+  plain `.stock` copy (robocopy /E, 493.27 MB, 0 reparse points under `C:/tmp/loa-run36a`), `settings.toml` = run 35's
+  with paths moved (english_dir = the main tree's `data/en`, read only). Launcher `srv/probe_36a.py` (run 35's
+  `acc_35.py`, guard `C:/tmp/loa-run36a/`). All monkeypatches live in the launcher; no repo file was changed, the repo
+  working tree (another agent's `plan-b2-wave20`) was not touched.
+  Always on: 10100, 90010, 90090, 90360 removed from `activity.BLACKLISTED_FUNCTIONS`; `(10360, 1)` appended to
+  `vip.function_states`. Per-row flags `p1`, `p2` (+`cm20`), `p3` (+`end`), `p4` (canned answers, poll slots,
+  login fields; see the launcher docstring). Nothing canned is charged, granted or written.
+- Client: run 34's install unchanged (`apk-dates.txt`: lastUpdateTime 2026-12-09 15:37:09). AVD LOA_API30 (WHPX),
+  emulator-5554, emulator pid 29116 (already running, left running).
+- Copies: `mkprep.py` from run 31's `prep-w.db` (read only; SHA-1 `19e887e5…` before and after, `mkprep.log`):
+  `p1` VIP 4 + 50 × 1120; `p2`, `p2cm` level 72 (card ticket count from the launcher); `p3`, `p3e` 20 × 1210800 +
+  5 × 1210810; `fr0` vip_xp 0; `fr1` vip_xp 9,000 (VIP stays 0: VIP 1 needs 18,000). One `QA-DELETE-ME-*.txt` each (7).
+- `data/player.db` SHA-1: start `62c197ee07fa3e8c752e02c9ba58218373d1b049` (10-12-2026 15:36:47, `sha1-before.txt`),
+  end the same (10-12-2026 16:15:53, `sha1-after.txt`). `find .stock data -name "*.db" -size 0` (repo, read only) and
+  the same over `srv/.stock`: no output.
+- Server logs: `Traceback|ERROR` **0** in all 7 (`server-{p1,p2,p2cm,p3,p3e,fr0,fr1}.err.log`), no "no handler", no
+  "undecodable". Logcat: 41 captures, `LUA ERROR` **1** (finding 2, `OpenFundUI.lua:31`, not a probed screen),
+  FATAL 0. `client-errors.log`: 2 lines, both that `OpenFundUI.lua:31` error (16:01:14, 16:02:14).
+- Unanswered ids (`unans-36a.txt`): 28 ids sent; without an answer key `150_2059`, `5_2039` (as every run).
+- dbdiff of every copy (`dbdiff-*.txt`): login rollovers only (players day/energy columns, levels, 2 arena mails,
+  events, trains, angeltrials, arena, carnival start); `items` unchanged everywhere.
+
+| Row | Obs | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| P1 | (a) icon after login, no relaunch | **PASS** | "Events" icon (actBtn_10360) in the city at the first frame after login; `5_2046(23)` arrived after the first poll. | `frames/p1-1-city.jpg`, `logcat-p1-login.txt` |
+| P1 | (b) privilege tab first, then our two tabs | **PASS** | Tap → `5_2319` (no `where`) → canned `5_2320(342)`. Tabs: the client's "Permanent Privilege Card" (selected, its 68/25 top-up panel), then "Milestones" (icon 10001), then "Refinery" (icon 10002), all with red dots. | `frames/p1-2-open.jpg`, `logcat-p1-open.txt`, `server-p1.err.log` PROBE 15:44:38 |
+| P1 | (c) 32264 no time line; activity 1 with times | **PASS** (format note) | Milestones: description only, no time line. Refinery: "12 Month 7 Day 05:00--12 Month 14 Day 05:00" (the stock month/day wording, not "dd/mm"). | `frames/p1-3-milestones.jpg`, `frames/p1-4-refinery.jpg` |
+| P1 | (d) claim → prize panel, row "claimed" | **PASS** | Claim on "Reach level 70" → `5_2321 {32264, 1, group 1}` → `5_2322(82)`; "Rewards: 600 Diamonds"; the row reads "Claimed" and moves below L80; the Milestones dot clears. | `frames/p1-5-claim-2s.jpg`, `logcat-p1-claim.txt` |
+| P1 | (e) "go" → adventure map | **PASS** | "Go" on L80 (where 10230) opens the adventure map; nothing sent. | `frames/p1-6-go.jpg`, `logcat-p1-go.txt` |
+| P1 | (f) max 10; exchange 3 | **PASS** | Reopen → Refinery → Exchange → `5_2595 {1, 11}` → `5_2596 {10}`; a quantity panel (−/+/Max, not a slider): Max → 10, "Spend Large EXP Potion*50(50)". Quantity 3 → Confirm Exchange → `5_2321 {1, 11, convert_amount 3}` → `5_2322(163)`; "Rewards: Large EXP Flask ×3", "Exchanges Left 17/20". | `frames/p1-9-slider.jpg`, `frames/p1-10-max.jpg`, `frames/p1-11-qty3.jpg`, `frames/p1-12-exchanged.jpg`, `logcat-p1-slider.txt`, `logcat-p1-exchange.txt` |
+| P1 | LUA ERROR | **0** | All 9 P1 captures. | `logcat-p1-*.txt` |
+| P2 | (a) icon across two polls | **PASS** | "Card Master" icon with red dot (slot 27) at login; still there after two more polls (`5_2008(49)` ×2) and for the rest of the run. | `frames/p2-1-city.jpg`, `frames/p2-2-city-poll2.jpg`, `logcat-p2-poll2.txt` |
+| P2 | (b) the tabs render | **PASS** | `5_2749` → canned `5_2750(336)`. Reward Exchange: "Event Time: 2026-12-7 5:00:00 to 2026-12-14 5:00:00", two exchanges (named by their prize, "Exchange Diamonds" / "Exchange Large EXP Flask", not by event title), cards 0/1, "Redeemed 0/5". Summon: Current Points 0, boxes at 100 and 300, Common/Deluxe packs, Owned 0. My Cards: the card grid. Cosmetic: "Points per attempt" overlaps the reward list text. | `frames/p2-3-open.jpg`, `frames/p2-4-summon.jpg`, `frames/p2-5-mycards.jpg` |
+| P2 | (c) draw shows the canned card (`cm20`) | **PASS** | `p2cm` (flag cm20): Summon shows Owned 20 and a dot on the Summon tab. Summon ×1 → `5_2753 {1, type 1, count 1}` → canned `5_2754(11)`; Spade 7 card face, "Draw Again ×1 / OK". Owned stays 20 (canned, no push). | `frames/p2cm-2-summon.jpg`, `frames/sheet-p2cm-draw.jpg`, `frames/p2cm-3-draw-3s.jpg`, `logcat-p2cm-draw.txt` |
+| P2 | (d) buy panel price 100 | **PASS** | `p2` (0 tickets): Summon ×1 sends nothing and opens "Card Master Draw Ticket, Owned 0pcs … Quantity 1/99, Buy 1 pcs 100". Cancelled (no `5_2933`). | `frames/p2-6-buypanel.jpg`, `logcat-p2-buypanel.txt` |
+| P2 | LUA ERROR | **0** on the Card Master steps; **1** elsewhere | `logcat-p2cm-end.txt`: `OpenFundUI.lua:31: attempt to index field 'deadTimeTxt'` (finding 2). | `logcat-p2-*.txt`, `logcat-p2cm-*.txt`, `client-errors.log` |
+| P3 | (a) both icons | **PASS** | "Lucky Wheel" and "Soul Box Wheel" icons (slots 33/47), still present after later polls. | `frames/p3-1-city.jpg`, `frames/p3-9-city.jpg` |
+| P3 | (b) pointer on position 3; ten-spin lists ten | **PASS** | `{query 1}` opens the window ("Remaining: 1 Days 19:59:56" = deadline − 4 h; 20 left). Spin Once → `{query 2}` → position [3]: the pointer stops on the top slot (50 Diamonds = position 3) and the panel shows "50 Diamonds". Spin ×10 → `{query 3}` → ten positions: the panel lists all ten prizes (grouped by kind, not in spin order). | `frames/p3-2-wheel1.jpg`, `frames/sheet-p3-spin1.jpg`, `frames/p3-3-spin1-pointer.jpg`, `frames/p3-4-spin10-14.jpg`, `server-p3.err.log` PROBE 16:04:42, 16:06:13 |
+| P3 | (c) box 1 claimed | **PASS** | Tap the 100 chest → "Chest Rewards" (5 × Large EXP Potion) → Claim → `5_2821 {idx 1}` → `5_2822 {idx 1}`; "Rewards" panel, the chest shows open. | `frames/p3-5-box1.jpg`, `frames/p3-6-box1-claimed.jpg`, `frames/p3-7-after-box.jpg`, `logcat-p3-box-claim.txt` |
+| P3 | (d) own rank shown; rank-award list | **PASS** (notes) | Ranking: Bot Aria … Bot Elka (top 5) and a highlighted row "10 Me 150" (label "Me", not the nickname). Ranking Rewards: the `show_prize` 1000 diamonds. Details: one row per rank 1, 2, 3, 4, 5, 6 … each "Points Required 500" (ranks 4-10 with the same prize are **not** grouped into one range here). | `frames/p3-2-wheel1.jpg`, `frames/p3-8-details.jpg` |
+| P3 | wheel 2 | **PASS** | "Soul Box Wheel" → `5_2947 {query 1}` → `5_2948(597)`; same layout, "5 left" (1210810). Title art reads 幸运轮 in both wheels. | `frames/p3-10-wheel2.jpg`, `logcat-p3-wheel2.txt` |
+| P3 | (e) `end`: buttons grey, h14004 | **PASS** | `p3e` (deadline now + 1 h): red "Event has ended", Spin Once / Spin ×10 grey; a tap on Spin Once sends no `5_2819`. | `frames/p3e-2-wheel1.jpg`, `frames/p3e-3-greytap.jpg`, `logcat-p3e-greytap.txt` |
+| P3 | LUA ERROR | **0** | All P3 and P3e captures. | `logcat-p3-*.txt`, `logcat-p3e-*.txt` |
+| P4 | (a) icon on both | **PASS** | "First Top-Up" on `fr0` (paid_user False) and on `fr1` (paid_user True, with the alert glow). The icon was also present on every other copy (all vip_xp 0 except p1). | `frames/fr0-1-city.jpg`, `frames/fr1-1-city.jpg`, `server-fr{0,1}.err.log` PROBE lines |
+| P4 | (b) the four rewards drawn | **PASS** | Both: Soul Stone (Nemesis) 70, energy 500, Soul Stone (Lord of Death) 70, Large EXP Potion 10 (stock Chinese art "首充送女神…"). | `frames/fr0-2-open.jpg`, `frames/fr1-2-open.jpg` |
+| P4 | (c) `fr0` → VIP window, no recharge list | **PASS** | `fr0` button 充值 → the view-only VIP window (VIP 0, 0/18000, VIP 1 perks, value pack 1 diamond); no recharge list; nothing sent. | `frames/fr0-3-recharge.jpg`, `logcat-fr0-recharge.txt` |
+| P4 | (d) `fr1` claim removes the icon | **PASS** | `fr1` button 领取奖励 → `5_2329` → canned `5_2330(38)`; "Rewards" with the four prizes; the city row closes up without "First Top-Up". | `frames/fr1-3-claim.jpg`, `frames/fr1-4-city-after.jpg`, `logcat-fr1-claim.txt` |
+| P4 | LUA ERROR | **0** | All fr0 and fr1 captures. | `logcat-fr0-*.txt`, `logcat-fr1-*.txt` |
+
+No row failed, so no plan default was triggered: P1 → build B3 as read (no extra `5_2046` from the poll needed);
+P2 → build B2 as read (Card Master stays open, O-W20-12 not applied); P3 → build B1 as read; P4 → build A1/B4 as read.
+
+Findings (no repo code changed):
+
+1. **Angel Card Flip (90270) disappears on the second and later polls.** Seen on p1, p2, p2cm, p3 (icon present at the
+   first city frame, gone a poll later; it came back only on a fresh login). `logcat-p2-poll2.txt:1340-1800`: the poll's
+   ident-10 push runs `GameToolsBtnPanel:updateServerAlertShow`, which walks every entry of `serverGetAlertAry`
+   (pre-filled with 0 for 48 slots, `GameBtnDataManager.lua:43-49`), and slot 39 = 0 calls
+   `removeBtn2(HERO_FLOP)` (`GameToolsBtnPanel.lua:986-991`); 90270 leaves `functionAry` there. At login the
+   `5_2046` comes after the first poll and re-adds it; later polls do not re-send `5_2046` (unchanged states).
+   Not traced: whether this predates Wave 20 (run 35 frames `r4-settled.jpg` and `r4-relaunch-1-city.jpg` show the
+   icon, but their timing relative to a poll is unknown). Candidate fix for C1, which edits the poll's slots anyway:
+   send slot 39 = 1 while the flip cards are on.
+2. **`OpenFundUI.lua:31 attempt to index field 'deadTimeTxt' (a nil value)`, once a minute** after I opened the
+   Launch Fund by mistake on p2cm and closed it with two taps on X (16:01:14 and 16:02:14 in `client-errors.log`;
+   `logcat-p2cm-end.txt`). Looks like the fund window's countdown timer outliving the window. Not reproduced; not a
+   Wave 20 screen.
+3. Wheel rank-award Details shows one row per rank; the plan's research expected consecutive ranks with the same
+   prize grouped into a range (`luckTurntable/RewardsInfoPanel.lua:52-75`). The grouping may depend on equal `score`
+   or on the list the panel reads; cosmetic for B1.
+4. Wheel ranking shows the player as "Me" (not the nickname); the top list shows five rows and then the player's row.
+5. The wonderful activity's time line uses the stock "M Month D Day HH:MM" wording; the Card Master header uses
+   "2026-12-7 5:00:00". Both come from the client.
+6. Card Master exchange rows are titled by their prize name ("Exchange Diamonds"), not by `event.title`.
+
+Deviations: (1) P1 `5_2321` canned answer: for the exchange event (id 11) the launcher answers prizes
+`convert_amount × (20, 1130, 1)` and the event with `progress` reduced by the amount (status 0), plus `all_events`;
+the plan's text gives one canned answer (600 diamonds, status 2), so the exchange step shows its own prize and the
+count. (2) P1 (f): the client shows a quantity panel with −/+/Max, not a slider; "slider max 10" was read as Max = 10.
+(3) P2: the 0-ticket copy also got `card_master_gacha 0` and `card_master_points 0` from the launcher (the columns do
+not exist at `a836902`); `CardOpenPanel:updateScoreProgress` compares `card_master_points` with numbers, and A1 will
+always send both fields. `p2` and `p2cm` are two copies of the same data. (4) P2: two exchanges and two point boxes
+(100 and 300 points, both status 0) were my choice of canned content; point-box claim (`5_2755`) was not exercised.
+(5) P3 variant `end` ran on a separate identical copy `p3e`. (6) P4: `fr1` at vip_xp 9,000 is still VIP 0
+(`VIP_EXP[0]` = 18,000); "paid" follows vip_xp > 0 as the plan says. (7) The canned wheel boxes/prizes/ranking are
+mine (9 bots with the plan's BOT_TOP 6000 × 0.8^(r−1) shape, rounded), the player at 150 points (rank 10). (8) An
+accidental tap opened the Launch Fund on p2cm (finding 2) and one hit the merchant spot (`5_2129` → `5_2130`); no
+effect on the probed screens.
+
+Not verified: the real server paths (charges, grants, ticket purchase via `5_2933` category 77, box claim state
+persistence; all Res were canned, the buy panel was cancelled); Card Master point-box claim (`5_2755`) and an exchange
+(`5_2751`), draw ×10 and the Deluxe pack; wheel query 4 (the 300 s refresh) and the countdown reaching 0; wonderful
+activity `where` ≠ 0 and the slot-7 dot the window sends on close; first recharge after a relogin; whether finding 1
+exists without the Wave 20 launcher patches (no control run).
+
+Files (all in `C:/tmp/loa-run36a/`): `record-36a.md`, `srv/probe_36a.py`, `srv/settings.toml`, `mkprep.py` + `.log`,
+copies `{p1,p2,p2cm,p3,p3e,fr0,fr1}.db`, `db-before-*.db`, `db-after-*-end.db`, `dbdiff-*.txt` (7),
+`QA-DELETE-ME-*.txt` (7), `server-*.{out,err}.log` (7 each), `startpid-server-*.txt`, `logcat-*.txt` (41),
+`client-errors.log`, `sha1-{before,after}.txt`, `export-sha.txt`, `apk-dates.txt`, `unans-36a.txt`, helpers
+`h.sh c.sh save.sh start.sh stop.sh login.sh dbdiff.py snap.py unans.py`. Frames: `C:/tmp/loa-run36a/frames/`.
+
+### Run 36 (11-12-2026): Wave 20 wheels, Card Master, the wonderful activity, first recharge, gift codes, auto-inspire and the peak unit sums (ACC-W20, rows 1-12 and three added rows)
+
+Server: **`1b16e25`** (`plan-b2-wave20` after C1: A1, B1-B6 merged; 380 handlers, `CLOSED_IDS` 8), exported with
+`git archive 1b16e25` into `C:/tmp/loa-run36/srv/` (`export-sha.txt` `1b16e25a04ac0bc764375c5dd2ba7d2b33bdcad9`),
+plain `.stock` copy (`robocopy /E`, 493.27 MB, no reparse point under `C:/tmp/loa-run36`). `settings.toml` as run 36a
+with paths moved. Launcher `srv/acc_36.py` (run 35's `acc_35.py`, guard `C:/tmp/loa-run36/`, optional clock, no
+monkeypatch used). Server-only checks used `srv/fc36.py` (run 35's `fc35.py`, app force-stopped). No repo code
+changed.
+
+**C2 (no APK, O-W20-12):** `PATCHES` unchanged (`git diff a836902 1b16e25 -- client/build_assets.py` and the same
+from `d45333a`: 0 lines; `len(PATCHES)` **60**, `patches.txt`); run 34's install stays, **`lastUpdateTime 2026-12-09
+15:37:09`** (`apk-dates.txt`). `hcount.py`: **`build_handlers -> 380`**. The full suite was not re-run in this run
+(deviation 1).
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `11-12-2026 10:08:58` and the same at
+`11-12-2026 11:56:29`; `data/player.db.pre-w20-acc` copied first (same SHA-1); `find .stock data -name "*.db" -size
+0` (repo and `srv/.stock`) prints nothing. Every adb, start and stop call under `timeout`; listeners killed by pid,
+nothing on 8112 at the end. Emulator pid 29116 left running, app force-stopped. Rows ran 10:35-11:56.
+
+Copies (`mkprep.py` + `.log`; run 31's `prep-w`, SHA-1 `19e887e5…` before and after, only read; `diamond` written
+before `vip_xp`): `c0` (VIP 0, `vip_xp` 0, diamond 50,000), `c1` (VIP 1, `vip_xp` 18,000, energy 152 = the level-72
+cap), `wc` (VIP 4, 50 × 1110, 50 × 1120), `cm` (`card_master_gacha` 30, one each of 2100100-2100140, 2100230,
+2100240, diamond 10,000, `vip_xp` 0), `t` (20 × 1210800, 5 × 1210810, diamond 10,000, `vip_xp` 0), `tend` (`t` plus a
+`turntables` row: wheel 1, cycle 2026-11-30, score 3,000, boxes 0), `v16` (run 35's `pj` recipe, VIP 16, diamond
+40,000), `v15` (the same at VIP 15), `v0z` (diamond 50, `vip_xp` 0), `l` (hcount scratch). One `QA-DELETE-ME-*.txt`
+each (10).
+
+| Log | Copy | Rows |
+|---|---|---|
+| `server-wc` | `wc` | 2, 13, 15 |
+| `server-cm` | `cm` | 3 |
+| `server-t`, `-t-mon` (Mon 14-12 02:00) | `t` | 4, 5 |
+| `server-tend` | `tend` | 6 |
+| `server-c0`, `-c1` | `c0`, `c1` | 7, 8, 11 |
+| `server-v16` (Sat 12-12 19:30), `-v16b` (Sat 12-12 20:05), `-v15` (Sat 12-12 19:30) | `v16`, `v15` | 9, 10, 14 |
+| `server-v0z`, `-v0z2` | `v0z` | 12 |
+
+**Outcome: rows 1-13 and 15 PASS (15 reproduces run 36a finding 2); row 14 FAILS (finding 1). Server
+`Traceback|ERROR` 0 in all 24 logs, no "no handler", no "undecodable"; logcat `FATAL` 0 in all 62 captures and
+`LUA ERROR` 0 in 61; `logcat-fund.txt` has 2, both the deliberate row-15 reproduction. 36 ids sent; without an
+answer key `5_2039`, `150_2059` and two explained ones (`unans-36.txt`, finding 5).**
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server, APK | **PASS** | Export `1b16e25a…`; 380 handlers; `patched` 60, `build_assets.py` diff empty; `lastUpdateTime 2026-12-09 15:37:09`. | `export-sha.txt`, `hcount.log`, `patches.txt`, `apk-dates.txt` |
+| 2 | Wonderful activity (B3, C1) | **PASS** | `wc`: "Events" icon at the first city frame. Tabs: the client's "Permanent Privilege Card", then Milestones (no time line) and Refinery ("12 Month 7 Day 05:00--12 Month 14 Day 05:00"). L20-L70 and VIP 1/2/4 read Claim; claim L70 → "Rewards 600 Diamonds, 500000 Gold", `dbdiff` diamond +600, gold +500,000, one `activity_claims` row (32264, 106). L80 Go opens the adventure map, nothing sent. Refinery 1120→1130 Exchange: Max → **10**, quantity 3 → `took [(1120, 35)], paid [(20, 1130, 3)]`; `itemdiff` 1120 −15, 1130 +3; "Exchanges Left 17/20". | `wc-1-city`, `r2-open`, `r2-milestones`, `r2-claim`, `r2-go`, `r2-refinery`, `r2-max`, `r2-qty3`, `r2-exchanged`, `dbdiff-r2-claim.txt`, `itemdiff-r2-ex.txt` |
+| 3 | Card Master (B2, C1) | **PASS** | `cm`: icon with a red dot; Reward Exchange lists five exchanges ("Event Time: 2026-12-7 5:00:00 to 2026-12-14 5:00:00"). Summon ×1 normal → ♠5 (2100130), `card_master_gacha` 30 → 29, points 0 → 10. Deluxe Summon ×10 at 29 tickets: nothing sent, the buy panel opens at 100 each; buy 5 → `bought 5 card tickets for 500 diamonds`, `dbdiff` diamond −500, **`vip_xp` +500**, gacha +5. Exchange 1 (♠2-6) → 1130 +10, 2100100-2100140 −1 each, "Redeemed 1/5". Nine more normal draws (all ♠2-♠9, `draws-r3.txt`) → 100 points, box 100 dotted → claim → box 11 `(20, 1130, 2)`, 1130 10 → 12. | `cm-1-city`, `r3-open`, `r3-list5`, `r3-draw1-5s`, `r3-buypanel`, `r3-bought`, `r3-exchanged`, `r3-100pts`, `r3-boxclaimed`, `itemdiff-r3-*.txt`, `dbdiff-r3-{buy,box}.txt` |
+| 4 | Wheels (B1, C1) | **PASS** (deviation 3) | `t`: both icons. Wheel 1: nine bots and "10 Me 0" (ten rows), ten prizes, boxes 500-8000, "Remaining: 2 Days 14:02:11". Spin Once → position [2]: the pointer stops on the ×3 Large EXP Flask and the panel shows it; `itemdiff` 1210800 −1, 1130 +3, score 50. Spin ×10 → `[2, 4, 4, 4, 1, 4, 5, 5, 1, 4]`, ten prizes listed, `itemdiff` equals the ten (1120 +32, 1130 +3, 1600 +100, 2500 +2), score 550. Box 500 → 1130 +2, `boxes` 0 → 1. Details: "1", "2", "3", "4-10". Spin ×10 at 9 tickets: nothing sent, "Lucky Wheel Ticket … Buy 1 pcs 500". Wheel 2 Spin Once → 1210810 −1, 1210 +11, score 50. | `t-1-city`, `r4-wheel1`, `r4-ranking2`, `r4-spin1-3`, `r4-spin10`, `r4-box1-claimed`, `r4-details`, `r4-buypanel`, `r4-wheel2`, `r4-w2-spin`, `itemdiff-r4-*.txt`, `dbdiff-r4-box.txt` |
+| 5 | Wheels after the cut-off (B1) | **PASS** | `t` at Mon 14-12 02:00: red "Event has ended", both buttons grey, a tap sends nothing. `fc36.py` `5_2819 {query 2}` and `5_2947 {query 2}` → **327974** (`spins stopped for this cycle`), nothing written. | `r5-wheel1`, `r5-greytap`, `logcat-r5-greytap.txt`, `fc36-r5-tmon.log` |
+| 6 | Last week's wheel (B1, C1) | **PASS** (deviation 4, finding 3) | `tend`: the first poll settles cycle 2026-11-30: `closed: 3000 points, rank 5`, mail 101700 `[[20, 1130, 2]]` and mail 101800 `[[20, 1130, 2], [20, 1210, 3], [20, 1220, 1]]` (boxes 1-3). The rank mail reads "Congratulations on placing No.5 on the Lucky Wheel". Wheel 1 opens at "Current Points: 0", 20 left. | `server-tend.err.log` 11:10:05, `r6-mail2`, `r6-mail3`, `r6-rankmail`, `r6-wheel1b`, `dbdiff-tend.txt` |
+| 7 | First recharge (A1, B4) | **PASS** | `c0`: icon; the window shows the four drop-900 rewards; 充值 opens the view-only VIP window (0/18000); `fc36.py` `5_2329` → **339171** (`vip_xp 0`). `c1`: 领取奖励 → `5_2330`, "Rewards" with the four; `dbdiff` 800000 +70, 334000 +70, 1120 +10, energy **152 → 652**, `first_recharge_claimed` 1. The icon goes and is still gone after a relaunch; `fc36.py` second `5_2329` → **327967**, nothing written. | `c0-1-city`, `r7-c0-open`, `r7-c0-recharge`, `fc36-r7-c0.log`, `r7-c1-open`, `r7-c1-claim`, `c1re-1-city`, `dbdiff-r7-claim.txt`, `fc36-r7-c1-second.log` |
+| 8 | Gift codes (B5) | **PASS** | `c0`: profile → 礼包兑换 → `loa2026` → "Rewards" 500 Diamonds, 200000 Gold, 10 × Large EXP Flask; `dbdiff` diamond +500, gold +200,000, 1130 +10, `gift_codes_used` (1, 'LOA2026'). Again → float "Code has expired" (332546). `XYZ` → float "Code does not exist" (332547). | `r8-prize2`, `r8-again`, `r8-xyz`, `dbdiff-r8.txt`, `server-c0.err.log` 11:23-11:26 |
+| 9 | Auto-inspire (B6) | **PASS** (deviation 5) | `v16` at Sat 19:30 (`formed: 128 entrants, joined True, group rank 2`): Cheer shows the Auto Inspire box; tick → h13051 "Enable Auto Inspire?" → OK → `auto-inspire on`, `magic.auto_inspire` 1; reopen shows it ticked and the reopen's load fills: `10 inspires, morale 100, 10000 diamonds left`; `dbdiff` diamond 40,000 → 10,000, `vip_xp` +30,000, morale 0 → 100. Peak screen "Morale:100/100"; the city counter reads 10,000 with no relaunch. Untick → `auto-inspire off`, flag 0. `v15`: no auto box; `fc36.py` `153_2021 {query 3}` → **327951**. | `r9-inspire`, `r9-tick`, `r9-ticked`, `r9-reopen`, `r9-filled`, `r9-city-diamond`, `r9-untick`, `r9-v15-cheer`, `dbdiff-r9-{tick,fill,untick}.txt`, `fc36-r9-v15.log` |
+| 10 | Peak unit sums (B6) | **PASS** | `v16` at Sat 20:05: `1 knock-out rounds, final due, final rank 0` (won 3:0 against Angelina 1087). The match view: stefan **39084 / 39217 / 34110**, Angelina **34538 / 40329 / 35078**. `peak-sums.txt` from the stored edition: all 128 entrants' unit rows sum to their stored power (0 mismatches); reports 57-59 carry `fightAbility` 39084/34538, 39217/40329, 34110/35078; equal to the screen for all three teams and the bot. | `r10-match`, `peak-sums.txt`, `db-v16-ko.db`, `logcat-r10-matchview.txt` |
+| 11 | Closed ids (C1) | **PASS** | `fc36.py`: `5_2885`, `5_2945`, `5_2167`, `5_2901`, `5_2905`, `5_2907`, `5_2643`, `5_2649` → **327974** each; no bazaar icon on any city frame. | `fc36-r11-closed.log`, `*-1-city` frames |
+| 12 | Relaunch, restart, greps | **PASS** | `v0z`: force-stop, listener killed, restart (`server-v0z2`), relaunch (no `created character`); `dbdiff-restart.txt`: **`players.energy_at` and the training timers only**. Greps and unanswered ids as above. | `dbdiff-restart.txt`, `unans-36.txt` |
+| 13 | Flip cards after ≥ 2 polls (C1, added) | **PASS** | `wc`: Angel Card Flip at login and still there at 10:45 after seven polls (10:36:23, 10:39:20, then each minute to 10:45:20). | `wc-1-city`, `flip-0`, `flip-1`, `logcat-flip.txt` |
+| 14 | Money cat at VIP ≥ 12 after the second poll (C1, added) | **FAIL** (finding 1) | `v15`: "Diamond Slots" (90060) in the row at 11:47:29; the poll at 11:47:51 logs `招财猫隐藏`; at 11:48:06 it is gone and stays gone (again at 11:48:52). `v16`: the same at 11:37:01, city without the button. | `frames/moneycat-v15-before-poll2.jpg`, `frames/moneycat-v15-after-poll2.jpg`, `logcat-v15-login.txt:10548, 14352, 17622`, `logcat-v16-login.txt:10157, 13910`, `v16-1-city` |
+| 15 | Launch Fund error (run 36a finding 2, added) | **Reproduced** | `wc`: Launch Fund opened 10:46:59, closed with two quick X taps; `OpenFundUI.lua:31: attempt to index field 'deadTimeTxt' (a nil value)` at 10:48:01 and 10:49:01 (`client-errors.log`). | `fund-open`, `fund-closed`, `logcat-fund.txt`, `client-errors.log` |
+
+Findings (no repo code was changed):
+
+1. **Row 14: the money cat disappears at the second poll for every VIP ≥ 12 player.** The same mechanism as run 36a
+   finding 1 for the flip cards: the poll's red-point push walks all slots, and slot 31 (never sent, so 0) runs
+   `removeBtn2(MONEY_CAT)` (`GameToolsBtnPanel.lua:927-934`). At login `5_2046` arrives after the first poll and
+   re-adds the button; later polls do not re-send `5_2046`. C1 fixed slot 39 only (`memory.py:928-931`); slot 31 is
+   the matching fix (money-cat state from `vip.function_states`). Not traced: whether run 34's money-cat frames were
+   taken before a second poll.
+2. **Row 15: `OpenFundUI.lua:31` is a stock client bug.** `OpenFundUI:updateTime` schedules `updateTimeHandler` every
+   60 s (`OpenFundUI.lua:26-36`) and `closeBtnCall` unschedules only `ActionHandle` (`:130-132`), so the timer fires
+   on a closed window. Not a server issue; a client patch would unschedule it on close.
+3. Row 6: the wheel mails delivered by the poll (11:10:05) were missing from the first mailbox open, though the badge
+   counted 4; the second open listed all four (`r6-mail`, `r6-mail2`). The login's mail list (11:09:51) came 14 s
+   before the settle; the client keeps it until the mailbox is reopened.
+4. **The emulated Android restarted its userspace once** during `tend`'s first login (11:04-11:08: "Pixel is
+   starting…", `cmd: Can't find service: activity`; kernel uptime 1 day 23:36 unchanged; `logcat -b crash` empty,
+   `logcat-crash-buffer.txt`). The app needed 60-90 s to reach the city after it. Not attributed to the server.
+5. Unanswered ids: `134_2001` is the one-way client error upload of row 15 (`clientlog.py:7-8`, no Res);
+   `153_2019` was answered: `logcat-r10-matchview.txt:218-226` (`receive_curID id_153_2020`,
+   MagicEliminationReportRes) has no dispatcher `onNetMessage` line, which `unans.py` keys on.
+
+Deviations: (1) C2's full suite was not re-run: my run in the export (`timeout 590`) was killed at about 8 % and the
+pipeline hid the exit; the counts stand as given for `1b16e25` (3060 passed, 1 skipped). (2) The first `mkprep.py`
+build left `cm`, `t`, `tend` at `vip_xp` 40,389 (the trigger counted the lowered diamond); all copies were rebuilt with
+`vip_xp` 0 written after `diamond` before any row ran. (3) B1 sends four rank awards keyed 1, 2, 3, 10, so Details
+reads "1", "2", "3", "4-10" (not ten rows). (4) Row 6: score 3,000 reaches boxes 1-3, so the box mail carries all
+three (the plan names box 1). (5) Row 9: the fill came on the Cheer reopen (`153_2021 {query 1}` runs `magic.load`)
+20 s after the tick, not on a poll; the `dbdiff` runs from the pre-tick snapshot (`db-before-r9-tick` →
+`db-after-r9-fill`). (6) Row 7's `c0` refusal ran after row 8's gift code on the same copy (`vip_xp` still 0). (7)
+Row 5 used the `t` copy after row 4, server restarted on the shifted clock. (8) Row 10's headers come from the stored
+reports: the replay scene shows no power line. (9) Rows 13-15 were added by the brief. (10) `login.sh` has no second
+tap (run 35); after finding 4 the Start Game tap was repeated by hand on `c1` and `tend`.
+
+Not verified: the full suite at `1b16e25` (deviation 1); Card Master Deluxe draws with enough tickets and point boxes
+above 100; wheel 2 boxes, query 4 and the countdown reaching 0; auto-inspire firing from a poll and stopping when the
+diamonds run out; whether finding 1 predates Wave 20; finding 2 with a single X tap.
+
+Files (all in `C:/tmp/loa-run36/`): copies, `db-before-*`, `db-after-*`, `db-v16-formed.db`, `db-v16-ko.db`,
+`QA-DELETE-ME-*.txt` (10); `server-*.{err,out}.log` (24), `logcat-*.txt` (62), `logcat-crash-buffer.txt`,
+`startpid-*.txt`, `sha1-{before,after}.txt`, `apk-dates.txt`, `patches.txt`, `export-sha.txt`, `hcount.log`,
+`suite-note.txt`, `mkprep.log`, `dbdiff-*.txt`, `itemdiff-*.txt`, `draws-r3.txt`, `fc36-*.log`, `peak-sums.txt`,
+`client-errors.log`, `unans-36.txt`. Helpers as run 36a with paths changed, `mkprep.py`, `itemdiff.py`, `hcount.py`,
+`peaksums.py`, `srv/acc_36.py`, `srv/fc36.py`. Frames: `C:/tmp/loa-run36/frames/` (93 kept).
+
+### Run 36b (11-12-2026): run 36 row 14 recheck, the money cat button on every poll
+
+Server: **`d41c690`** (`w20-moneycat`, off `plan-b2-wave20` 7272ba4: `fix(server): the poll keeps the money cat button
+(slot 31)`; the ident-10 poll sends slot 31 = `vip.function_states`' 90060 value at the level the same poll's
+`vip.sync` settles), exported with `git archive d41c690` into `C:/tmp/loa-run36b/srv/` (`export-sha.txt`
+`d41c6907c80149343389e7575d62d36ff3fe622d`), plain `.stock` copy (`robocopy /E`, 521 MB, no reparse point).
+Launcher `srv/acc_36b.py` (run 36's, guard `C:/tmp/loa-run36b/`). No APK (`lastUpdateTime 2026-12-09 15:37:09`).
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at 12:23:09 and at 12:33:33. Emulator pid 29116
+left running, app force-stopped, listener 25860 killed by pid, nothing on 8112.
+
+Copy: `v15.db` by `mkprep36b.py` = run 36's v15 recipe (VIP 15, `vip_xp` 1503000, diamond 40000, joined magic row of
+edition 2026-12-12); SHA-1 `0dcbac79fab807889f5bd79377649edf63b27b98`, equal to run 36's `v15.db`. One server run,
+`server-v15` at Sat 12-12 19:30 (shifted), as run 36.
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 14 | Money cat button on every poll | **PASS** | City at 19:31: Diamond Slots in the second activity row, Angel Card Flip present. 5 polls sent (`id_5_2039` 12:27:37 to 12:31:35 real). The walk logs `tempId is << 31<<<<1` + `招财猫显示` 4 times and `tempId is << 39<<<<1` 4 times; `招财猫隐藏` 0. Frames after poll 4 (19:34) and poll 5 (19:35): both buttons still there (run 36: Diamond Slots gone after poll 2). | `v15-1-city`, `v15-city-poll3`, `v15-city-poll4`, `logcat-v15-login.txt` |
+
+Server `Traceback|ERROR` 0 in `server-v15.{err,out}.log`; logcat `LUA ERROR` 0 and `FATAL` 0; no `client-errors.log`.
+The 12:28:35 walk's logcat lines stop after `tempId is << 27` and resume with `5_2140` (no error line; the rest of
+that one walk was likely dropped by logcat on the slow emulator); the other 4 walks are complete. Slot sweep: no
+other slot in the client poll walk removes a button the server shows. Run 36 row 14 is closed.
+
+Full suite at `1b16e25` (C1): 3060 passed, 1 skipped. The money-cat worktree run gave 3044 passed, 19 skipped,
+1 failed (`suite-full.txt`): the skips were untracked `data/` files missing in the worktree; the failure is
+`tests/test_gen_luaj_stubs.py` (stub CRLF against LF, only in a fresh worktree: `gen_luaj_stubs.py:139`
+`write_text` writes CRLF on Windows while `.gitattributes` says `eol=lf`).
+
+Files (all in `C:/tmp/loa-run36b/`): `v15.db`, `db-before-v15.db`, `db-after-v15-end.db`, `QA-DELETE-ME-v15.txt`,
+`mkprep36b.py`, `mkprep.log`, `server-v15.{err,out}.log`, `startpid-server-v15.txt`, `logcat-v15-login.txt`,
+`sha1-{before,after}.txt`, `apk-dates.txt`, `export-sha.txt`, `suite-full.txt`. Frames: `C:/tmp/loa-run36b/frames/`
+(3 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

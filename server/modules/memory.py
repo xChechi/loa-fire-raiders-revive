@@ -161,7 +161,9 @@ from typing import Callable
 
 from server import db
 from server.config import Config
-from server.modules import carnival, drops, hero, item, magic, mystery, notify, vip
+from server.modules import (
+    cardmaster, carnival, drops, hero, item, magic, mystery, notify, turntable, vip, wonderful,
+)
 from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -189,6 +191,8 @@ STATUS_NO_STARS = 328197        # language.db 星级不够
 
 RED_POINT_SLOT = 19             # notifyAry 回忆录, GameToolsBtnPanel.lua:58
 SLOT_CARNIVAL = 14              # notifyAry 七日活动, GameToolsBtnPanel.lua:53, 822-823
+SLOT_FLIP = 39                  # notifyAry 女神翻牌显示, GameToolsBtnPanel.lua:77, 986-991
+SLOT_MONEY_CAT = 31             # notifyAry 招财猫显示, GameToolsBtnPanel.lua:70, 927-934
 VIP_BUY_ATTEMPTS = 20190        # vip_info 回忆录每天可购买扫荡次数
 
 FUNCTION_MEMORY = 10460         # 英雄编年史, function.unlock_level 64
@@ -893,6 +897,14 @@ def handlers(
                 info = magic.load(registry, conn, cfg, int(row["id"]), now_of(), commit=True)[2]
                 if info["mails"]:
                     notify.mail_arrived(registry, session)
+                if info["inspired"]:                # O-W20-10: the load bought morale
+                    notify.player_changed(registry, session, {"diamond": int(conn.execute(
+                        "SELECT diamond FROM players WHERE id = ?",
+                        (int(row["id"]),)).fetchone()[0])})
+        if row is not None:
+            # Wave 20 C1 (O-W20-5): close a finished wheel cycle, its own commit.
+            if turntable.settle(registry, cfg, conn, int(row["id"]), now_of(), commit=True):
+                notify.mail_arrived(registry, session)
         claimable = 0
         if row is not None and _level_short(row) is None:
             pid = int(row["id"])
@@ -908,6 +920,21 @@ def handlers(
             seven = carnival.slot(registry, cfg, conn, int(row["id"]), now_of())
             if seven is not None:
                 points[SLOT_CARNIVAL] = seven
+            # Wave 20 C1 (O-W20-2): Card Master 24-27, the wheels 33/34 and
+            # 47/48, the wonderful dot 7.
+            pid, now = int(row["id"]), now_of()
+            points.update(turntable.slots(cfg, conn, pid, now))
+            points.update(cardmaster.slots(cfg, conn, pid, now))
+            points.update(wonderful.slot(cfg, conn, pid, now))
+            # Run 36a finding 1: the push walks all 48 slots and 39 = 0 removes
+            # the flip-card button (GameToolsBtnPanel.lua:986-991); send it on
+            # whenever 5_2046 shows the flip cards.
+            points[SLOT_FLIP] = dict(vip.function_states(cfg, int(row["vip"])))[vip.FUNCTION_FLIP]
+            # Run 36 row 14: 31 = 0 removes the money cat button the same way
+            # (GameToolsBtnPanel.lua:927-934); send what this poll's vip.sync
+            # shows, at the level it settles (never below players.vip).
+            level = max(int(row["vip"]), vip.level_for(int(row["vip_xp"])))
+            points[SLOT_MONEY_CAT] = dict(vip.function_states(cfg, level))[vip.FUNCTION_MONEY_CAT]
         notify.red_points(registry, session, refer, points)
         if row is not None:
             # Wave 18 B1: ident 1 {vip, vip_xp} and 5_2046 (the flip-card and

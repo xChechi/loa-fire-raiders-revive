@@ -311,12 +311,55 @@ def test_inspire_below_level_60_refused_327957(reg, cfg, conn, pid, hs, session,
     assert session.reply_status == 327957
 
 
-def test_auto_inspire_at_vip_0_refused_327951(reg, cfg, conn, pid, hs, session, fixed):
+def test_auto_inspire_on_at_vip_0_refused_327951_off_allowed(reg, cfg, conn, pid, hs, session,
+                                                            fixed):
+    # O-W20-10: turning auto-inspire off is always allowed.
     _join(reg, cfg, conn, pid)
-    for q in (3, 4):
-        session.reply_status = 0
-        _inspire(hs, session, q)
-        assert session.reply_status == 327951
+    _inspire(hs, session, 3)
+    assert session.reply_status == 327951
+    assert _row(conn, pid)["auto_inspire"] == 0
+    session.reply_status = 0
+    res = _inspire(hs, session, 4)
+    assert session.reply_status == 0 and (res.query, res.flag) == (4, 0)
+
+
+def test_auto_on_at_vip16_sets_the_flag_and_answers_flag_1(reg, cfg, conn, pid, hs, session,
+                                                          fixed):
+    _join(reg, cfg, conn, pid)
+    conn.execute("UPDATE players SET vip = 16 WHERE id = ?", (pid,))
+    conn.commit()
+    res = _inspire(hs, session, 3)
+    assert session.reply_status == 0
+    assert (res.query, res.flag, res.morale_max) == (3, 1, 100)
+    assert _row(conn, pid)["auto_inspire"] == 1
+
+
+def test_auto_off_clears_the_flag(reg, cfg, conn, pid, hs, session, fixed):
+    _join(reg, cfg, conn, pid, auto_inspire=1)
+    conn.execute("UPDATE players SET vip = 16 WHERE id = ?", (pid,))
+    conn.commit()
+    res = _inspire(hs, session, 4)
+    assert session.reply_status == 0
+    assert (res.query, res.flag) == (4, 0)
+    assert _row(conn, pid)["auto_inspire"] == 0
+
+
+def test_auto_on_settles_vip_first(reg, cfg, conn, pid, hs, session, fixed):
+    from server.modules import vip
+    _join(reg, cfg, conn, pid)
+    conn.execute("UPDATE players SET vip = 15, vip_xp = ? WHERE id = ?",
+                 (vip.VIP_EXP[15], pid))                  # VIP 16's threshold, stored 15
+    conn.commit()
+    res = _inspire(hs, session, 3)
+    assert session.reply_status == 0 and res.flag == 1
+    assert _row(conn, pid)["auto_inspire"] == 1
+    assert int(conn.execute("SELECT vip FROM players WHERE id = ?", (pid,)).fetchone()[0]) == 16
+
+
+def test_query_answers_the_stored_flag(reg, cfg, conn, pid, hs, session, fixed):
+    _join(reg, cfg, conn, pid, auto_inspire=1)
+    res = _inspire(hs, session, 1)
+    assert session.reply_status == 0 and (res.query, res.flag) == (1, 1)
 
 
 def test_failed_inspire_rolls_back(reg, cfg, conn, pid, hs, session, fixed):

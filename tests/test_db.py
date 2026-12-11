@@ -1544,6 +1544,7 @@ MAGIC_COLUMNS = {
     "ko_mailed": ("INTEGER", "0"), "prev_edition": ("TEXT", "''"),
     "prev_join": ("INTEGER", "0"), "discount_left": ("INTEGER", "0"),
     "discount_pct": ("INTEGER", "100"), "discount_until": ("INTEGER", "0"),
+    "auto_inspire": ("INTEGER", "0"),  # Wave 20 A1, through ADDED_COLUMNS (O-W20-10)
 }
 
 MAGIC_EDITION_COLUMNS = {
@@ -2137,4 +2138,96 @@ def test_flip_cards_table_exists(tmp_path) -> None:
     conn.execute("INSERT INTO flip_cards (player_id) VALUES (?)", (pid,))
     row = conn.execute("SELECT * FROM flip_cards").fetchone()
     assert tuple(row) == (pid, "", "[]", "[]", 0, 0, 0)
+    conn.close()
+
+
+# --- Wave 20 A1 ------------------------------------------------------------------------
+W20_PLAYER_COLUMNS = {
+    "card_master_gacha": ("INTEGER", "0"),
+    "card_master_points": ("INTEGER", "0"),
+    "card_master_week": ("TEXT", "''"),
+    "first_recharge_claimed": ("INTEGER", "0"),
+}
+
+
+def _old_world(tmp_path):
+    path = tmp_path / "old.db"
+    raw = sqlite3.connect(path)
+    raw.executescript(server_db.PLAN_A_SCHEMA_PROBE)
+    raw.execute("INSERT INTO players (username, nickname, created_at)"
+                " VALUES ('stefan', 'stefan', '2026-10-01')")
+    raw.commit()
+    raw.close()
+    return path
+
+
+def test_wave20_player_columns_through_added_columns(tmp_path) -> None:
+    """Wave 20 A1 (O-W20-6, O-W20-8): the four players columns come through
+    ADDED_COLUMNS only, NOT NULL with their defaults, and reach a world whose
+    players table predates them."""
+    added = {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    players_ddl = server_db.SCHEMA.split(
+        "CREATE TABLE IF NOT EXISTS players (", 1)[1].split(");", 1)[0]
+    for name in W20_PLAYER_COLUMNS:
+        assert ("players", name) in added, name
+        assert f" {name} " not in players_ddl, name
+    conn = connect(tmp_path / "player.db")
+    cols = _columns(conn, "players")
+    for name, (typ, dflt) in W20_PLAYER_COLUMNS.items():
+        assert (cols[name]["type"], cols[name]["notnull"], cols[name]["dflt_value"]) == (
+            typ, 1, dflt), name
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    assert tuple(conn.execute(
+        "SELECT card_master_gacha, card_master_points, card_master_week,"
+        " first_recharge_claimed FROM players WHERE id = ?", (pid,)).fetchone()) == (0, 0, "", 0)
+    conn.close()
+
+    conn = connect(_old_world(tmp_path))
+    assert tuple(conn.execute(
+        "SELECT username, card_master_gacha, card_master_points, card_master_week,"
+        " first_recharge_claimed FROM players").fetchone()) == ("stefan", 0, 0, "", 0)
+    conn.close()
+
+
+def test_magic_auto_inspire_column_through_added_columns(tmp_path) -> None:
+    """Wave 20 A1 (O-W20-10): magic.auto_inspire comes through ADDED_COLUMNS,
+    INTEGER NOT NULL DEFAULT 0, and is not in the CREATE TABLE."""
+    assert ("magic", "auto_inspire") in {(t, c) for t, c, _d in server_db.ADDED_COLUMNS}
+    assert " auto_inspire " not in server_db.SCHEMA.split(
+        "CREATE TABLE IF NOT EXISTS magic (", 1)[1].split(");", 1)[0]
+    conn = connect(tmp_path / "player.db")
+    col = _columns(conn, "magic")["auto_inspire"]
+    assert (col["type"], col["notnull"], col["dflt_value"]) == ("INTEGER", 1, "0")
+    conn.close()
+
+
+def test_wave20_tables_exist(tmp_path) -> None:
+    """Wave 20 A1: turntables, card_master_claims, activity_claims and
+    gift_codes_used with their columns, defaults and primary keys."""
+    conn = connect(tmp_path / "player.db")
+    expected = {
+        "turntables": (["player_id", "wheel", "cycle", "score", "boxes"],
+                       ["player_id", "wheel"]),
+        "card_master_claims": (["player_id", "week", "event_id", "used"],
+                               ["player_id", "week", "event_id"]),
+        "activity_claims": (["player_id", "activity_id", "event_id", "period", "used"],
+                            ["player_id", "activity_id", "event_id", "period"]),
+        "gift_codes_used": (["player_id", "code", "used_at"], ["player_id", "code"]),
+    }
+    for table, (names, pk) in expected.items():
+        cols = _columns(conn, table)
+        assert list(cols) == names, table
+        assert [c for c in names if cols[c]["pk"]] == pk, table
+        assert sorted(cols[c]["pk"] for c in pk) == list(range(1, len(pk) + 1)), table
+        assert all(cols[c]["notnull"] == 1 for c in names), table
+    conn.execute("INSERT INTO turntables (player_id, wheel) VALUES (1, 1)")
+    assert tuple(conn.execute("SELECT * FROM turntables").fetchone()) == (1, 1, "", 0, 0)
+    conn.execute("INSERT INTO card_master_claims (player_id, week, event_id) VALUES (1, '2026-12-07', 3)")
+    assert tuple(conn.execute("SELECT * FROM card_master_claims").fetchone()) == (
+        1, "2026-12-07", 3, 0)
+    conn.execute("INSERT INTO activity_claims (player_id, activity_id, event_id) VALUES (1, 32264, 1)")
+    assert tuple(conn.execute("SELECT * FROM activity_claims").fetchone()) == (1, 32264, 1, "", 0)
+    conn.execute("INSERT INTO gift_codes_used (player_id, code, used_at) VALUES (1, 'LOA2026', 5)")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO gift_codes_used (player_id, code, used_at) VALUES (1, 'LOA2026', 6)")
     conn.close()

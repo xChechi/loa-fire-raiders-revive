@@ -157,9 +157,11 @@ def test_function_states_bad_spins_raise_keyerror(value) -> None:
 
 
 def test_function_states_money_cat_from_vip12(cfg) -> None:
-    assert vip.function_states(cfg, 11) == ((vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 0))
-    assert vip.function_states(cfg, 12) == ((vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 1))
-    assert (vip.FUNCTION_FLIP, vip.FUNCTION_MONEY_CAT) == (90270, 90060)
+    assert vip.function_states(cfg, 11) == (
+        (vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 0), (vip.FUNCTION_WONDERFUL, 1))
+    assert vip.function_states(cfg, 12) == (
+        (vip.FUNCTION_FLIP, 1), (vip.FUNCTION_MONEY_CAT, 1), (vip.FUNCTION_WONDERFUL, 1))
+    assert (vip.FUNCTION_FLIP, vip.FUNCTION_MONEY_CAT, vip.FUNCTION_WONDERFUL) == (90270, 90060, 10360)
 
 
 def test_announce_pushes_only_on_change(reg, cfg) -> None:
@@ -171,11 +173,11 @@ def test_announce_pushes_only_on_change(reg, cfg) -> None:
     assert note.ident == notify.IDENT_PLAYER
     assert list(note.data) == [2.0, 45000.0]
     activitys = [(a.entry, a.show_status) for a in session.outbox[1][2].activitys]
-    assert activitys == [(90270, 1), (90060, 0)]
+    assert activitys == [(90270, 1), (90060, 0), (10360, 1)]
     vip.announce(reg, cfg, session, 12, 1017000)
     assert [(s, c) for s, c, _m in session.outbox[2:]] == [(5, 2008), (5, 2046)]
     assert [(a.entry, a.show_status) for a in session.outbox[3][2].activitys] == [
-        (90270, 1), (90060, 1)]
+        (90270, 1), (90060, 1), (10360, 1)]
 
 
 def test_sync_settles_and_announces(reg, cfg, conn, pid) -> None:
@@ -520,3 +522,26 @@ def test_failed_weekly_buy_rolls_back(reg, hs, session, conn, pid, monkeypatch) 
         _call(reg, hs, session, WEEKLY, vip=12)
     assert tuple(_row(conn, pid)) == before
     assert session.outbox == [(1, 1, None)]
+
+
+# -- Wave 20 B4: paid_user rides the ident-1 push once (O-W20-8) ----------------------
+
+def test_announce_pushes_paid_user_when_vip_xp_turns_positive(reg, cfg) -> None:
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.data["paid_sent"] = False
+    vip.announce(reg, cfg, session, 0, 9000)
+    notes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
+    assert len(notes) == 1
+    assert notes[0].ident == notify.IDENT_PLAYER
+    assert list(notes[0].data) == [0.0, 9000.0, 1.0]
+    assert notes[0].flags == notify.flags_for(["vip", "vip_xp", "paid_user"])
+    assert session.data["paid_sent"] is True
+
+
+def test_announce_does_not_repeat_paid_user(reg, cfg) -> None:
+    session = Session(writer=None, peer="t", bound_port=0)
+    session.data["paid_sent"] = False
+    vip.announce(reg, cfg, session, 0, 9000)
+    vip.announce(reg, cfg, session, 1, 18000)
+    notes = [m for s, c, m in session.outbox if (s, c) == (5, 2008)]
+    assert [list(n.data) for n in notes] == [[0.0, 9000.0, 1.0], [1.0, 18000.0]]

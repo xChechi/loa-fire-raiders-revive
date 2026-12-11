@@ -59,8 +59,8 @@ def _answer(reg, handlers, session, key):
 def test_every_closed_id_refuses_327974(reg, world, caplog) -> None:
     _, _, handlers, session = world
     assert set(handlers) == set(activity.CLOSED_IDS) | {(150, 2059)}
-    # Table G of the plan plus 5_2037, 5_2643 and 5_2649.
-    assert {(5, 2319), (5, 2037), (5, 2643), (5, 2649)} <= set(handlers)
+    # Wave 20 C1: the 8 ids O-W20-13 keeps closed include the discount shop.
+    assert {(5, 2643), (5, 2649)} <= set(handlers)
     with_status = set()
     with caplog.at_level(logging.INFO, logger="loa.activity"):
         for key in activity.CLOSED_IDS:
@@ -81,7 +81,7 @@ def test_every_closed_id_refuses_327974(reg, world, caplog) -> None:
             session.reply_status = 0
             # Asked twice, logged once.
             _answer(reg, handlers, session, key)
-    assert with_status == {(5, 2319), (5, 2321), (5, 2037)}
+    assert with_status == set()  # none of the 8 closed Res has a status field
     logged = [r for r in caplog.records if r.name == "loa.activity"]
     assert len(logged) == len(activity.CLOSED_IDS)
     assert session.outbox == []
@@ -104,9 +104,8 @@ def test_status_less_closed_answer_carries_327974_in_the_header(reg, settings, c
         task, port = await _run_server(server)
         client = await Client.connect(port)
         await client.send(*key)
-        await client.send(5, 2319)  # a closed id whose Res has a status
         raws = []
-        for _ in range(2):
+        for _ in range(1):
             header = await asyncio.wait_for(client.reader.readexactly(24), 5)
             length = int.from_bytes(header[0:4], "little")
             raws.append(header + await client.reader.readexactly(length))
@@ -114,15 +113,12 @@ def test_status_less_closed_answer_carries_327974_in_the_header(reg, settings, c
         await _stop(task)
         return raws
 
-    first, second = asyncio.run(scenario())
+    (first,) = asyncio.run(scenario())
     conn.close()
     assert int.from_bytes(first[8:10], "little") == res_key[0]
     assert int.from_bytes(first[10:12], "little") == res_key[1]
     assert int.from_bytes(first[16:20], "little") == 2
     assert int.from_bytes(first[20:24], "little") == 327974  # 活动尚未开启或已结束
-    # the body-status Res keeps its own path into the header
-    assert int.from_bytes(second[16:20], "little") == 2
-    assert int.from_bytes(second[20:24], "little") == 327974
 
 
 def test_closed_responses_serialise(reg, world) -> None:
@@ -136,9 +132,8 @@ def test_closed_responses_serialise(reg, world) -> None:
 def test_blacklist_entries_exist_in_functions_table(reg, cfg) -> None:
     entries = activity.blacklist_entries(cfg)
     assert [e for e, _ in entries] == [
-        10100, 10101, 10102, 10103, 70020, 90010, 90050, 90090, 90200, 90230,
-        90250, 90290, 90310, 90320, 90330, 90340, 90360, 90370, 90380, 90390,
-        90400, 40020,
+        10101, 10102, 10103, 70020, 90050, 90200, 90230, 90250, 90290, 90310,
+        90320, 90330, 90340, 90370, 90380, 90390, 90400, 40020,
     ]
     assert all(disabled == 1 for _, disabled in entries)
     known = {
@@ -163,13 +158,15 @@ def test_wave18_functions_not_blacklisted(cfg) -> None:
     assert ids.isdisjoint({10220, 60010, 70010, 90060, 90270})
     wave18 = {(5, c) for c in (2559, 2561, 2915, 2645, 2647, 2807, 2809, 2895, 2897, 2899)}
     assert wave18.isdisjoint(activity.CLOSED_IDS)
-    assert (5, 2329) in activity.CLOSED_IDS
-    assert len(activity.CLOSED_IDS) == 21
+    assert (5, 2329) not in activity.CLOSED_IDS
+    assert len(activity.CLOSED_IDS) == 8
 
 
-def test_card_master_and_wheels_stay_blacklisted(cfg) -> None:
+def test_wave20_functions_not_blacklisted(cfg) -> None:
+    """O-W20-2: first recharge 10100, wonderful 10360, gift codes 10400,
+    Card Master 90010 and the two wheels 90090 / 90360 are visible."""
     ids = {e for e, _ in activity.blacklist_entries(cfg)}
-    assert {90010, 90090, 90360} <= ids
+    assert ids.isdisjoint({10100, 10360, 10400, 90010, 90090, 90360})
 
 
 def test_blacklist_keeps_7day_login_and_signin_visible(cfg) -> None:

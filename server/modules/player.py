@@ -10,7 +10,9 @@ from datetime import date, datetime, timedelta
 
 from server import db
 from server.config import Config
-from server.modules import angel, breakthrough, events, guide, hero, item, mystery, notify, openfund, vip
+from server.modules import (
+    angel, breakthrough, events, firstrecharge, guide, hero, item, mystery, notify, openfund, vip,
+)
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -142,6 +144,10 @@ def build_client_player(registry: Registry, row: sqlite3.Row,
     # one reads every value pack as bought (ClientPlayer.lua:829-840).
     msg.vip_xp = int(row["vip_xp"])
     msg.vip_gift_flags2 = int(row["vip_gift_flags2"])
+    # Wave 20 A1: paid_user (field 29) = vip_xp > 0 (O-W20-8); category 77
+    # Card Master tickets travel as card_master_gacha (field 63, O-W20-6).
+    msg.paid_user = firstrecharge.paid(row)
+    msg.card_master_gacha = int(row["card_master_gacha"])
     # Everything else required gets the proto2 zero.
     fill_required(msg)
     return msg
@@ -270,6 +276,16 @@ def build_query_myself_res(
     # open_server_prize_flags, 55 open_server_deadline (openfund.client_fields).
     for name, value in openfund.client_fields(cfg, row, now).items():
         setattr(msg.player, name, value)
+    # Wave 20 A1: card_master_points (field 64) are this week's only (O-W20-6);
+    # first_recharge_reward (field 19) is the drop 900 preview until the claim,
+    # empty after it (RoleData.lua:1109-1122, O-W20-8).
+    msg.player.card_master_points = (
+        int(row["card_master_points"])
+        if row["card_master_week"] == breakthrough.week_key(now) else 0
+    )
+    if int(row["first_recharge_claimed"]) == 0:
+        for category, refer, amount in firstrecharge.reward(cfg):
+            msg.first_recharge_reward.add(category=category, refer=refer, amount=amount)
     msg.stats.CopyFrom(build_daily_stats(registry, row, today))
     for signet_row in conn.execute(
         "SELECT * FROM signets WHERE player_id = ? ORDER BY id", (player_id,)
@@ -383,6 +399,11 @@ def handlers(
         # Wave 18 B1 (O-W18-4): VIP exp spent since the last poll raises the
         # stored VIP before the Res carries it.
         vip.settle(conn, session.player_id, commit=True)
+        # Wave 20 A1: the paid_user this Res carries, so B4's vip.announce
+        # pushes it only on a later change.
+        session.data["paid_sent"] = firstrecharge.paid(conn.execute(
+            "SELECT vip_xp FROM players WHERE id = ?", (session.player_id,)
+        ).fetchone())
         log.info("sending QueryMyselfRes for player id %d", session.player_id)
         res = build_query_myself_res(registry, cfg, conn, row)
         # A merchant whose stay ran out while the player was away is told to

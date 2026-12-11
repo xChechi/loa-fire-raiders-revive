@@ -36,9 +36,12 @@ Rules (O-W11-5, O-W11-6): 153_2021 answers in states 3-6; inspire (query 2)
 only in 3-5 for a qualifier still in the bracket, +MAGIC_PLAYOFF_INSPIRE[1]
 morale up to [0], at magic.inspire_price diamonds; each inspire adds
 PACKETS_PER_INSPIRE packets to the player's own cell (catalog 2 in state 5,
-else 1). Auto-inspire is not built: query 3/4 refuse below AUTO_INSPIRE_VIP
-and otherwise answer as the query with flag 0. 153_2023 answers in states
-3-6; a grab pays drop 902100 once per owner per catalog.
+else 1). Auto-inspire (O-W20-10): query 3 settles VIP first (vip.settle) and
+refuses below AUTO_INSPIRE_VIP, else stores magic.auto_inspire = 1; query 4
+stores 0 at any VIP; every answer's `flag` is the stored flag. magic.load
+then fills morale before each knock-out round (magic._auto_inspire), and a
+load that bought inspires pushes the new diamond balance. 153_2023 answers
+in states 3-6; a grab pays drop 902100 once per owner per catalog.
 
 Codes (language.db, verified read-only 03-12-2026; no Magic*Res has a
 status, so all go in the header through session.reply_status): 327681
@@ -46,7 +49,7 @@ status, so all go in the header through session.reply_status): 327681
 327986 不可以打开自己发的红包, 338128 淘汰赛未开启, 338130 跨服巅峰赛红包已经领取过,
 338131 跨服巅峰赛没有红包可以领取, 338133 玩家士气已达上限, 338134 未进入淘汰赛.
 
-Imports (standing rule 14): magic, item, drops, notify, db; no login, arena,
+Imports (standing rule 14): magic, item, drops, notify, vip, db; no login, arena,
 toparena, memory or tour* handler module.
 """
 
@@ -61,7 +64,7 @@ from collections.abc import Callable
 
 from server import db
 from server.config import Config
-from server.modules import drops, item, magic, notify
+from server.modules import drops, item, magic, notify, vip
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -122,6 +125,8 @@ def handlers(
             row, ed, out = magic.load(registry, conn, cfg, pid, now, commit=False)
             if out["mails"]:
                 notify.mail_arrived(registry, session)
+            if out["inspired"]:
+                notify.player_changed(registry, session, {"diamond": _diamond(pid)})
             s = magic.season(cfg, now)
             status, why = body(pid, now, player, row, ed, s, res)
             conn.commit()
@@ -145,8 +150,17 @@ def handlers(
                 return magic.STATUS_KO_CLOSED, f"state {s.state}"
             if query not in (QUERY, INSPIRE, AUTO_ON, AUTO_OFF):
                 return magic.STATUS_INTERNAL, f"query {query}"
-            if query in (AUTO_ON, AUTO_OFF) and int(player["vip"]) < _auto_vip(cfg):
-                return magic.STATUS_VIP_LOW, f"vip {int(player['vip'])}, auto inspire"
+            if query == AUTO_ON:
+                level = vip.settle(conn, pid, commit=False)[0]
+                if level < _auto_vip(cfg):
+                    return magic.STATUS_VIP_LOW, f"vip {level}, auto inspire"
+            if query in (AUTO_ON, AUTO_OFF):
+                conn.execute("UPDATE magic SET auto_inspire = ? WHERE player_id = ?",
+                             (1 if query == AUTO_ON else 0, pid))
+                row = conn.execute("SELECT * FROM magic WHERE player_id = ?",
+                                   (pid,)).fetchone()
+                log.info("153_2021 player %d auto-inspire %s", pid,
+                         "on" if query == AUTO_ON else "off")
             if query == INSPIRE:
                 if s.state not in INSPIRE_STATES:
                     return magic.STATUS_KO_CLOSED, f"inspire in state {s.state}"
@@ -179,7 +193,7 @@ def handlers(
             res.morale_diamond = magic.inspire_price(cfg, int(row["morale"]))
             res.morale_max = magic.morale_max(cfg)
             res.query = query
-            res.flag = 0        # auto-inspire is not built
+            res.flag = int(row["auto_inspire"])
             return 0, ""
 
         return _run(session, "153_2021", "MagicInspireRes", body)

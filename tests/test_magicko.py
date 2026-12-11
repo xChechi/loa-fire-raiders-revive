@@ -500,3 +500,22 @@ def test_load_mail_queues_mail_arrived(world, reg, cfg, fixed):
     _elim(w, reg)
     assert w.session.reply_status == 0
     assert [(s, c) for s, c, _m in w.session.outbox] == [(5, 2008)]
+
+
+def test_load_pushes_diamond_after_an_auto_inspire(world, reg, cfg, fixed):
+    # O-W20-10: the handler's load bought the morale; the client hears the new balance.
+    from server.modules import notify
+    w = world()
+    _join(w, reg, cfg)
+    magic.load(reg, w.conn, cfg, w.pid, at(5, 18, 5))       # formed, group mail sent
+    w.conn.execute("UPDATE players SET diamond = 31000 WHERE id = ?", (w.pid,))
+    _set(w, auto_inspire=1)
+    _at(w, at(5, 20, 5))
+    _elim(w, reg)
+    assert w.session.reply_status == 0
+    diamonds = [m for s, c, m in w.session.outbox
+                if (s, c) == (5, 2008) and m.ident == notify.IDENT_PLAYER]
+    assert [list(m.data) for m in diamonds] == [[1000.0]]
+    k, i = _ko(w)["own"][0]
+    rec = _ko(w)["matches"][k][i]
+    assert rec["morale"][0 if rec["a"] == 0 else 1] == 100

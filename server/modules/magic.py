@@ -99,6 +99,14 @@ qualifier carries PACKETS_PER_INSPIRE x BOT_INSPIRES in catalog 1, the bot
 finalists as many in catalog 2, the player 5 x inspires; one grab per owner
 per catalog ("<catalog>:<owner>" in magic.grabbed).
 
+Auto-inspire (O-W20-10, h13048 "Auto Inspire will raise Morale to max
+before each round (Stops automatically when Diamonds run out)"). While
+magic.auto_inspire is 1, the first load in states 3-5 of a player still in
+buys inspires at inspire_price until morale reaches the cap or the next
+price exceeds the diamonds, before the due rounds resolve; morale is kept
+for the edition, so later rounds find nothing to buy. load reports the
+inspires bought as "inspired".
+
 Imports (standing rule 14): only db, drops, mail, bots, fightreport and
 tournament of the server modules. No login, arena, toparena, memory or tour*
 handler module.
@@ -118,6 +126,7 @@ from datetime import date, datetime, time, timedelta
 from fractions import Fraction
 from types import SimpleNamespace
 
+from server import db
 from server.config import Config
 from server.modules import bots, drops, fightreport, mail, tournament
 from server.net.registry import Registry
@@ -371,8 +380,9 @@ def _entrant(registry: Registry, cfg: Config, conn: sqlite3.Connection, pid: int
         lead = team_bots[0]
         head = {"name": lead.nickname, "level": int(lead.level), "avatar": int(lead.avatar),
                 "avatar_type": int(lead.avatar_type)}
+    # O-W20-11: the unit rows sum exactly to the team power
     return {"rank": int(rank), **head, "power": [int(bots.power(u)) for u in units],
-            "teams": [_unit_rows(u) for u in units]}
+            "teams": [_rows_to(_unit_rows(u), int(bots.power(u))) for u in units]}
 
 
 def owner_of(entrant: dict, pid: int) -> int:
@@ -412,7 +422,7 @@ def fit_bots(registry: Registry, cfg: Config, entrants: list) -> list:
                 teams.append(team)
             else:
                 power.append(cap)
-                teams.append(_scaled_rows(registry, team, cap / natural))
+                teams.append(_rows_to(_scaled_rows(registry, team, cap / natural), cap))
         out.append({**e, "power": power, "teams": teams})
     return out
 
@@ -568,13 +578,13 @@ def save_bouts(registry: Registry, conn: sqlite3.Connection, pid: int, me: dict,
     return out
 
 
-def _rows_cut_to(team: list, target: int) -> list[dict]:
-    """A team's unit rows with "power" scaled down so they sum to `target`
-    exactly (remainder to the largest fractions, then row order); rows that
-    already sum to `target` or less are returned as they are. Fight bytes
-    are kept."""
+def _rows_to(team: list, target: int) -> list[dict]:
+    """A team's unit rows with "power" scaled up or down so they sum to
+    `target` exactly (remainder to the largest fractions, then row order;
+    O-W20-11); rows that already sum to `target`, or sum to 0, are returned
+    as they are. Fight bytes are kept."""
     total = sum(int(u["power"]) for u in team)
-    if total <= int(target):
+    if total == int(target) or total == 0:
         return team
     shares = [int(u["power"]) * int(target) // total for u in team]
     rest = int(target) - sum(shares)
@@ -715,11 +725,37 @@ def edition_row(conn: sqlite3.Connection, pid: int, edition: str) -> sqlite3.Row
     return _ed(conn, pid, edition)
 
 
+def _auto_inspire(conn: sqlite3.Connection, cfg: Config, pid: int) -> int:
+    """O-W20-10: buy inspires at inspire_price until morale reaches the cap
+    or the next price exceeds the diamonds. Returns the inspires bought;
+    never commits."""
+    row = _row(conn, pid)
+    cap, step = morale_max(cfg), morale_step(cfg)
+    morale, n = int(row["morale"]), 0
+    diamond = int(conn.execute("SELECT diamond FROM players WHERE id = ?",
+                               (int(pid),)).fetchone()[0])
+    while morale < cap:
+        price = inspire_price(cfg, morale)
+        if diamond < price:
+            break
+        db.spend(conn, pid, diamond=price, commit=False)
+        diamond -= price
+        morale = min(cap, morale + step)
+        n += 1
+    if n:
+        conn.execute("UPDATE magic SET morale = ?, inspires = inspires + ? WHERE player_id = ?",
+                     (morale, n, int(pid)))
+        log.info("magic auto-inspire for player %d: %d inspires, morale %d, %d diamonds left",
+                 int(pid), n, morale, diamond)
+    return n
+
+
 def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, s: Season,
-             when: int, now: int, catch_up: bool) -> int:
+             when: int, now: int, catch_up: bool, acc: dict | None = None) -> int:
     """Edition `s` up to `when`: freeze and form at 14:00, the group mail at
-    18:00, the bracket, the playoff mail and discount at 21:30. A caught-up
-    edition is settled only for a joined player. Returns mails sent."""
+    18:00, auto-inspire (O-W20-10, counted in acc["inspired"]), the bracket,
+    the playoff mail and discount at 21:30. A caught-up edition is settled
+    only for a joined player. Returns mails sent."""
     row = _row(conn, pid)
     joined = bool(int(row["joined"]))
     if catch_up and not joined:
@@ -734,6 +770,13 @@ def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int
             ed = form(registry, conn, cfg, pid, row, s)
     if ed is None:
         return 0
+    if (not catch_up and int(row["auto_inspire"]) == 1
+            and season(cfg, now).state in (STATE_KO_PREP, STATE_KO, STATE_FINAL_PREP)
+            and still_in(ed, pid, now)):
+        n = _auto_inspire(conn, cfg, pid)
+        if acc is not None:
+            acc["inspired"] = acc.get("inspired", 0) + n
+        row = _row(conn, pid)
     if when >= s.times[4]:
         ed = resolve_ko(registry, conn, cfg, pid, row, ed, when)
     if joined and when >= s.times[3] and not int(row["group_mailed"]):
@@ -754,12 +797,13 @@ def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int
 def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, now: float,
          commit: bool = True) -> tuple[sqlite3.Row, sqlite3.Row | None, dict]:
     """The player's row for `now`, made, caught up and settled. Returns (row,
-    the current edition's row or None before formation, {"mails": n}).
+    the current edition's row or None before formation, {"mails": n,
+    "inspired": inspires bought by auto-inspire}).
     commit=True commits once and rolls back on any failure; commit=False
     leaves both to the caller's transaction."""
     pid, now = int(pid), int(now)
     s = season(cfg, now)
-    mails = 0
+    mails, acc = 0, {"inspired": 0}
     try:
         conn.execute("INSERT OR IGNORE INTO magic (player_id, edition) VALUES (?, ?)",
                      (pid, s.edition))
@@ -768,7 +812,7 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
         if old > s.edition:                         # the clock moved back: leave the row
             if commit:
                 conn.commit()
-            return row, _ed(conn, pid, s.edition), {"mails": 0}
+            return row, _ed(conn, pid, s.edition), {"mails": 0, "inspired": 0}
         if old < s.edition:
             if old:
                 o = season_of(cfg, old)
@@ -784,7 +828,7 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             log.info("magic for player %d: edition %s (prev %s, joined %d)", pid,
                      tournament._dmy(s.edition), tournament._dmy(old) if keep and old else "-",
                      int(row["joined"]) if keep else 0)
-        mails += _advance(registry, conn, cfg, pid, s, now, now, catch_up=False)
+        mails += _advance(registry, conn, cfg, pid, s, now, now, catch_up=False, acc=acc)
         row = _row(conn, pid)
         if int(row["discount_until"]) and now >= int(row["discount_until"]):
             conn.execute("UPDATE magic SET discount_left = 0, discount_pct = 100,"
@@ -795,7 +839,8 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
         if commit:
             conn.rollback()
         raise
-    return _row(conn, pid), _ed(conn, pid, s.edition), {"mails": mails}
+    return _row(conn, pid), _ed(conn, pid, s.edition), {"mails": mails,
+                                                        "inspired": acc["inspired"]}
 
 
 # -- morale (O-W11-5) ------------------------------------------------------------------
@@ -900,7 +945,7 @@ def _resolve_ko(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
             # O-W18-14: never above the power the bots were fitted to at form;
             # a capped team's unit rows are cut to sum to that power (run 35)
             power = [min(int(p), int(f)) for p, f in zip(now_me["power"], e["power"])]
-            teams = [_rows_cut_to(t, f) if int(p) > f else t
+            teams = [_rows_to(t, f) if int(p) > f else t
                      for t, p, f in zip(now_me["teams"], now_me["power"], power)]
             live["me"] = {**now_me, "power": power, "teams": teams}
         me = live["me"]
