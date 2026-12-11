@@ -4643,6 +4643,39 @@ Files (all in `C:/tmp/loa-run36/`): copies, `db-before-*`, `db-after-*`, `db-v16
 `client-errors.log`, `unans-36.txt`. Helpers as run 36a with paths changed, `mkprep.py`, `itemdiff.py`, `hcount.py`,
 `peaksums.py`, `srv/acc_36.py`, `srv/fc36.py`. Frames: `C:/tmp/loa-run36/frames/` (93 kept).
 
+### Run 36b (11-12-2026): run 36 row 14 recheck, the money cat button on every poll
+
+Server: **`d41c690`** (`w20-moneycat`, off `plan-b2-wave20` 7272ba4: `fix(server): the poll keeps the money cat button
+(slot 31)`; the ident-10 poll sends slot 31 = `vip.function_states`' 90060 value at the level the same poll's
+`vip.sync` settles), exported with `git archive d41c690` into `C:/tmp/loa-run36b/srv/` (`export-sha.txt`
+`d41c6907c80149343389e7575d62d36ff3fe622d`), plain `.stock` copy (`robocopy /E`, 521 MB, no reparse point).
+Launcher `srv/acc_36b.py` (run 36's, guard `C:/tmp/loa-run36b/`). No APK (`lastUpdateTime 2026-12-09 15:37:09`).
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at 12:23:09 and at 12:33:33. Emulator pid 29116
+left running, app force-stopped, listener 25860 killed by pid, nothing on 8112.
+
+Copy: `v15.db` by `mkprep36b.py` = run 36's v15 recipe (VIP 15, `vip_xp` 1503000, diamond 40000, joined magic row of
+edition 2026-12-12); SHA-1 `0dcbac79fab807889f5bd79377649edf63b27b98`, equal to run 36's `v15.db`. One server run,
+`server-v15` at Sat 12-12 19:30 (shifted), as run 36.
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 14 | Money cat button on every poll | **PASS** | City at 19:31: Diamond Slots in the second activity row, Angel Card Flip present. 5 polls sent (`id_5_2039` 12:27:37 to 12:31:35 real). The walk logs `tempId is << 31<<<<1` + `招财猫显示` 4 times and `tempId is << 39<<<<1` 4 times; `招财猫隐藏` 0. Frames after poll 4 (19:34) and poll 5 (19:35): both buttons still there (run 36: Diamond Slots gone after poll 2). | `v15-1-city`, `v15-city-poll3`, `v15-city-poll4`, `logcat-v15-login.txt` |
+
+Server `Traceback|ERROR` 0 in `server-v15.{err,out}.log`; logcat `LUA ERROR` 0 and `FATAL` 0; no `client-errors.log`.
+The 12:28:35 walk's logcat lines stop after `tempId is << 27` and resume with `5_2140` (no error line; the rest of
+that one walk was likely dropped by logcat on the slow emulator); the other 4 walks are complete. Slot sweep: no
+other slot in the client poll walk removes a button the server shows. Run 36 row 14 is closed.
+
+Full suite at `1b16e25` (C1): 3060 passed, 1 skipped. The money-cat worktree run gave 3044 passed, 19 skipped,
+1 failed (`suite-full.txt`): the skips were untracked `data/` files missing in the worktree; the failure is
+`tests/test_gen_luaj_stubs.py` (stub CRLF against LF, only in a fresh worktree: `gen_luaj_stubs.py:139`
+`write_text` writes CRLF on Windows while `.gitattributes` says `eol=lf`).
+
+Files (all in `C:/tmp/loa-run36b/`): `v15.db`, `db-before-v15.db`, `db-after-v15-end.db`, `QA-DELETE-ME-v15.txt`,
+`mkprep36b.py`, `mkprep.log`, `server-v15.{err,out}.log`, `startpid-server-v15.txt`, `logcat-v15-login.txt`,
+`sha1-{before,after}.txt`, `apk-dates.txt`, `export-sha.txt`, `suite-full.txt`. Frames: `C:/tmp/loa-run36b/frames/`
+(3 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

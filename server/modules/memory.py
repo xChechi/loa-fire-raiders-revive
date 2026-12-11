@@ -192,6 +192,7 @@ STATUS_NO_STARS = 328197        # language.db 星级不够
 RED_POINT_SLOT = 19             # notifyAry 回忆录, GameToolsBtnPanel.lua:58
 SLOT_CARNIVAL = 14              # notifyAry 七日活动, GameToolsBtnPanel.lua:53, 822-823
 SLOT_FLIP = 39                  # notifyAry 女神翻牌显示, GameToolsBtnPanel.lua:77, 986-991
+SLOT_MONEY_CAT = 31             # notifyAry 招财猫显示, GameToolsBtnPanel.lua:70, 927-934
 VIP_BUY_ATTEMPTS = 20190        # vip_info 回忆录每天可购买扫荡次数
 
 FUNCTION_MEMORY = 10460         # 英雄编年史, function.unlock_level 64
@@ -929,6 +930,11 @@ def handlers(
             # the flip-card button (GameToolsBtnPanel.lua:986-991); send it on
             # whenever 5_2046 shows the flip cards.
             points[SLOT_FLIP] = dict(vip.function_states(cfg, int(row["vip"])))[vip.FUNCTION_FLIP]
+            # Run 36 row 14: 31 = 0 removes the money cat button the same way
+            # (GameToolsBtnPanel.lua:927-934); send what this poll's vip.sync
+            # shows, at the level it settles (never below players.vip).
+            level = max(int(row["vip"]), vip.level_for(int(row["vip_xp"])))
+            points[SLOT_MONEY_CAT] = dict(vip.function_states(cfg, level))[vip.FUNCTION_MONEY_CAT]
         notify.red_points(registry, session, refer, points)
         if row is not None:
             # Wave 18 B1: ident 1 {vip, vip_xp} and 5_2046 (the flip-card and
