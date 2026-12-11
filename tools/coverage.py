@@ -53,9 +53,9 @@ _LOG_RECV = re.compile(r"onNetMessage\] key=(\d+)_(\d+)")
 
 # Registered ids whose answer is a deliberate placeholder, not the feature.
 # activity.CLOSED_IDS is added at run time ("O-R-6: server-run activity, answers closed").
+# 150_2071 counts as handled since Wave 21 (O-W21-6): bots own no artifact, so the empty view is the answer
 PLACEHOLDERS: dict[Key, str] = {
     (150, 2059): "no Res; red-point slots 58/59 unreachable, sends nothing (activity.py)",
-    (150, 2071): "any-player artifact view (roadmap section 3, unchanged)",
 }
 
 _W15 = "unreachable: old island war, no stock path (O-R-10, Wave 15)"
