@@ -752,7 +752,7 @@ def test_group_table_hides_future_rounds(reg, cfg, conn, pid, monkeypatch, templ
     assert len(gt.records) == 15 and len(gt.grouptableladderrecord) == 16
     assert [r.fight_result for r in gt.records[:3]] == [1, 1, 0]
     assert all(r.fight_result == 0 and r.score == 0 for r in gt.records[2:])
-    # a dominant win. O-W21-4: the bots rise to 1.3 x (100000 - r), about 130,000,
+    # a dominant win. O-W21-4: the bots rise to 2.0 x (100000 - r), at most 198,000,
     # so alive = (10 x (P - p) + P) // 2P = 4 per bout -> 9, so 27 a match
     assert (gt.records[0].win_times, gt.records[0].lose_times, gt.records[0].score) == (3, 0, 27)
     assert gt.records[0].fight_time == 52200
@@ -879,13 +879,15 @@ def test_qualified_flags_the_32_only(reg, cfg, conn, pid, monkeypatch, template)
 
 
 @pytest.mark.parametrize("share, lo, hi", [
-    # O-W21-4: re-measured over the same 100 seeds with FIT_RAISE_MAX 1.3 and
-    # pinned at the measured value +- 5 (1.0 measures the same: 69, 0, 0, 69, 100)
+    # O-W21-4: re-measured over the same 100 seeds with FIT_RAISE_MAX 2.0 (the
+    # owner's choice) and pinned at the measured value +- 5. 1.0 measures 69, 0, 0,
+    # 69, 100: only the strong row moves, as 352 of its 381 bot teams are raised
+    # and the 26 bots of scale > 1 end up stronger than the account
     (None, 64, 74),     # the account's own teams, at the field median (7,728-7,839 vs 7,782): 69
     (0.01, 0, 5),       # near empty: 0
     (0.5, 0, 5),        # weak: 0
     (1.0, 64, 74),      # mid-strength: 69
-    (1.5, 95, 100),     # strong: 100
+    (1.5, 64, 74),      # strong: 69 (100 with the cut-only field)
 ])
 def test_qualify_rate_follows_strength(reg, cfg, conn, pid, share, lo, hi):
     # O-W17-8, O-W18-14 (run 32 row 13): the real-account model. A level-72
@@ -915,8 +917,8 @@ def test_run32_account_power_reaches_knockout(reg, cfg, conn, pid, monkeypatch, 
     # teams totalled 104,124 at rank 1000 and 138,441 at rank 1997, so per
     # team 34,708-46,147 and not ordered by rank. Unfitted the account came
     # 59th; fitted (O-W18-14) it qualified. O-W21-4: every bot team now sits
-    # at min(41,444 x scale, 1.3 x natural), which is the cap for this whole
-    # field (1.3 x 34,708 > 41,444 x 1.05), so the bots of scale > 1 (ranks
+    # at min(41,444 x scale, 2.0 x natural), which is the cap for this whole
+    # field (2.0 x 34,708 > 41,444 x 1.05), so the bots of scale > 1 (ranks
     # below ~1200) are all stronger than the account; in this draw it misses
     # the knock-out, and no bot team is above 41,444 x scale.
     mine = 41_444
@@ -1046,16 +1048,16 @@ def test_knockout_unit_rows_untouched_when_not_capped(reg, cfg, conn, pid, monke
 
 def test_fit_bots_cuts_strong_and_raises_weak_bots(reg, cfg, template):
     # O-W21-4 (was test_fit_bots_never_raises_a_bot, O-W18-14): a bot above the
-    # cap is cut to it; a bot below it rises to min(cap, 1.3 x natural)
+    # cap is cut to it; a bot below it rises to min(cap, 2.0 x natural)
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}
     weak = {"rank": 1000, "power": [50, 50, 50], "teams": [team] * 3}
     strong = {"rank": 1000, "power": [500, 50, 500], "teams": [team] * 3}
     out = magic.fit_bots(reg, cfg, [me, weak, strong])
     cap = round(100 * bots.scale(cfg, 1000))
-    assert out[0] is me and out[1]["power"] == [min(cap, 65)] * 3
-    assert out[2]["power"] == [cap, min(cap, 65), cap]
-    assert sum(u["power"] for u in out[2]["teams"][1]) == min(cap, 65)
+    assert out[0] is me and out[1]["power"] == [min(cap, 100)] * 3
+    assert out[2]["power"] == [cap, min(cap, 100), cap]
+    assert sum(u["power"] for u in out[2]["teams"][1]) == min(cap, 100)
     f = cap / 500
     # O-W20-11: the cut rows sum to the cap (largest remainder); the fight
     # bytes keep the stats cut by f
@@ -1068,27 +1070,27 @@ def test_fit_bots_cuts_strong_and_raises_weak_bots(reg, cfg, template):
 
 
 def test_fit_bots_raises_a_weak_bot_toward_the_player_times_scale(reg, cfg, template):
-    # O-W21-4: 1.3 x 90 = 117 is above the cap 100 x scale(1000), so the bot
+    # O-W21-4: 2.0 x 90 = 180 is above the cap 100 x scale(1000), so the bot
     # stops at the cap, the player's team k x scale(rank)
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [100, 100, 100], "teams": [team] * 3}
     weak = {"rank": 1000, "power": [90, 90, 90], "teams": [team] * 3}
     cap = round(100 * bots.scale(cfg, 1000))
-    assert 90 < cap < 117
+    assert 90 < cap < 180
     out = magic.fit_bots(reg, cfg, [me, weak])
     assert out[1]["power"] == [cap] * 3
     assert [sum(u["power"] for u in t) for t in out[1]["teams"]] == [cap] * 3
 
 
 def test_fit_bots_raise_stops_at_fit_raise_max_times_natural(reg, cfg, template):
-    # O-W21-4: a bot far below the cap rises only to round(1.3 x natural)
+    # O-W21-4: a bot far below the cap rises only to round(2.0 x natural)
     team = json.loads(json.dumps(template))
     me = {"rank": 0, "power": [1000, 1000, 1000], "teams": [team] * 3}
     weak = {"rank": 1000, "power": [100, 200, 333], "teams": [team] * 3}
-    assert magic.FIT_RAISE_MAX == 1.3
+    assert magic.FIT_RAISE_MAX == 2.0
     out = magic.fit_bots(reg, cfg, [me, weak])
-    assert out[1]["power"] == [130, 260, 433]
-    assert [sum(u["power"] for u in t) for t in out[1]["teams"]] == [130, 260, 433]
+    assert out[1]["power"] == [200, 400, 666]
+    assert [sum(u["power"] for u in t) for t in out[1]["teams"]] == [200, 400, 666]
 
 
 def test_fit_raise_max_1_restores_the_cut_only_field(reg, cfg, template, monkeypatch):
@@ -1111,7 +1113,7 @@ def test_fit_raise_max_1_restores_the_cut_only_field(reg, cfg, template, monkeyp
 def test_raised_bot_rows_and_fight_stats_sum_to_the_target(reg, cfg, template):
     # O-W21-4 keeps O-W20-11 for a raised bot: its unit rows sum exactly to
     # the raised power and its fight units carry the stats x target / natural
-    natural, target = 60_000, 78_000
+    natural, target = 40_000, 80_000
     team = magic._rows_to(json.loads(json.dumps(template)), natural)
     assert sum(u["power"] for u in team) == natural
     me = {"rank": 0, "power": [100_000] * 3, "teams": [team] * 3}
@@ -1219,7 +1221,7 @@ def test_table_id_is_the_group_round_number(reg, cfg, conn, pid, monkeypatch, te
     rep = magic.group_report(reg, cfg, pid, ed, 3, at(5, 17))
     assert rep.match_index == 3 and rep.fight_time == 52200 + 2 * 600
     assert rep.final_result == 1 and len(rep.reports) == 3
-    # O-W21-4: the bot rises to about 130,000, so 4 alive -> 9 a bout
+    # O-W21-4: the bot rises to 2.0 x, at most 198,000, so 4 alive -> 9 a bout
     assert list(rep.attacker_score) == [9, 9, 9] and rep.score == 27
     future = magic.group_report(reg, cfg, pid, ed, 15, at(5, 15))
     assert future.final_result == 0 and len(future.reports) == 0

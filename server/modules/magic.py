@@ -45,15 +45,16 @@ player's real strength; a level-72 account in the middle of that field came
 59th of 128. Default: when the player joined, fit_bots cuts each bot's team k
 to at most cap = max(the player's team k x bots.scale(rank), FIT_FLOOR 0.8 x
 the median natural bot team power of this edition's field). O-W21-4: a
-weaker bot is raised toward the cap, to min(cap, FIT_RAISE_MAX 1.3 x its
-natural power), so the field follows the player both ways (FIT_RAISE_MAX
-1.0 is the O-W18-14 cut-only field). A mid-strength account meets bots of
-its own strength (about 25 stronger, scale > 1 above rank ~1200); the floor
-keeps a weak account from being carried. Measured at level 72 (real stock
-bots, 100 seeds, 11-12-2026), by the player's team power as a share of the
-field median: 1 % 0, 50 % 0, 80 % 8, 100 % 69, 150 % 100 qualify, the same
-with FIT_RAISE_MAX 1.0 (the bout is decided by power alone, and a raised
-bot stays at or below the cap, below the player wherever scale < 1). The knock-out reads the player's live line-up but
+weaker bot is raised toward the cap, to min(cap, FIT_RAISE_MAX 2.0 x its
+natural power; the owner's choice), so the field follows the player both
+ways (FIT_RAISE_MAX 1.0 is the O-W18-14 cut-only field). An even or strong
+account meets bots of its own strength (26 stronger, scale > 1 above rank
+~1200); the floor keeps a weak account from being carried. Measured at
+level 72 (real stock bots, 100 seeds, 11-12-2026), by the player's team
+power as a share of the field median: 1 % 0, 50 % 0, 80 % 8, 100 % 69,
+150 % 69 qualify (cut-only 1.0: 150 % 100, the rest the same; the bout is
+decided by power alone, and a raised bot stays at or below the cap, below
+the player wherever scale < 1). The knock-out reads the player's live line-up but
 never above the team power frozen in entrants[0] at form, so a line-up
 stripped for the formation and refilled after it gains nothing. The report
 header shows that stored (capped) power, the one the match was decided on
@@ -148,8 +149,9 @@ CATALOG_KO, CATALOG_FINAL = 1, 2    # CrossServerPVPUICtrl.lua:304-311
 BOT_INSPIRES = 1                # O-W11-6: a bot carrier holds one inspire's packets
 LEAD_LO = bots.LADDER // 2      # O-W17-8: the peak bots spread from rank 1000, not 1
 FIT_FLOOR = 0.8                 # O-W18-14: no bot team is cut below 0.8 x the field median
-FIT_RAISE_MAX = 1.3  # O-W21-4: a weaker bot rises toward the cap, at most 1.3 x
-# its natural power (the top of TOUNAMENT_ARENA_ABILITY); 1.0 = the O-W18-14 cut-only field
+FIT_RAISE_MAX = 2.0  # O-W21-4: a weaker bot rises toward the cap, at most 2.0 x
+# its natural power (the owner's choice, 11-12-2026; the plan's default was 1.3, the top
+# of TOUNAMENT_ARENA_ABILITY); 1.0 = the O-W18-14 cut-only field
 GROUP_FAST_INTERVAL = 5         # h13066: 5 minutes a round past 20 rounds
 FAST_ROUNDS = 20                # h13066
 MAIL_GROUP, MAIL_KO, MAIL_SECOND, MAIL_CHAMPION = 101500, 101600, 101610, 101620
@@ -414,7 +416,7 @@ def fit_bots(registry: Registry, cfg: Config, entrants: list) -> list:
     to the cap (unit rows and fight stats cut alike). O-W21-4: a team below
     the cap is raised to min(cap, round(natural x FIT_RAISE_MAX)) the same
     way; a team of power 0 is kept. Measured qualify rates at level 72: 1 %
-    0, 50 % 0, 80 % 8, 100 % 69, 150 % 100 of 100 seeds. Returns new entrants."""
+    0, 50 % 0, 80 % 8, 100 % 69, 150 % 69 of 100 seeds. Returns new entrants."""
     me = entrants[0]
     out = [me]
     floor = round(FIT_FLOOR * statistics.median(
