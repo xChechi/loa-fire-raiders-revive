@@ -455,11 +455,12 @@ def test_group_table_at_1445_two_rounds_fought(reg, hs, session, conn, pid, cfg,
     assert session.reply_status == 0
     assert len(gt.records) == 15 and len(gt.grouptableladderrecord) == 16
     assert [r.fight_result for r in gt.records[:3]] == [1, 1, 0]
-    # P 1,000,000 against p = 100000 - r, 5 heroes: alive = (10(P - p) + P) // 2P = 5,
-    # so 5 + 5 = 10 a bout, 30 a match, 60 after two rounds
-    assert [r.score for r in gt.records[:3]] == [30, 30, 0]
+    # P 1,000,000 against p = 100000 - r raised by O-W21-4 to 1.3 x, about 130,000,
+    # 5 heroes: alive = (10(P - p) + P) // 2P = 4, so 5 + 4 = 9 a bout, 27 a match,
+    # 54 after two rounds
+    assert [r.score for r in gt.records[:3]] == [27, 27, 0]
     assert [r.fight_time for r in gt.records[:3]] == [52200, 52800, 53400]
-    assert (gt.group_score, gt.group_rank, gt.group_global_rank) == (60, 1, 1)
+    assert (gt.group_score, gt.group_rank, gt.group_global_rank) == (54, 1, 1)
     assert (gt.group_next_index, gt.group_next_time) == (3, 53400)
 
 
@@ -500,8 +501,10 @@ def test_group_report_of_round_1_has_21_per_side_and_three_reports(reg, hs, sess
     stored = {int(r["id"]) for r in conn.execute(
         "SELECT id FROM fight_reports WHERE player_id = ?", (pid,))}
     assert ids <= stored
-    assert list(res.attacker_score) == [10, 10, 10] and res.score == 30
-    assert list(res.defender_score) == [0, 0, 0]
+    # O-W21-4: the bot rises to about 130,000, so 4 alive (9 a bout) and the
+    # bot kills 1 a bout
+    assert list(res.attacker_score) == [9, 9, 9] and res.score == 27
+    assert list(res.defender_score) == [1, 1, 1]
     assert (res.attacker_win_times, res.defender_win_times) == (3, 0)
     assert res.attacker_id == pid
 
