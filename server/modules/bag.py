@@ -53,6 +53,12 @@ Card Master tickets (Wave 20 B2, O-W20-6): category 77 refer 0
 players.card_master_gacha, bought at item_buy_info (77, 0).rate diamonds each
 in one transaction with vip.settle (a diamond spend, O-W20-14), then pushed as
 ident 1 {diamond, card_master_gacha} and vip.announce.
+
+Divination ticket (O-W21-2): ItemBuyPanel sells item 98 only at a VIP whose
+vip_info 20020 is 1 (ItemBuyPanel.lua:72-79). The server gate is
+divination.use_vip (21), read on max(vip, level_for(vip_xp)) without a write;
+below it the purchase is refused with 327951 in the header
+(session.reply_status, ItemBuyRes has no status) and nothing changes.
 """
 
 from __future__ import annotations
@@ -63,7 +69,7 @@ import time
 
 from server import db
 from server.config import Config
-from server.modules import notify, vip
+from server.modules import divination, notify, vip
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -80,6 +86,7 @@ CLASS_JUNK = 90          # AllShopUI.lua:1108 "class==90"
 CATEGORY_PLAYER_XP = 11  # ClientPlayer.PLAYER_EXP_TYPE
 CATEGORY_ITEM = 20       # ClientPlayer.ITEM_TYPE
 CATEGORY_CARD_TICKET = 77  # ClientPlayer.COST_CARD_TYPE, card_master_gacha (Wave 20 B2)
+DIVINATION_TICKET = 98   # ItemBuyPanel.lua:72 (O-W21-2)
 
 
 def handlers(
@@ -240,6 +247,16 @@ def handlers(
             log.warning("item purchase by player %d of category %d refer %d x%d:"
                         " not supported, nothing changed", pid, category, refer, amount)
             return _res(name)
+        if refer == DIVINATION_TICKET:
+            player = _fresh(pid)
+            level = max(int(player["vip"]), vip.level_for(int(player["vip_xp"])))
+            need = divination.use_vip(cfg)
+            if level < need:
+                log.warning("item purchase by player %d of %dx %d refused %d: VIP %d"
+                            " < %d, nothing changed", pid, amount, refer,
+                            vip.STATUS_VIP_LOW, level, need)
+                session.reply_status = vip.STATUS_VIP_LOW
+                return _res(name)
         cost = int(row["rate"]) * amount
         if int(_fresh(pid)["diamond"]) < cost:
             log.warning("item purchase by player %d of %dx %d needs %d diamonds"

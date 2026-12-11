@@ -200,6 +200,8 @@ def test_buy_gold_several_uses_roll_crit_and_grow_per_use(reg, world, monkeypatc
     conn, pid, handlers, session = world
     _set(conn, pid, vip=1)
     # vip1 bands: 1x 0.7, 2x 0.25, 3x 0.05.
+    # O-W21-2 gate off: this test is about the VIP n bands, not the gate
+    monkeypatch.setattr(buy, "continue_vip", lambda cfg: 0)
     rolls = iter([0.71, 0.96, 0.1])
     monkeypatch.setattr(buy, "_roll", lambda: next(rolls))
     res = _call(reg, handlers, session, 2143, use_times=3)
@@ -393,6 +395,8 @@ def test_gold_first_buy_at_nobility12_pays_ceil_raw_plus_ceil_half(
 def test_gold_bonus_counts_per_purchase_in_a_multi_buy(reg, world, monkeypatch) -> None:
     conn, pid, handlers, session = world
     _set(conn, pid, vip=5, nobility_level=12)
+    # O-W21-2 gate off: this test is about the VIP n bands, not the gate
+    monkeypatch.setattr(buy, "continue_vip", lambda cfg: 0)
     monkeypatch.setattr(buy, "_roll", lambda: 0.0)
     res = _call(reg, handlers, session, 2143, use_times=3)
     assert res.status == 0
@@ -436,7 +440,59 @@ def test_query_buy_gold_includes_the_bonus(reg, world) -> None:
 def test_gold_below_nobility12_unchanged(reg, world, monkeypatch) -> None:
     conn, pid, handlers, session = world
     _set(conn, pid, vip=8, nobility_level=11)
+    # O-W21-2 gate off: this test is about the VIP n bands, not the gate
+    monkeypatch.setattr(buy, "continue_vip", lambda cfg: 0)
     monkeypatch.setattr(buy, "_roll", lambda: 0.0)
     assert _call(reg, handlers, session, 2147).gold == 50320
     res = _call(reg, handlers, session, 2143, use_times=2)
     assert list(res.gold) == [math.ceil(_raw(1, 1)), math.ceil(_raw(1, 2))]
+
+
+# --- O-W21-2: continuous 点金 (gold xN) from the client's VIP 11 ------------
+
+def test_continue_vip_is_the_client_loop_value_11(cfg) -> None:
+    # DigUI.lua:199-210: the first VIP in 0..12 with vip_info 20000 = 1.
+    assert buy.continue_vip(cfg) == 11
+
+
+def test_gold_multi_buy_below_continue_vip_refused_327951(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=10)
+    cols = ("gold", "diamond", "buy_gold_used", "vip", "vip_xp")
+    before = [_player(conn, pid)[c] for c in cols]
+    res = _call(reg, handlers, session, 2143, use_times=2)
+    assert res.status == 327951
+    assert list(res.gold) == [] and res.used == 0
+    assert [_player(conn, pid)[c] for c in cols] == before
+    assert session.outbox == []
+
+
+def test_gold_multi_buy_at_continue_vip_11_accepted(reg, world, monkeypatch) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=11)
+    monkeypatch.setattr(buy, "_roll", lambda: 0.0)
+    res = _call(reg, handlers, session, 2143, use_times=2)
+    assert res.status == 0
+    assert len(res.gold) == 2 and res.used == 2
+    assert int(_player(conn, pid)["buy_gold_used"]) == 2
+
+
+def test_gold_single_buy_below_continue_vip_unchanged(reg, world, monkeypatch) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1)
+    monkeypatch.setattr(buy, "_roll", lambda: 0.0)
+    res = _call(reg, handlers, session, 2143, use_times=1)
+    assert res.status == 0
+    assert list(res.gold) == [50320]
+
+
+def test_gold_gate_reads_vip_xp_not_only_the_stored_vip(reg, world, monkeypatch) -> None:
+    from server.modules import vip
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=10, vip_xp=vip.VIP_EXP[10])  # the VIP 11 threshold
+    monkeypatch.setattr(buy, "_roll", lambda: 0.0)
+    res = _call(reg, handlers, session, 2143, use_times=2)
+    assert res.status == 0
+    assert len(res.gold) == 2
+    # Read-only: the gate does not persist the settled level (rule 19).
+    assert int(_player(conn, pid)["vip"]) == 10
