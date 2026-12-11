@@ -47,6 +47,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/mainUI/GameActivityBtnPanel.lua",
     "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
     "scripts/app/game/view/ui/recharge/RechargePage.lua",
+    "scripts/app/game/view/ui/OpenFundUI.lua",
 )
 
 
@@ -1115,5 +1116,72 @@ end
     assert "self.curVip=math.max(min_vip_level,math.min(max_vip_level,vip));" in gift
 
 
-def test_patch_count_is_60() -> None:
-    assert len(PATCHES) == 60
+FUND_UI = "scripts/app/game/view/ui/OpenFundUI.lua"
+FUND_GUARD = ("\tself.updateTimeHandler = scheduler.scheduleGlobal(function()\n"
+              "\t\tif self.deadTimeTxt == nil or tolua.isnull(self.deadTimeTxt) then\n"
+              "\t\t\tscheduler.unscheduleGlobal(self.updateTimeHandler)\n"
+              "\t\t\tself.updateTimeHandler = nil\n"
+              "\t\t\treturn\n"
+              "\t\tend\n"
+              "\t\tlocal remaindNum = g_roleData.player.open_server_deadline-g_timeManager:getTime()\n")
+
+
+def test_patch50_guard_stops_the_fund_timer_text(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    raw = (assets / FUND_UI).read_bytes()
+    # the stock file is CRLF and stays CRLF: no bare "\n" after the patch
+    assert raw.count(b"\n") == raw.count(b"\r\n")
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    assert text.count(FUND_GUARD) == 1
+    assert text.count("scheduler.scheduleGlobal(") == 1
+    # tolua.isnull comes from the stock framework, so the guard calls a real function
+    ext = (STOCK_SCRIPTS / "framework/cocos2dx/CCNodeExtend.lua").read_text(encoding="utf-8")
+    assert "tolua.isnull" in ext
+
+
+def test_patch50_fund_timer_stops_after_close(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+TIMERS, NEXT = {{}}, 0
+LOADED["framework.scheduler"] = {{
+    scheduleGlobal = function(f, interval) NEXT = NEXT + 1; TIMERS[NEXT] = f; return NEXT end,
+    unscheduleGlobal = function(h) TIMERS[h] = nil end,
+}}
+ERRORS = {{}}
+function tick()
+    for _, f in pairs(TIMERS) do
+        local ok, err = pcall(f)
+        if not ok then ERRORS[#ERRORS + 1] = err end
+    end
+end
+tolua = {{isnull = function(o) return o.freed == true end}}
+g_roleData = {{player = {{open_server_deadline = 1000}}}}
+g_timeManager = {{getTime = function() return 400 end}}
+g_tools = {{getDiffTimeStrForOpenFundRemaind = function(_, n) return tostring(n) end}}
+g_lan = {{getTxt = function() return "left %s" end}}
+local UI = loadfile("{lua_path(assets / FUND_UI)}")()
+local label = {{setString = function(self, s) self.text = s end, setVisible = noop}}
+local w = setmetatable({{deadTimeTxt = label}}, {{__index = UI}})
+w:updateTime()
+local handle = w.updateTimeHandler
+tick()
+io.write(tostring(label.text), " ")
+w.deadTimeTxt = nil            -- the window closed (X, back, close_all_about_open_fund_ui_event)
+tick()
+tick()
+io.write(#ERRORS, " ", tostring(TIMERS[handle] == nil), " ", tostring(w.updateTimeHandler), " ")
+-- a freed label that is still referenced also stops the timer
+local label2 = {{setString = noop, setVisible = noop}}
+local w2 = setmetatable({{deadTimeTxt = label2}}, {{__index = UI}})
+w2:updateTime()
+local handle2 = w2.updateTimeHandler
+label2.freed = true
+tick()
+io.write(#ERRORS, " ", tostring(TIMERS[handle2] == nil), "\\n")
+""")
+    # stock: every tick after a close raised OpenFundUI.lua:31 (run 36 row 15)
+    assert out == "left 600 0 true nil 0 true\n"
+
+
+def test_patch_count_is_61() -> None:
+    assert len(PATCHES) == 61
