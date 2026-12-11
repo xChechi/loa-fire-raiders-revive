@@ -4676,6 +4676,100 @@ Files (all in `C:/tmp/loa-run36b/`): `v15.db`, `db-before-v15.db`, `db-after-v15
 `sha1-{before,after}.txt`, `apk-dates.txt`, `export-sha.txt`, `suite-full.txt`. Frames: `C:/tmp/loa-run36b/frames/`
 (3 kept).
 
+### Run 37 (11-12-2026): Wave 21 VIP backstops, the peak field at 2.0, the legacy merchant stay and patch 50 (ACC-W21)
+
+Server: **`9a7df94`** (`plan-b2-wave21` after C1: B1-B4 merged, `FIT_RAISE_MAX` 2.0 by the owner's choice; 380
+handlers, `CLOSED_IDS` 8), exported with `git archive 9a7df94` into `C:/tmp/loa-run37/srv/` (`export-sha.txt`
+`9a7df941ef9dc201bcbcbc2d497d525995cf9572`), plain `.stock` copy (`robocopy /E`, 521 MB, no reparse point under
+`C:/tmp/loa-run37`). Launcher `srv/acc_37.py` (run 36's, guard `C:/tmp/loa-run37/`, optional clock, no flag used).
+Server-only checks used `srv/fc37.py` (run 36's `fc36.py`, app force-stopped). No repo code changed.
+
+**C2 (one APK, rule 17):** `PATCHES` **61** (`patches.txt`; C2's `build_assets.log` lists 61 `patched` lines,
+`scripts/app/game/view/ui/OpenFundUI.lua` among them). APK
+`C:/Users/Stefan.Nasev/Downloads/LOA-private-release.apk` SHA-256 `7ab2d2bed4511649849b2e0bd591e3fff804d8198df9c565d5ae5c1fb7fb734d`
+(`apk-sha.txt`), installed in place, **`lastUpdateTime 2026-12-11 16:27:37`** (`apk-dates.txt`, `dumpsys` re-read at
+16:38). `hcount.py`: **`build_handlers -> 380`**. Full suite at `9a7df94` as given by the brief: 3088 passed, 1
+skipped (not re-run here).
+
+`data/player.db` SHA-1 `62c197ee07fa3e8c752e02c9ba58218373d1b049` at `11-12-2026 16:30:36` and the same at
+`11-12-2026 17:28:01`; `data/player.db.pre-w21-acc` copied first (same SHA-1); `find .stock data -name "*.db" -size
+0` (repo and `srv/.stock`) prints nothing. Every adb, start and stop call under `timeout`; listeners killed by pid,
+nothing on 8112 at the end. Emulator pid 29116 left running, app force-stopped. Rows ran 16:38-17:28.
+
+Copies (`mkprep.py` + `.log`; run 31's `prep-w`, SHA-1 `19e887e5…` before and after, only read; `diamond` written
+before `vip_xp`): `lm` (VIP 14, `mystery_appear` now − 86,400, `mystery_stay` 0, `mystery_bought` 0, no store-2 row,
+diamond 10,000), `v14` (VIP 14, no stay, diamond 10,000), `g10`, `g11` (VIP 10 / 11, diamond 10,000), `s60`,
+`s60v4` (level 60, VIP 0 / 4, prep-w's 3-star common stages), `d20`, `d21` (VIP 20 / 21, diamond 20,000), `pk` (run
+36's `v16` recipe at diamond 14,000, joined edition 2026-12-12), `v15` (run 36b's, same SHA-1 `0dcbac79…`), `wc`
+(as run 36), `v0z`, `l`; `mkprep2.py`: `rs1`-`rs3` (VIP 14, a store-2 stay that ran out an hour ago, deviation 3).
+One `QA-DELETE-ME-*.txt` each (16).
+
+| Log | Copy | Rows |
+|---|---|---|
+| `server-wc` | `wc` | 2, flip cards |
+| `server-lm`, `-lm2`, `-rs1`, `-rs2`, `-v14` | `lm`, `rs1`, `rs2`, `v14` | 3 |
+| `server-g10`, `-g11`, `-s60`, `-s60v4`, `-d20`, `-d21` | as named | 4 |
+| `server-pk` (Sat 12-12 14:00), `-pk2` (16:30), `-pk3` (20:05) | `pk` | 5 |
+| `server-v15` | `v15` | money cat |
+| `server-v0z`, `-v0z2` | `v0z` | 10 |
+
+**Outcome: rows 1, 3, 4, 5, 10 and the two W20 glances PASS; row 2 FAILS (finding 1: patch 50 does not stop the
+timer, the error moves from `OpenFundUI.lua:31` to `:30`). Server `Traceback|ERROR` 0 in all 36 logs, no "no
+handler", no "undecodable"; logcat `FATAL` 0 in all 37 captures, `LUA ERROR` 7, all `OpenFundUI.lua:30` from row 2's
+three closed windows (`logcat-fund1`, `-fund2`, `-wc2-login`, `-wc-flip`); 0 everywhere else. 28 ids sent; without an
+answer key `5_2039`, `150_2059` and `134_2001` (row 2's error upload) (`unans-37.txt`).** Rows 6, 7 and 9 were not
+run (deviation 1).
+
+| # | Row | Result | What I saw | Evidence |
+|---|---|---|---|---|
+| 1 | Server, APK | **PASS** | Export `9a7df941…`; 380 handlers; `patched` 61 with `OpenFundUI.lua`; APK SHA-256 `7ab2d2be…`, `lastUpdateTime 2026-12-11 16:27:37`. | `export-sha.txt`, `hcount.log`, `patches.txt`, `apk-sha.txt`, `apk-dates.txt` |
+| 2 | Launch Fund timer (B4, patch 50) | **FAIL** (finding 1) | `wc`: opened 16:39:44, one X tap 16:39:59; **`LUA ERROR` at 16:40:44 and 16:41:44**: `unscheduleScriptEntry` `argument #2 is 'nil'` from `OpenFundUI.lua:30` (the patch's `scheduler.unscheduleGlobal(self.updateTimeHandler)`); `client-errors.log` gets each upload. Relaunch, two quick X taps 16:44:08 → the same at 16:44:59 and every minute after. Reopen in the same session: the window draws ("29 Days 23 Hour 53") and closes; its own timer then fails the same way (16:46:38). No `134_2001` line in the server log (`clientlog` writes `client-errors.log` only). | `fund-open`, `fund-closed1`, `fund-closed2`, `fund-reopen`, `fund-reclosed`, `logcat-fund1.txt`, `logcat-fund2.txt`, `logcat-wc-flip.txt`, `client-errors.log` |
+| 3 | Legacy merchant stay (B3) | **PASS** (deviation 3) | `lm` after the `rs1` reset: the 神秘商人 sign → "congratulations on reaching VIP14 … Cost 6880 Unlock the Mystic Merchant permanently" (stock text) → Activate Now → `5_2133` → `5_2134(0)`, `5_2020(167)`; log `5_2133 player 1: legacy free stay kept, no charge (O-W21-3)`; `dbdiff`: **`mystery_bought` 0 → 1 only**, diamond 10,000 and `vip_xp` unchanged, a new store-2 row. She walks in (stall centre-stage, run 35a's cosmetic); the shop 神秘商店 opens. Relaunch: `still in town … 5_2020 re-sent`, she stands at the right, the tap sends `5_2129` and the shop opens. `fc37.py` second `5_2133` → **329987** (`already bought`), only the fake login's `energy_at` moves. `v14` after the `rs2` reset: the same tap → `bought the mystery merchant for 6880 diamonds (VIP 14 xp 1338880)`; `dbdiff` diamond 10,000 → 3,120, `vip_xp` +6,880, `mystery_bought` 0 → 1. Both first sends answered (run 35 finding 2 not seen). | `rs1-2-city`, `lm2-2-city`, `r3-purchase-panel`, `r3-activated`, `r3-lm-shop`, `r3-relaunch-2-city`, `r3-relaunch-shop`, `dbdiff-r3-lm.txt`, `fc37-r3-lm-second.log`, `dbdiff-r3-fc.txt`, `r3-v14-panel`, `r3-v14-activated`, `dbdiff-r3-v14.txt` |
+| 4 | VIP backstops (B1) | **PASS** (deviation 4) | `fc37.py` `g10` `5_2143 {use_times 2}` → **327951** (`VIP 10 < 11`), `dbdiff` empty; `{use_times 1}` → 0, gold +73,040, diamond −50, `buy_gold_used` 1. `g10` 点金 window: Cancel / Use only. `g11` window: Use / Use Repeatedly → amount 6 → OK → `bought gold x6 for 300 diamonds`, `buy_gold_used` 0 → 6; `fc37.py` ×2 → 0 (used 8). `fc37.py` `s60` `5_2205 {10000, times 10}` → `flag 1`, log `refused (327951): level 60, VIP 0: x10`, only the fake login's `energy_at`. `s60` Death Mine panel: Sweep 10 times → "Requires VIP4 or Alliance Lv.70. Top up now?", nothing sent. `s60v4`: Sweep 10 times → `stage 10022 swept x10`: energy 200 → 140, gold +5,180, ten results listed; the panel then answers a ×1 sweep (run 35 row 4's freeze not seen). `d20` card 3 → Summon ×1 → ticket panel → Confirm → the client's float "VIP21 unlocks Mystic Divination …", nothing sent; `fc37.py` `5_2933 {20, 98, 1}` → header **327951**, `refused 327951: VIP 20 < 21, nothing changed`. `d21` → `bought 1x 98 for 5888 diamonds`, `itemdiff` 98 +1, diamond −5,888, `vip_xp` +5,888. | `fc37-r4-*.log`, `dbdiff-r4-*.txt`, `r4-g10-gold`, `r4-g11-gold`, `r4-g11-repeat`, `r4-g11-bought`, `r4-s60-stage`, `r4-s60-tap10`, `r4-s60v4-swept`, `r4-s60v4-sweep1`, `itemdiff-r4-s60v4.txt`, `r4-d20-card3`, `r4-d20-buypanel`, `r4-d20-float1`, `r4-d21-bought`, `itemdiff-r4-d21.txt` |
+| 5 | Peak at `FIT_RAISE_MAX` 2.0 (B2) | **PASS** (deviation 2) | `pk` at Sat 14:00: `formed: 128 entrants, joined True, group rank 4`; the Group tab lists the group ("Round 1: 14:30", overall rank 27). `peak-field.txt` from the stored edition: player 112,411 (39,084 / 39,217 / 34,110), bots 90,014-118,046, median 104,044 (player 1.08 × median); **26 bots out-power the player** (field indexes 1-26, 1.00-1.05 × the player). At 16:30: group rank 4, 216 points, overall rank 30. At 20:05: `1 knock-out rounds, final due, final rank 32`; the Upper Bracket shows stefan in the top 32 (qualified) and out in the first knock-out round. | `r5-arena`, `r5-peak`, `r5-peak-1630`, `r5-peak-2005`, `peak-field.txt`, `db-pk-formed.db`, `db-pk-1630.db`, `db-pk-ko.db` |
+| 8 | Money cat at VIP 15 (W20 glance) | **PASS** | `v15`: Diamond Slots and Angel Card Flip in the row at 17:23 after 4 polls; `招财猫隐藏` 0, `招财猫显示` 4. | `v15-city-polls`, `logcat-v15-login.txt` |
+| 13 | Flip cards after ≥ 2 polls (W20 glance) | **PASS** | `wc`: Angel Card Flip at login (16:39) and at 16:46 after 3 polls of the second login. | `wc-1-city`, `flip-wc` |
+| 10 | Relaunch, restart, greps | **PASS** | `v0z`: force-stop, listener killed, restart (`server-v0z2`), relaunch (no `created character`); `dbdiff-restart.txt`: **`players.energy_at` and the training timers only**. Greps and unanswered ids as above. | `dbdiff-restart.txt`, `unans-37.txt` |
+
+Findings (no repo code was changed):
+
+1. **Row 2: patch 50 does not stop the Launch Fund timer.** After the window closes the closure's `self` reads nil
+   for both `deadTimeTxt` and `updateTimeHandler` (the patch's guard is entered, so `deadTimeTxt` is gone), so
+   `scheduler.unscheduleGlobal(self.updateTimeHandler)` gets nil and raises in `unscheduleScriptEntry`
+   (`OpenFundUI.lua:30`). The timer is never removed and fails once a minute per closed window, as before the patch
+   (run 36 row 15 at `:31`). Every close path does it (one tap, two taps, a reopened window). The patch's luajit test
+   models the handle surviving on `self`; the client loses it. A fix would keep the handle in a local upvalue set
+   from `scheduleGlobal`'s return and unschedule that. Not fixed here.
+2. Row 3: the client's merchant flags (`isCome`/`isMeet`, `CCUserDefault`, keyed by player id + district) are shared
+   by every copy; after run 35 they stood at "came, met", so `lm` showed no sign at its first login (`logcat-lm-login`:
+   `com is << true`, `meet is << true`). A login on a copy whose timed stay had run out (`rs1`, `rs2`: `left player 1`,
+   `5_2022`) cleared them and the sign showed. The legacy row without a store-2 row is not re-sent at login
+   (`WARNING … not re-sent at login: no stores row`), which is what lets its sign show.
+3. Row 3: the Purchase panel still reads "Cost 6880" for a legacy stay (stock text, `PurchasePanel.lua`); the server
+   charges nothing.
+4. `fc37.py` printed `pushed [(5, 2020)]` on the refused second `5_2133`; the server logged the login's `still in town
+   … 5_2020 re-sent` just before, and B3's test asserts an empty outbox on 329987, so the push is the fake login's.
+
+Deviations: (1) Rows 6, 7 and 9 of the plan (auto-inspire from a poll, Card Master ×10 and wheel boxes, the mailbox
+frame) were not run: the brief named rows B1-B4, the relaunch/restart and greps and the two W20 glances; copies
+`cm2`, `t2` and the mailbox copy were not built. (2) Row 5 by the owner's decision after the plan: `FIT_RAISE_MAX` 2.0,
+one edition only; no no-fit replay, no ≤ 1.3 × check. (3) Row 3 needed merchant reset logins (`rs1`, `rs2`, finding
+2); `lm` has no store-2 row; the `lm` purchase and its `dbdiff` come from `server-lm2` (the first `lm` login showed no
+sign). (4) Row 4: the `s60` panel shows both sweep buttons; Sweep 10 times answers with the stock top-up tip and sends
+nothing (the plan expected ×1 only); the `fc37.py` check used stage 10000, the client sweeps Death Mine 10022. (5)
+`fc37.py` logins move `energy_at` on the copy, so "nothing written" means nothing beyond that. (6) Flip cards and
+the money cat ran as glances (rows 13 and 8 numbered as in run 36).
+
+Not verified: rows 6, 7, 9; the ≤ 1.3 × / ≤ 2.0 × raise bound per team (no replay); the qualify rate over seeds; a
+fixed patch 50.
+
+Files (all in `C:/tmp/loa-run37/`, beside C2's `build_assets.log`, `gradle.log`, `c2-launch.png`, `apk-sha.txt`,
+`apk-dates.txt`): copies, `db-before-*`, `db-after-*`, `db-pk-{formed,1630,ko}.db`, `QA-DELETE-ME-*.txt` (16);
+`server-*.{err,out}.log` (36), `logcat-*.txt` (37), `startpid-*.txt`, `sha1-{before,after}.txt`, `patches.txt`,
+`export-sha.txt`, `hcount.log`, `mkprep.log`, `mkprep2.log`, `dbdiff-*.txt`, `itemdiff-*.txt`, `fc37-*.log`,
+`peak-field.txt`, `client-errors.log`, `unans-37.txt`. Helpers as run 36 with paths changed, `mkprep.py`,
+`mkprep2.py`, `peakfield.py`, `srv/acc_37.py`, `srv/fc37.py`. Frames: `C:/tmp/loa-run37/frames/` (37 kept).
+
 ### Pre-launch checklist for the next run
 
 1. **Move `data/player.db` aside, never delete it.** Since the 26-11-2026 junction wipe the worlds

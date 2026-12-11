@@ -1048,6 +1048,28 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
       - [ ] **Emulator note, cause unknown:** the AVD's Android userspace restarted once during run 36 (kernel
             uptime unchanged, empty crash buffer); app starts were slower after it.
       Ready for Stefan's emulator pass.
+      **Wave 21 status 11-12-2026 (ACC-W21 run 37, `docs/dev-loop.md` §7; export of `9a7df94`, 380 handlers,
+      `CLOSED_IDS` 8; one APK in C2, `patched` 61, SHA-256 `7ab2d2be…`, `lastUpdateTime 2026-12-11 16:27:37`;
+      `data/player.db` SHA-1 unchanged):** rows 1, 3, 4, 5, 10 and the W20 glances PASS, row 2 FAILS (below).
+      The VIP backstops refuse what the stock client never sends: gold ×2 at VIP 10 → 327951, a ×10 sweep at level 60
+      VIP 0 → `flag 1` (327951 logged), item 98 at VIP 20 → 327951, each writing nothing; the allowed cases still work
+      in the client (gold Use Repeatedly ×6 at VIP 11, Sweep 10 times at VIP 4 paying ten runs, item 98 at VIP 21 for
+      5,888 diamonds). A pre-Wave-19 free merchant stay activates with no charge (`mystery_bought` 0 → 1, diamond and
+      `vip_xp` unchanged, the shop opens and stays after a relaunch, a second `5_2133` answers 329987), while a VIP-14
+      save without a stay still pays 6,880. The peak at `FIT_RAISE_MAX` 2.0 ran formation, group and knock-out without
+      an error: in that edition 26 of 127 bots out-power the player (1.00-1.05 ×), who placed 4th in the group,
+      qualified and went out in the first knock-out round (final rank 32). Flip cards and the money cat stay after
+      ≥ 2 polls. Server `ERROR` 0; logcat `LUA ERROR` 7, all row 2's. **Open from run 37:**
+      - [ ] **Row 2 FAILED: patch 50 does not stop the Launch Fund timer.** After the close, `self.updateTimeHandler`
+            reads nil inside the tick as `deadTimeTxt` does, so the guard calls `scheduler.unscheduleGlobal(nil)` and
+            fails at `OpenFundUI.lua:30` once a minute per closed window (one tap, two taps and a reopened window
+            alike). The handle needs to live in a local upvalue (`C:/tmp/loa-run37/logcat-fund1.txt`,
+            `client-errors.log`).
+      - [ ] **Cosmetic:** the Purchase panel still says "Cost 6880" for a legacy stay (stock text); nothing is charged.
+      - [ ] **Not run in run 37:** plan rows 6 (auto-inspire from a poll), 7 (Card Master ×10, wheel boxes and the
+            countdown) and 9 (mailbox frame against `5_2224`); the per-team raise bound and the qualify rate over
+            seeds (one edition only).
+      Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
