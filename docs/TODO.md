@@ -990,6 +990,36 @@ Nothing is shipped and nothing is confirmed until you drive it yourself.
             (b) a VIP-14 save with an old free stay: "Activate" still charges; (c) the 21 activities still closed
             (O-R-6); (d) risk: the S25 Ultra may run arm64 only, and the APK ships armeabi-v7a only.
       Ready for Stefan's emulator pass.
+      **Wave 20 status 11-12-2026 (probe run 36a 10-12-2026 and ACC-W20 run 36, `docs/dev-loop.md` §7; export of
+      `1b16e25`, 380 handlers, `CLOSED_IDS` 8; no APK, `patched` 60, run 34's install `lastUpdateTime 2026-12-09
+      15:37:09`; `data/player.db` SHA-1 unchanged):** rows 1-13 PASS, row 15 reproduces run 36a finding 2, row 14
+      FAILS (below). The wonderful activity opens behind the client's privilege tab; Milestones pays L70 (600
+      diamonds, 500,000 gold) and "Go" opens the map; Refinery exchanges 3 of max 10 (1120 −15, 1130 +3, 17/20 left).
+      Card Master: a normal draw takes one ticket for 10 points and a ♠2-♠9 card, Deluxe ×10 at 29 tickets opens the
+      buy panel at 100, 5 tickets cost 500 diamonds and add 500 VIP exp, exchange 1 and box 11 pay. The wheels stop
+      on the server's position, list ten prizes for ×10, pay box 1, show the rank awards "1", "2", "3", "4-10", open
+      the ticket buy panel at 500 and refuse spins at Monday 02:00 (327974); last week's cycle mails rank 5 and
+      boxes 1-3 at the first poll. First recharge: 339171 unpaid, the pack with energy 152 → 652 when paid, the icon
+      stays gone after a relaunch, 327967 on a second claim. Gift code `loa2026` pays once, then 332546; `XYZ` 332547.
+      Auto-inspire at VIP 16 fills morale to 100 for 30,000 diamonds (counter updated without a relaunch), 327951 at
+      VIP 15. The peak match view equals the report headers for all three teams on both sides, and every entrant's
+      unit rows sum to its power. The flip-card button survives seven polls. Server `ERROR` 0; logcat `LUA ERROR` 0
+      except the 2 of the deliberate row-15 reproduction. **Open from run 36:**
+      - [ ] **Row 14 FAILS: the money cat vanishes at the second poll for VIP ≥ 12.** Slot 31 is never sent, so the
+            poll's slot walk runs `removeBtn2(MONEY_CAT)` (`GameToolsBtnPanel.lua:927-934`); `5_2046` re-adds it
+            only at login. Same cause as run 36a finding 1 (slot 39, fixed in C1, `memory.py:928-931`); fix: send slot
+            31 from the money-cat state (`C:/tmp/loa-run36/frames/moneycat-v15-*.jpg`, `logcat-v15-login.txt`).
+      - [ ] **Stock client bug, reproduced: `OpenFundUI.lua:31` once a minute after the Launch Fund is closed.**
+            `updateTimeHandler` (`OpenFundUI.lua:26-36`) is never unscheduled (`closeBtnCall`, `:130-132`, stops only
+            `ActionHandle`). A client patch candidate; not a server issue.
+      - [ ] **Cosmetic: mails delivered by a poll are missing from the first mailbox open** (the badge counts them,
+            a reopen lists them; run 36 row 6).
+      - [ ] **Not verified:** the full suite at `1b16e25` was not re-run in run 36 (3060 passed, 1 skipped as
+            reported for C1); auto-inspire firing from a poll and stopping when diamonds run out; Card Master Deluxe
+            draws and boxes above 100; wheel 2 boxes and the countdown reaching 0.
+      - [ ] **Emulator note:** the AVD's Android userspace restarted once during run 36 (kernel uptime unchanged,
+            empty crash buffer); app starts were slower after it.
+      Ready for Stefan's emulator pass.
 
 ## Done — Plan A "boot to main city" (master, 41 commits, 98 tests)
 
