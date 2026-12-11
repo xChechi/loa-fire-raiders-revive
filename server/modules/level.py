@@ -19,6 +19,12 @@ last_signet (LevelManager.lua:444-457), the tab opens at function 80020
 641-655) and last_signet is not a ClientPlayer notify field, so only
 signet_fight_cnt is pushed. Drops are category-21 signets: each one gets
 5_2742; a full bag mails them (101200) and pushes 5_2744.
+
+Sweep gates (O-W21-2), the client's computed values (DesSweepPanel.lua:
+340-477, LevelManager.lua:1125-1196), read on max(vip, level_for(vip_xp))
+after every other refusal: no sweep below level function(10440) 8 and below
+sweep_vip 7; no times > 1 on a non-master stage below TEN_SWEEP_NEED_LEVEL 70
+and below sweep_ten_vip 4. A refusal is flag 1 and 327951 in the log.
 """
 
 from __future__ import annotations
@@ -30,7 +36,7 @@ import time
 
 from server import db
 from server.config import Config
-from server.modules import drops, events, hero, item, mystery, notify, signet
+from server.modules import drops, events, hero, item, mystery, notify, signet, vip
 from server.modules.player import _end_of_today
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -57,6 +63,17 @@ STATUS_NOT_ENOUGH_DIAMOND = 327938  # language.db 钻石不足
 STATUS_MAX_TIMES = 328195           # language.db 已经达到最大次数
 STATUS_NOT_ENOUGH_ITEM = 327942     # language.db 没有足够道具
 STATUS_LEVEL = 327957               # language.db 未满足此玩法的等级
+STATUS_VIP_LOW = 327951             # language.db VIP等级不足
+
+# O-W21-2: the client's sweep gates (manager/LevelManager.lua).
+SWEEP_FUNCTION = 10440              # LevelManager.lua:1127
+SWEEP_VIP_ENTRY = 20060             # :1136
+SWEEP_VIP_LOOP = range(0, 13)       # :1140
+SWEEP_VIP_FALLBACK = 1              # :1151
+TEN_VIP_ENTRY = 20030               # :1169
+TEN_VIP_LOOP = range(1, 13)         # :1173
+TEN_VIP_FALLBACK = 4                # :1183
+TEN_LEVEL_KEY = "TEN_SWEEP_NEED_LEVEL"  # :1189
 
 # item_info 1300 精英扫荡券: 10 of them sweep an elite stage once
 # (CLEAN_ELITE_ITEM_NUM_EVERYTIME), up to CLEAN_ELITE_TIMES_LIMIT a day.
@@ -68,6 +85,41 @@ VIP_RESET_ENTRY = 10100
 PENDING_KEY = "level_pending"
 
 _default_rng = random.SystemRandom()
+
+
+def _first_vip(cfg: Config, entry: int, loop: range, fallback: int) -> int:
+    """The first VIP in `loop` with vip_info `entry` = 1, else `fallback`.
+    A missing row raises KeyError."""
+    for lvl in loop:
+        value = cfg.vip_value(entry, lvl)
+        if value is None:
+            raise KeyError(f"vip_info has no row {entry}")
+        if value == "1":
+            return lvl
+    return fallback
+
+
+def sweep_vip(cfg: Config) -> int:
+    """getSweepUnlockVip (LevelManager.lua:1134-1151)."""
+    return _first_vip(cfg, SWEEP_VIP_ENTRY, SWEEP_VIP_LOOP, SWEEP_VIP_FALLBACK)
+
+
+def sweep_ten_vip(cfg: Config) -> int:
+    """getSweep_10_Vip (LevelManager.lua:1167-1183)."""
+    return _first_vip(cfg, TEN_VIP_ENTRY, TEN_VIP_LOOP, TEN_VIP_FALLBACK)
+
+
+def sweep_level(cfg: Config) -> int:
+    """getSweepUnlockLevel: function 10440 unlock_level (missing → KeyError)."""
+    return cfg.function_unlock(SWEEP_FUNCTION)
+
+
+def ten_level(cfg: Config) -> int:
+    """getSweep_10_Level: TEN_SWEEP_NEED_LEVEL (missing → KeyError)."""
+    raw = cfg.variable(TEN_LEVEL_KEY)
+    if raw is None or raw == "":
+        raise KeyError(f"variables has no {TEN_LEVEL_KEY}")
+    return int(float(raw))
 
 
 def roll_urandom(rng: random.Random | None = None) -> list[int]:
@@ -592,6 +644,17 @@ def handlers(
                 return _refused(
                     signet.STATUS_NO_FIGHTS, f"{left} signet fights < {times}", count
                 )
+        vip_now = max(int(row["vip"]), vip.level_for(int(row["vip_xp"])))
+        lvl_now = int(row["level"])
+        if lvl_now < sweep_level(cfg) and vip_now < sweep_vip(cfg):
+            return _refused(
+                STATUS_VIP_LOW, f"level {lvl_now}, VIP {vip_now}: no sweep", count
+            )
+        if (times > 1 and not master and lvl_now < ten_level(cfg)
+                and vip_now < sweep_ten_vip(cfg)):
+            return _refused(
+                STATUS_VIP_LOW, f"level {lvl_now}, VIP {vip_now}: x{times}", count
+            )
 
         visible_id = _required(stage, "visible_drops", lvl)
         invisible_id = _required(stage, "invisible_drops", lvl)

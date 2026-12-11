@@ -629,6 +629,9 @@ def test_sweep_two_times_spends_energy_and_returns_two_drop_entries(
     reg, cfg, world
 ) -> None:
     conn, pid, handlers, session = world
+    # O-W21-2: VIP 7 sweeps at level 1, ×N from VIP 4
+    conn.execute("UPDATE players SET vip = 7 WHERE id = ?", (pid,))
+    conn.commit()
     _set_progress(conn, pid, 10000, star=3)
     res = _sweep(handlers, session, reg, 10000, 2)
     assert res.flag == 0
@@ -842,6 +845,9 @@ def test_a_sweep_flags_a_duplicate_hero_drop(reg, cfg, world, monkeypatch) -> No
 
     conn, pid, handlers, session = world
     grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    # O-W21-2: VIP 7 sweeps at level 1, ×N from VIP 4
+    conn.execute("UPDATE players SET vip = 7 WHERE id = ?", (pid,))
+    conn.commit()
     _set_progress(conn, pid, 10000, star=3)
     monkeypatch.setattr(
         drops, "roll", lambda cfg_, drop_id, rng=None: [drops.Drop(30, 100000, 1)]
@@ -867,3 +873,90 @@ def test_a_chapter_chest_that_overflows_queues_the_mail_notify(
     )
     assert res.status == 0
     assert 7 in [m.ident for (_s, c, m) in session.outbox if c == 2008]
+
+
+# --- O-W21-2: the client's sweep gates (DesSweepPanel.lua:340-477) ----------
+MASTER_FIRST = 9000000      # chapter 9001000, type 13 (tests/test_signet.py)
+
+
+def _set_player(conn, pid, **cols):
+    for k, v in cols.items():
+        conn.execute(f"UPDATE players SET {k} = ? WHERE id = ?", (v, pid))
+    conn.commit()
+
+
+def test_sweep_gate_values_are_the_client_loop_values(cfg) -> None:
+    assert level.sweep_level(cfg) == 8       # function 10440 unlock_level
+    assert level.sweep_vip(cfg) == 7         # vip_info 20060, first 1 in 0..12
+    assert level.sweep_ten_vip(cfg) == 4     # vip_info 20030 none in 1..12: fallback
+    assert level.ten_level(cfg) == 70        # TEN_SWEEP_NEED_LEVEL
+
+
+def test_sweep_below_level_8_and_vip_7_refused_flag_1(reg, cfg, world, caplog) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, vip=6)
+    _set_progress(conn, pid, 10000, star=3, count=1)
+    before = dict(find_player(conn, "stefan"))
+    res = _sweep(handlers, session, reg, 10000, 1)
+    assert res.flag == 1
+    assert res.times == 1
+    assert list(res.drops) == []
+    assert "327951" in caplog.text
+    assert dict(find_player(conn, "stefan")) == before
+    assert int(_progress(conn, pid, 10000)["count"]) == 1
+    assert session.outbox == []
+
+
+def test_sweep_at_vip_7_below_level_8_allowed(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, vip=7)
+    _set_progress(conn, pid, 10000, star=3)
+    res = _sweep(handlers, session, reg, 10000, 1)
+    assert res.flag == 0
+    assert res.times == 1
+
+
+def test_sweep_x2_below_level_70_and_vip_4_refused_flag_1(
+    reg, cfg, world, caplog
+) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, level=60, vip=3)
+    _set_progress(conn, pid, 10000, star=3)
+    cols = ("energy", "gold", "xp", "level", "vip", "vip_xp")
+    before = [find_player(conn, "stefan")[c] for c in cols]
+    res = _sweep(handlers, session, reg, 10000, 2)
+    assert res.flag == 1
+    assert res.times == 0
+    assert "327951" in caplog.text
+    assert [find_player(conn, "stefan")[c] for c in cols] == before
+    assert int(_progress(conn, pid, 10000)["count"]) == 0
+    assert session.outbox == []
+    # x1 at the same level and VIP passes both gates.
+    assert _sweep(handlers, session, reg, 10000, 1).flag == 0
+
+
+def test_sweep_x10_at_level_70_allowed(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, level=70, vip=0)
+    _set_progress(conn, pid, 10000, star=3)
+    res = _sweep(handlers, session, reg, 10000, 10)
+    assert res.flag == 0
+    assert len(res.drops) == 10
+
+
+def test_sweep_x2_at_vip_4_allowed(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, level=60, vip=4)
+    _set_progress(conn, pid, 10000, star=3)
+    res = _sweep(handlers, session, reg, 10000, 2)
+    assert res.flag == 0
+    assert res.times == 2
+
+
+def test_master_dungeon_sweep_x3_has_no_ten_gate(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    _set_player(conn, pid, level=52, vip=0)
+    _set_progress(conn, pid, MASTER_FIRST, star=3)
+    res = _sweep(handlers, session, reg, MASTER_FIRST, 3)
+    assert res.flag == 0
+    assert len(res.drops) == 3

@@ -339,6 +339,8 @@ def test_sweeps_count_toward_the_stage_tasks_times_times(reg, cfg, settings, wor
     conn, pid, _, session = world
     _set_level(conn, pid, 10)
     conn.execute("UPDATE players SET energy = 200, max_energy = 200 WHERE id = ?", (pid,))
+    # O-W21-2: VIP 7 sweeps at level 1, ×N from VIP 4
+    conn.execute("UPDATE players SET vip = 7 WHERE id = ?", (pid,))
     for lvl in (10000, 110000):
         upsert_level(conn, pid, lvl, star=3)
     conn.commit()
