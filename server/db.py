@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -647,6 +648,14 @@ CREATE TABLE IF NOT EXISTS gift_codes_used (
     code      TEXT    NOT NULL,              -- trimmed, upper-cased (O-W20-9)
     used_at   INTEGER NOT NULL,              -- epoch seconds
     PRIMARY KEY (player_id, code)
+);
+CREATE TABLE IF NOT EXISTS pending_fights (
+    player_id  INTEGER NOT NULL,
+    mode       TEXT    NOT NULL,             -- 'level' (5_2201); one open fight per mode (S-403)
+    stage      INTEGER NOT NULL,             -- the stage entered
+    entered_at INTEGER NOT NULL,             -- epoch seconds
+    data       TEXT    NOT NULL DEFAULT '[]', -- JSON the result needs (level: the rolled [category, refer, amount])
+    PRIMARY KEY (player_id, mode)
 );
 """
 
@@ -1366,6 +1375,44 @@ def set_chapter_award(
         (int(player_id), int(chapter), int(award), int(award)),
     )
     conn.commit()
+
+
+def put_pending_fight(
+    conn: sqlite3.Connection, player_id: int, mode: str, stage: int, data,
+    now: int | None = None,
+) -> None:
+    """Open the player's fight in `mode` (S-403), replacing any older one."""
+    now = int(time.time()) if now is None else int(now)
+    conn.execute(
+        "INSERT OR REPLACE INTO pending_fights"
+        " (player_id, mode, stage, entered_at, data) VALUES (?, ?, ?, ?, ?)",
+        (int(player_id), mode, int(stage), now, json.dumps([list(t) for t in data])),
+    )
+    conn.commit()
+
+
+def take_pending_fight(
+    conn: sqlite3.Connection, player_id: int, mode: str, stage: int,
+    max_age: int, now: int | None = None,
+) -> tuple[list[tuple], int] | None:
+    """Close the player's open fight in `mode` for `stage` and return its data
+    and entry time. None when there is none, or it is for another stage (left
+    open), or it is older than max_age seconds (dropped)."""
+    now = int(time.time()) if now is None else int(now)
+    row = conn.execute(
+        "SELECT * FROM pending_fights WHERE player_id = ? AND mode = ?",
+        (int(player_id), mode),
+    ).fetchone()
+    if row is None or int(row["stage"]) != int(stage):
+        return None
+    conn.execute(
+        "DELETE FROM pending_fights WHERE player_id = ? AND mode = ?",
+        (int(player_id), mode),
+    )
+    conn.commit()
+    if now - int(row["entered_at"]) > int(max_age):
+        return None
+    return [tuple(t) for t in json.loads(row["data"])], int(row["entered_at"])
 
 
 def set_last_level(conn: sqlite3.Connection, player_id: int, level: int) -> None:

@@ -82,7 +82,22 @@ CLEAN_ELITE_ITEM = 1300
 # vip_info 10100 (重置精英关卡次数): resets allowed per stage per day.
 VIP_RESET_ENTRY = 10100
 
-PENDING_KEY = "level_pending"
+PENDING_KEY = "level_pending"   # session mirror, read by team.pending_stage
+# S-403: the entered fight is kept in db.pending_fights under this mode, so a
+# 5_2203 after a reconnect or a server restart still settles it. An entry
+# older than PENDING_MAX_AGE (main session decision, final audit: 24 hours;
+# the client has no battle timeout and a battle may stay paused for long, so
+# this only drops truly stale entries) is refused as not entered and dropped.
+PENDING_MODE = "level"
+PENDING_MAX_AGE = 24 * 60 * 60
+
+# S-502: new_player_guide_info 10290 女神被我们解救出来, saved by the
+# BattleEndLayer burst (BattleEndLayer.lua:1035-1043) after stage 10010 is won.
+# Below it, a lost first stage deadlocks the guide: the equip chain 10190-10210
+# wants item 10000 (hero_quality item0 of hero 100000) on a hero of its
+# required_level 2 (RoleEquipItemRender.lua:126-142), and 10250-10280 tap
+# stage 10010 (LevelBuild.lua:48, LineFrame.lua:502), locked until 1-1 is won.
+GUIDE_STAGE_TWO_WON = 10290
 
 _default_rng = random.SystemRandom()
 
@@ -326,6 +341,8 @@ def handlers(
         # One flat list for the whole entry: level_out grants it all at once.
         rolled = visible + invisible
         session.data.setdefault(PENDING_KEY, {})[lvl] = rolled
+        db.put_pending_fight(conn, int(row["id"]), PENDING_MODE, lvl,
+                             drops.as_triples(rolled))
 
         res = registry.message_class("LevelIntoRes")(flag=FLAG_OK, star=0)
         for value in roll_urandom(rng):
@@ -361,22 +378,35 @@ def handlers(
             res = registry.message_class("LevelOutRes")(status=STATUS_STAGE_LOCKED)
             fill_required(res)
             return res
-        if lvl not in pending:
+        # Taken before anything is granted: the client retries 5_2203 twice
+        # more after a 6 s timeout (BattleFactoryBase.lua:871-930).
+        player_id = int(row["id"])
+        taken = db.take_pending_fight(conn, player_id, PENDING_MODE, lvl, PENDING_MAX_AGE)
+        if taken is None:
             log.warning(
-                "5_2203 for stage %d with no matching 5_2201 on this session, "
-                "answering %d", lvl, STATUS_NOT_ENTERED,
+                "5_2203 for stage %d with no open 5_2201 entry for player %d"
+                " (or older than %d s), answering %d",
+                lvl, player_id, PENDING_MAX_AGE, STATUS_NOT_ENTERED,
             )
             res = registry.message_class("LevelOutRes")(status=STATUS_NOT_ENTERED)
             fill_required(res)
             return res
-
-        # Popped before anything is granted: the client retries 5_2203 twice
-        # more after a 6 s timeout (BattleFactoryBase.lua:871-930).
-        rolled = pending.pop(lvl)
-        player_id = int(row["id"])
+        triples, entered_at = taken
+        rolled = [drops.Drop(*t) for t in triples]
+        pending.pop(lvl, None)
         elite = chapter_type(cfg, lvl) == CHAPTER_ELITE
         master = chapter_type(cfg, lvl) == CHAPTER_SIGNET
         star = max(0, min(3, int(req.star)))
+        if (star == 0 and lvl == cfg.first_stage() and int(row["last_level"]) == 0
+                and int(row["guide_id"]) < GUIDE_STAGE_TWO_WON):
+            # S-502: the first clear of 1-1 in the tutorial cannot be lost. A
+            # 1-star win pays the stage's certain item 10000, the hero xp that
+            # lifts the guide hero to level 2 and last_level 10000, which is
+            # what both guide steps wait for; LevelOutRes.star overrides the
+            # client's own result (BattleFactoryLevel.lua:287-296).
+            log.info("stage %d lost in the tutorial (guide %d), settled as 1 star",
+                     lvl, int(row["guide_id"]))
+            star = 1
         won = star > 0
 
         granted = {"gold": int(row["gold"]), "diamond": int(row["diamond"]), "items": []}
@@ -395,6 +425,8 @@ def handlers(
             try:
                 granted, mailed = _grant_stage_prizes(conn, cfg, player_id, prizes)
             except Exception:
+                db.put_pending_fight(conn, player_id, PENDING_MODE, lvl, triples,
+                                     now=entered_at)
                 pending[lvl] = rolled
                 raise
 

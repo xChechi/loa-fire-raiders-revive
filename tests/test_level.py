@@ -266,8 +266,63 @@ def test_level_out_twice_grants_once(reg, cfg, world) -> None:
     assert list(second.drop) == []
 
 
+def test_a_lost_first_stage_in_the_tutorial_settles_as_a_one_star_win(
+    reg, cfg, world
+) -> None:
+    """S-502: after a lost 1-1 the guide's equip chain (10180-10210) wants item
+    10000 on a level-2 hero and its stage step (10250-10280) taps stage 10010.
+    A forced 1-star win (BattleFactoryLevel:forceResult) pays all three."""
+    conn, pid, handlers, session = world
+    from server.db import grant_hero, items_of, set_guide_id
+    grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    set_guide_id(conn, pid, 10150)
+    res = _fight(handlers, session, reg, 10000, star=0)
+    assert res.status == 0
+    assert res.star == 1
+    row = find_player(conn, "stefan")
+    assert int(row["last_level"]) == 10000
+    assert level.frontier(cfg, row) == 10010
+    bag = {int(i["entry"]): int(i["amount"]) for i in items_of(conn, pid)}
+    assert bag.get(10000, 0) >= 1
+    hero_level = conn.execute(
+        "SELECT level FROM heroes WHERE player_id = ? AND entry = 100000", (pid,)
+    ).fetchone()[0]
+    assert hero_level >= int(cfg.item(10000)["required_level"])
+    prog = conn.execute(
+        "SELECT * FROM levels WHERE player_id = ? AND level = 10000", (pid,)
+    ).fetchone()
+    assert int(prog["star"]) == 1
+    into = handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10010))
+    assert into.flag == 0
+
+
+def test_a_lost_first_stage_replay_in_the_tutorial_stays_a_loss(
+    reg, cfg, world
+) -> None:
+    """Only the first clear is forced: once last_level moved, a loss is a loss."""
+    conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, 10160)
+    set_last_level(conn, pid, 10000)
+    res = _fight(handlers, session, reg, 10000, star=0)
+    assert res.star == 0
+    assert int(find_player(conn, "stefan")["gold"]) == 1280000
+
+
+def test_a_lost_later_stage_in_the_tutorial_stays_a_loss(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, 10280)
+    set_last_level(conn, pid, 10000)
+    res = _fight(handlers, session, reg, 10010, star=0)
+    assert res.star == 0
+    assert int(find_player(conn, "stefan")["last_level"]) == 10000
+
+
 def test_a_loss_keeps_the_stage_locked_and_pays_nothing(reg, cfg, world) -> None:
     conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, level.GUIDE_STAGE_TWO_WON)   # past the tutorial
     res = _fight(handlers, session, reg, 10000, star=0)
     assert res.status == 0
     row = find_player(conn, "stefan")
@@ -311,9 +366,9 @@ def test_a_poisoned_drop_rolls_everything_back_and_keeps_the_pending_entry(
     before it writes, so a bad prize must leave the handler's own writes
     undone and the pending entry re-usable."""
     conn, pid, handlers, session = world
-    from server.modules.drops import Drop
+    from server.db import put_pending_fight
     handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
-    session.data[level.PENDING_KEY][10000] = [Drop(category=40, refer=1, amount=1)]
+    put_pending_fight(conn, pid, level.PENDING_MODE, 10000, [(40, 1, 1)])
     req = reg.message_class("LevelOutReq")(level=10000, star=3, angel=0)
 
     with pytest.raises(ValueError):
@@ -328,6 +383,100 @@ def test_a_poisoned_drop_rolls_everything_back_and_keeps_the_pending_entry(
         "SELECT * FROM levels WHERE player_id = ? AND level = 10000", (pid,)
     ).fetchone() is None
     assert session.data[level.PENDING_KEY][10000]
+    assert _pending_row(conn, pid) is not None
+
+
+def _pending_row(conn, pid):
+    return conn.execute(
+        "SELECT * FROM pending_fights WHERE player_id = ? AND mode = ?",
+        (pid, level.PENDING_MODE),
+    ).fetchone()
+
+
+def _out(handlers, session, reg, lvl, star=3):
+    req = reg.message_class("LevelOutReq")(level=lvl, star=star, angel=0)
+    req.heroes.append(100000)
+    return handlers[(5, 2203)](session, req)
+
+
+def test_a_fight_entered_before_a_reconnect_settles_on_the_new_session(
+    reg, cfg, settings, world
+) -> None:
+    """S-403: the pending fight lives in the db, not on the connection."""
+    conn, pid, handlers, session = world
+    from server.db import grant_hero, items_of
+    grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    handlers = level.handlers(reg, settings, conn, cfg, rng=random.Random(SEED))
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    visible, invisible = _expected_rolls(cfg, 10000, 10005)
+    fresh = Session(writer=None, peer="t2", bound_port=0)
+    fresh.player_id = pid
+    res = _out(handlers, fresh, reg, 10000)
+    assert res.status == 0
+    assert res.star == 3
+    assert int(find_player(conn, "stefan")["last_level"]) == 10000
+    # the drops rolled on entry, not a new roll (plus the stage gold line)
+    assert [(d.category, d.refer, d.amount) for d in res.drop][:-1] == (
+        drops.as_triples(visible + invisible)
+    )
+    assert {int(i["entry"]) for i in items_of(conn, pid)} >= {10000}
+    assert _pending_row(conn, pid) is None
+    # settled once: the old session's retry is refused
+    assert _out(handlers, session, reg, 10000).status == 328196
+
+
+def test_a_fight_entered_before_a_server_restart_settles_after_it(
+    reg, cfg, settings, world
+) -> None:
+    conn, pid, handlers, session = world
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    conn.close()
+    conn = connect(settings.db_path)
+    handlers = level.handlers(reg, settings, conn, cfg)
+    fresh = Session(writer=None, peer="t2", bound_port=0)
+    fresh.player_id = pid
+    res = _out(handlers, fresh, reg, 10000)
+    assert res.status == 0
+    row = find_player(conn, "stefan")
+    assert int(row["last_level"]) == 10000
+    assert int(row["energy"]) == 54                 # spent once, on entry
+    conn.close()
+
+
+def test_a_stale_pending_fight_is_refused_and_dropped(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    conn.execute(
+        "UPDATE pending_fights SET entered_at = entered_at - ? WHERE player_id = ?",
+        (24 * 3600 + 1, pid),                   # older than 24 hours
+    )
+    conn.commit()
+    assert _out(handlers, session, reg, 10000).status == 328196
+    assert _pending_row(conn, pid) is None
+    assert int(find_player(conn, "stefan")["gold"]) == 1280000
+
+
+def test_a_fight_paused_for_hours_still_settles(reg, cfg, world) -> None:
+    """Main session decision: a pending fight stays valid for 24 hours."""
+    conn, pid, handlers, session = world
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    conn.execute(
+        "UPDATE pending_fights SET entered_at = entered_at - ? WHERE player_id = ?",
+        (23 * 3600, pid),
+    )
+    conn.commit()
+    assert _out(handlers, session, reg, 10000).status == 0
+    assert _pending_row(conn, pid) is None
+
+
+def test_a_new_entry_replaces_the_pending_fight(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    set_last_level(conn, pid, 10000)
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10010))
+    assert int(_pending_row(conn, pid)["stage"]) == 10010
+    assert _out(handlers, session, reg, 10000).status == 328196
+    assert _out(handlers, session, reg, 10010).status == 0
 
 
 def test_a_write_that_fails_after_the_payout_is_logged_with_the_facts_and_reraised(
@@ -359,6 +508,7 @@ def test_a_write_that_fails_after_the_payout_is_logged_with_the_facts_and_rerais
     assert int(find_player(conn, "stefan")["gold"]) == 1280000 + 516
     # ... and the pending entry is gone, so the client's retry is refused.
     assert 10000 not in session.data.get(level.PENDING_KEY, {})
+    assert _pending_row(conn, pid) is None
 
 
 def test_refighting_an_old_stage_does_not_move_last_level_backwards(
@@ -570,8 +720,9 @@ def test_level_out_hero_notify_carries_new_level_2(reg, cfg, world) -> None:
 
 def test_lost_fight_pushes_no_hero_notify(reg, cfg, world) -> None:
     conn, pid, handlers, session = world
-    from server.db import grant_hero
+    from server.db import grant_hero, set_guide_id
     grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    set_guide_id(conn, pid, level.GUIDE_STAGE_TWO_WON)   # S-502 forces 1-1 before it
     handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
     session.outbox.clear()
     req = reg.message_class("LevelOutReq")(level=10000, star=0, angel=0)
