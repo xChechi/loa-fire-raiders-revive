@@ -175,6 +175,21 @@ TEMPLATE_OVERRIDES = {
     # Chinese order; the cache put the damage slot first ("-30% ... below 15%").
     "【战士】获得特殊效果“刚毅”：生命低于#%时，受到伤害减少#%":
         '[Warrior] Gains special effect "Fortitude": When HP is below #%, damage taken -#%',
+    # Run 38a text sweep (14-12-2026), game-data rows.
+    # item_info 131 (Tome of Darkness) description1/2: the stock ".AVI" joke
+    # read like a file name (T-034).
+    "黑暗圣经.AVI": "Some call it the Dark Bible.",
+    # event_info quest texts whose count is 1 in every row: "1 times" (T-165).
+    "进行女神试炼#次": "Complete Angel Trial x#",
+    "进行金币试炼#次": "Complete Gold Trial x#",
+    "进行英雄试炼#次": "Complete Hero Trial x#",
+    "使用经验药水#次": "Use EXP Potion x#",
+    "点金#次": "Use Alchemy x#",
+    "升级英雄技能#次": "Upgrade Hero Skill x#",
+    "升级英雄符文#次": "Upgrade Hero Rune x#",
+    # Quest texts that ran under the yellow progress count (T-162).
+    "完成任意普通或精英关卡#次": "Clear # Normal or Elite Stages",
+    "完成精英关卡#次": "Clear # Elite Stages",
 }
 
 # Language keys whose label sits in a box sized for 3-5 Chinese characters,
@@ -195,7 +210,127 @@ KEY_OVERRIDES = {
     # past the line's end (OpenFundUI.lua:88); the cached sentence pushed it off
     # screen (run 33 P4). The window title already names the Launch Fund.
     "f00371": "Top-up 30: buy for %d Diamonds",
+    # 分 after the minutes of every countdown (MMTools.lua getTimeStr*, the
+    # demon boss timer, guild offline time); the cache read "Pts" (run 38a G1).
+    # c00172 and c00171 小时 have the next number glued on ("19 Hours41 Pts").
+    "c00164": "min",
+    "c00171": " Hours ",
+    "c00172": " min ",
+    # --- Run 38a text sweep (14-12-2026): confusing or wrong English -------
+    "h07011": "Rebirth now?",             # 您确定要转生吗? said "Reincarnate?" (T-022)
+    "h07010": " Hero will be reset to Lv.$.",  # glued to "After Rebirth" on its left (T-022)
+    "c00165": "ago",                      # 前: "13 Days Before" (T-111)
+    "x12010": "Enemy Teams: $",           # 对手$支队伍: "Opponent: 1 Teams" (T-081)
+    "d00085": "Arena Points Rules:\nEach Arena challenge earns 2 points (points reset daily at 5:00)",  # stock indent (T-113)
+    "m00106": "(Resets daily at %s)",     # spaces inside the brackets (T-156)
+    "c00301": "Guests: ",                 # banquet; "Participants: 4" wrapped in its 200 px box (T-145)
+    "d00162": "Sell",                     # 甩卖 button in the merchant's sell popup, "Clearance" (T-147)
+    "z00404": "Time Left:",               # carnival, 200 px box wrapped "Event Time Left:" (T-184)
+    "z00414": "Was:",                     # 原价: beside the struck price, 100 px box (T-185)
+    "d00281": "Off",                      # 关 sound toggle, cache "Stage" (T-206)
+    "d00282": "On",                       # 开 sound toggle, "Open" (T-206)
+    "h12032": " to get more attempts!",   # follows "Raise VIP" (h12031) on the same line (T-199)
+    "z000034": "Clear\n",                 # 完成 <chapter> 后解锁 (T-132)
+    "z000035": "to unlock",
+    # Sweep unlock line, five rich-text parts: z00222 <lv> z00223 <vip> z00226 (T-247)
+    "z00222": "Alliance Lv.",
+    "z00223": " or VIP ",
+    "z00226": " unlocks Sweep",
+    # 一键布阵: the tutorial says "Tap Auto Deploy" (new_player_guide_info 10140);
+    # also shorter on the line-up buttons (T-241, T-070, T-120).
+    "z00301": "Auto Deploy",
+    # Profile rich text: label and value had no gap ("Heroes:15", T-205).
+    "f00178": "Guild: ",
+    "d00274": "Alliance EXP: ",
+    "d00275": "Heroes: ",
+    "d00276": "Angels: ",
+    "d00277": "Hero Level Cap: ",
+    "d00278": "Angel Level Cap: ",
+    # Ancient Arena 21:00 rewards (HighArenaReward.lua:71-107, T-117).
+    "f00244": "Ancient Arena rank: ",
+    "f00245": " Arena rank: ",
+    "f00246": " rank is higher; rewards follow it.",
+    "f00247": "Hold your rank to get these at the 21:00 settlement:",
+    "f00248": " every hour from 9:00 to 21:00",
+    # Divination odds: list numbers glued to star counts read as decimals
+    # ("1.1-Star", T-057).
+    "h32030": "Normal Divination Odds:\n    1. 1-Star Hero Soulstone (30%)\n    2. 2-Star Hero Soulstone (10%)\n"
+              "    3. 1-Star Hero Card (1%)\n    4. Other Items (60%)\n\nSupreme Divination Odds:\n"
+              "    1. 2-Star Hero Soulstone (10%)\n    2. 3-Star Hero Soulstone (10%)\n"
+              "    3. 1-Star Hero Card (15%)\n    4. 2-Star Hero Card (15%)\n    5. 3-Star Hero Card (7%)\n"
+              "    6. Other Items (50%)\n\nMystic Divination:\n"
+              "    1. Today's Featured Hero Soulstone*1 (18%)\n    2. Today's Featured Hero Soulstone*2 (18%)\n"
+              "    3. Today's Featured Hero Soulstone*3 (12%)\n    4. Today's Featured Hero Soulstone*4 (6%)\n"
+              "    5. Today's Featured Hero Soulstone*5 (5%)\n    6. Today's Featured Hero Soulstone*6 (3%)\n"
+              "    7. Today's Featured Hero Soulstone*7 (1%)\n    8. Today's Featured Hero Card (0.3%)\n",
+    # Card Master: one name per pack, as on the pack tips x15010 / x15012 (T-191).
+    "h32028": "Card Master Draw Rates:\n"
+              "    1. Common Card Pack: Spade 2 (12%), Spade 3 (12%), Spade 4 (14%), Spade 5 (16%), "
+              "Spade 6 (16%), Spade 7 (14%), Spade 8 (10%), Spade 9 (6%)\n"
+              "    2. Deluxe Card Pack: Spade 9 (16%), Spade 10 (20%), Jack of Spades (14%), "
+              "Queen of Spades (18%), King of Spades (18%), Ace of Spades (9%), JOKER (Small) (4%), "
+              "JOKER (Big) (1%)\n",
+    "x15028": "During the Card Master event, draw one Common Card Pack for free. "
+              "Remaining draw tickets are cleared when the event ends.",
+    # --- Run 38a + static audit: shorter titles for buttons far wider than
+    # their plate (patch 51 shrinks the rest) and for labels without a box.
+    "h07013": "Upgrade Slot",             # 升级训练位, 147 px plate (T01, T-038)
+    "h12005": "Break Once",               # 突破一次, beside "Break All" (T02, T-011)
+    "h12007": "Guide",                    # 突破参考 (T03, T-011, T-017)
+    "h08014": "Guide",                    # 进阶参考 (T04, T-046)
+    "p00211": "Grabbed",                  # 抢到的红包, red-pack tabs (T05)
+    "b00048": "Sent",                     # 发送的红包 (T08)
+    "p00210": "Sent",                     # 发送的红包 (T09)
+    "f00036": "Ask to Stay",              # 立即挽留, Mystic Merchant (T06)
+    "f00037": "Next Time",                # 等待下次 (T27)
+    "c00064": "Buy",                      # 确认购买, buy dialogs (T07, T-060)
+    "s00007": "Refresh",                  # 刷新对手 (T10)
+    "h19032": "Devour",                   # 吞噬神魂 (T11)
+    "h19034": "Change Soul",              # 更换神魂 (T14)
+    "gvg000021": "Change Lane",           # 换线 (btn_changeRoad), not a channel (T12)
+    "f00167": "3-Star Win",               # 3星碾压 (T13)
+    "f00420": "Scout Army",               # 侦查魔军 (T15, T-102)
+    "f00102": "Speed Up",                 # 加速训练, as the train_speed_btn_bg image (T16)
+    "x05019": "Set Defense",              # 确定防守 (T19)
+    "x05002": "Damage Rank",              # 输出排行 (T20)
+    "f00242": "Save Lineup",              # 确定阵容, as b00031 (T-120)
+    "c00231": "Rank Info",                # 排行说明 (T-085)
+    "w10006": "Recruit",                  # 公告招人 (T-127)
+    "c00103": "Rename",                   # 更换昵称, as d00130 / c00327 (T-204)
+    "h20021": "Reset",                    # 重置星魂, Star Soul panel (T-230)
+    "f00024": "Multi-Use",                # 连续使用 (T22, T-232)
+    "f00009": "VIP Perks",                # VIP特权 (T-234)
+    "f00251": "Claim",                    # 领奖 (T-117)
+    "w10047": "Activity",                 # 今日活跃 column header (T-125)
+    "c00269": "Mine",                     # 我的佣兵 tab (T-139)
+    "c00270": "Guild",                    # 公会佣兵 tab (T-139)
+    "fu00088": "Free Refresh at:",        # 赠送刷新次数时间: (T-058)
+    "z00204": "Get 3 Stars to unlock Sweep",  # (T-074)
+    "d00159": 'The merchant will pay well for these "treasures"',  # (T36, T-146)
+    "b00054": "Rewards received!",        # 恭喜你获得如下奖励, size 36 (T34)
+    "d00120": "Only from special sources",  # 该英雄灵魂石由特殊途径掉落 (T44)
+    "d00189": "Only from special sources",  # (T55)
+    "d00121": "Only from special sources",  # 该女神灵魂石由特殊途径掉落 (T45)
+    "d00190": "Only from special sources",  # (T56)
+    "h32022": "Only from special sources",  # 该神兽灵魂石由特殊途径掉落 (T35)
+    "h07009": "Growth Bonus raises the stats gained per level",  # (T38)
+    "h08002": "Not Advanced yet. Advance her now!",  # (T40)
+    "h08009": "Higher Advance value, higher success rate",  # (T33)
+    "h08024": "Get Advance Stones from Angel Trial chests, the Angel Trial Shop and the Mystic Shop.\nGood luck!",  # (T32)
+    "f00042": "Reach VIP6 to keep the Mystic Merchant",  # (T41)
+    "d00037": "Binds to this Hero when equipped",  # (T52)
+    "h20014": "Get Ascension Stones from Mystic Divination, Arena points and the Arena and Points Match Shops",  # (T31)
 }
+
+# Rule texts: a list number glued to its text ("1.Unlocks at Lv.64.", T-077),
+# and "Lv. 20" that the label wrapped at the space ("Lv." / "20.", T-086);
+# the rest of the English writes "Lv.20".
+_LIST_NUMBER = re.compile(r"(^|\n)([ \t]*\d{1,2})\.(?=[A-Za-z])")
+_LV_SPACE = re.compile(r"\bLv\. (?=[\d$#])")
+
+
+def tidy(en: str) -> str:
+    return _LV_SPACE.sub("Lv.", _LIST_NUMBER.sub(r"\1\2. ", en))
 
 # g_lan:getTxt("key") .. value  /  value .. g_lan:getTxt("key")
 _CONCAT_AFTER = re.compile(r'getTxt\(\s*"(\w+)"\s*\)\s*\.\.')
@@ -250,7 +385,7 @@ def write_lua(src: Path, dst: Path, render: Renderer,
         if en is None:
             left += 1
             continue
-        en = space_for_concat(en, key in concat[0], key in concat[1])
+        en = space_for_concat(tidy(en), key in concat[0], key in concat[1])
         parts.append(raw[pos:start])
         parts.append(lua_quote(en))
         pos = end
