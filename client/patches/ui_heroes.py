@@ -32,6 +32,7 @@ RUNE_CHARGE = UI + "rune/EnchantingPanel.lua"
 PRAY = UI + "heroSoul/HeroPrayPanel.lua"
 SOUL_ITEM = UI + "heroSoul/HeroUnEquippedSoulItem.lua"
 TRAIN_CELL = UI + "train/TrainCell.lua"
+ROLE_UI = UI + "RoleUI.lua"
 
 # h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
 # word loses its final "s"; the Chinese has none, so it is unchanged.
@@ -424,4 +425,16 @@ PATCHES: tuple[Patch, ...] = (
           'self.rebirthLabel:setString(self.transmigrate_level .. g_lan:getTxt("h07008"))\n',
           "self.rebirthLabel:setString(self.transmigrate_level .. "
           + _rebirths("self.transmigrate_level") + ")\n"),
+    # H-27 (T-009). RoleUI side tabs: each title (patch 19, laid out by G-1)
+    #     is centred about 21 units above its tab's art (run 38a frames:
+    #     Equip 23, Skills 21, Attributes 29), so the selected tab's art,
+    #     which is drawn lower, left the title on its top edge and the
+    #     Attributes title looked missing. The title moves 21 down (y -15 to
+    #     -36), centred on its own tab; its 96 length stays inside the tab.
+    Patch(ROLE_UI,
+          "        tabTfd1:setAnchorPoint(ccp(1, 0.5));\n"
+          "        tepmTab:addNode(tabTfd1, 100);\n",
+          "        tabTfd1:setAnchorPoint(ccp(1, 0.5));\n"
+          "        tabTfd1:setPositionY(-36);\n"
+          "        tepmTab:addNode(tabTfd1, 100);\n"),
 )

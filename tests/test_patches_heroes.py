@@ -263,3 +263,11 @@ say("转")  -- the stock Chinese has no plural to drop
         assert 'g_lan:getTxt("h07008"))' not in text.replace(ui_heroes._rebirths(count), "")
     assert patched(assets, ui_heroes.TRAIN_CELL).count(
         ui_heroes._rebirths("self.transmigrate_level")) == 2
+
+
+def test_h27_hero_side_tab_titles_sit_21_lower(assets: Path) -> None:
+    text = patched(assets, ui_heroes.ROLE_UI)
+    # patch 19's label, then the move, before the label joins the tab
+    i19 = text.index("ccp(-19, -15), CCSize(33, 96), ui.TEXT_ALIGN_LEFT, true);")
+    move = text.index("        tabTfd1:setPositionY(-36);\n")
+    assert i19 < move < text.index("        tepmTab:addNode(tabTfd1, 100);\n")
