@@ -448,12 +448,25 @@ def test_a_stale_pending_fight_is_refused_and_dropped(reg, cfg, world) -> None:
     handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
     conn.execute(
         "UPDATE pending_fights SET entered_at = entered_at - ? WHERE player_id = ?",
-        (level.PENDING_MAX_AGE + 1, pid),
+        (24 * 3600 + 1, pid),                   # older than 24 hours
     )
     conn.commit()
     assert _out(handlers, session, reg, 10000).status == 328196
     assert _pending_row(conn, pid) is None
     assert int(find_player(conn, "stefan")["gold"]) == 1280000
+
+
+def test_a_fight_paused_for_hours_still_settles(reg, cfg, world) -> None:
+    """Main session decision: a pending fight stays valid for 24 hours."""
+    conn, pid, handlers, session = world
+    handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
+    conn.execute(
+        "UPDATE pending_fights SET entered_at = entered_at - ? WHERE player_id = ?",
+        (23 * 3600, pid),
+    )
+    conn.commit()
+    assert _out(handlers, session, reg, 10000).status == 0
+    assert _pending_row(conn, pid) is None
 
 
 def test_a_new_entry_replaces_the_pending_fight(reg, cfg, world) -> None:

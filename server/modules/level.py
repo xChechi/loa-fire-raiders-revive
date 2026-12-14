@@ -85,10 +85,11 @@ VIP_RESET_ENTRY = 10100
 PENDING_KEY = "level_pending"   # session mirror, read by team.pending_stage
 # S-403: the entered fight is kept in db.pending_fights under this mode, so a
 # 5_2203 after a reconnect or a server restart still settles it. An entry
-# older than PENDING_MAX_AGE (F2 brief: 30 min; the client has no battle
-# timeout) is refused as not entered and dropped.
+# older than PENDING_MAX_AGE (main session decision, final audit: 24 hours;
+# the client has no battle timeout and a battle may stay paused for long, so
+# this only drops truly stale entries) is refused as not entered and dropped.
 PENDING_MODE = "level"
-PENDING_MAX_AGE = 30 * 60
+PENDING_MAX_AGE = 24 * 60 * 60
 
 # S-502: new_player_guide_info 10290 女神被我们解救出来, saved by the
 # BattleEndLayer burst (BattleEndLayer.lua:1035-1043) after stage 10010 is won.
