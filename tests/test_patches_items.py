@@ -110,6 +110,8 @@ def lua_str(s: str) -> str:
 @pytest.mark.parametrize(("text", "size", "w", "h", "min_size", "max_lines"), [
     # I-4 bag tab, one-line box
     ("Consumables", 28, 112, 40, 12, 1),
+    # I-5 training slot quality, one-line box
+    ("Purple Training Slot", 22, 190, 40, 12, 1),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:

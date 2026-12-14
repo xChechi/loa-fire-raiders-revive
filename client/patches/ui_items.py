@@ -77,4 +77,16 @@ PATCHES: tuple[Patch, ...] = (
           "        local tabTfd1 = g_cocoGUI_creator:createMMLabel(tagNameAry[k], 28, "
           "ccp(-38 - 27, -2), CCSize(112, 40), ui.TEXT_ALIGN_CENTER, true); "
           f"tabTfd1:{_VCENTER};\n"),
+    # I-5 (train). An unlocked, empty training slot names its quality
+    #     ("White Training Slot", m00323-m00327, TrainCell.lua:280-286) in a
+    #     22-point unbounded line on a card about 190 wide (the 214 plate's
+    #     visible part), 222 apart; it ran into the next card. The lines
+    #     above and below (hero button, y 3) leave one line: a 190 x 40
+    #     one-line box. setText refits it through patch 12's setString hook.
+    Patch(TRAIN_CELL,
+          '\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("m00324"),22,'
+          "ccp(0,32),nil,nil,true,ccp(0.5,0.5));\n",
+          '\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("m00324"),22,'
+          "ccp(0,32),CCSize(190, 40),ui.TEXT_ALIGN_CENTER,true,ccp(0.5,0.5)); "
+          f"tf1:{_VCENTER};\n"),
 )
