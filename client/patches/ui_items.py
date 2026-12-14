@@ -197,4 +197,18 @@ PATCHES: tuple[Patch, ...] = (
           f"    desLabel:{_VCENTER}\n"
           "    desLabel:setPosition(0,24)\n"
           "    desLabel:setAnchorPoint(ccp(0,0.5))\n"),
+    # I-10 (T-054, T-056). Summon > card > ? (pool preview): each name was
+    #     one unbounded 24-point line under a 204-wide card, 258 apart, and
+    #     the scroll view clips the left column at x 10; "Soul Stone
+    #     (Blackrobe Sorcerer)" ran into both neighbours. A 210 x 58 box
+    #     (x 10..220 in the first column), base 20, centred both ways at y 40,
+    #     between the icon (bottom near y 66) and the card's lower edge.
+    Patch(TAVERN_PREVIEW,
+          "    local nameTfd = g_cocoGUI_creator:createMMLabel(nameStr, 24)\n"
+          "    node:addNode(nameTfd)\n"
+          "    nameTfd:setPosition(ccp(cellSize.width/2, cellSize.height/2-55))\n",
+          "    local nameTfd = g_cocoGUI_creator:createMMLabel(nameStr, 20, nil, CCSize(210, 58), "
+          f"ui.TEXT_ALIGN_CENTER); nameTfd:{_VCENTER}\n"
+          "    node:addNode(nameTfd)\n"
+          "    nameTfd:setPosition(ccp(cellSize.width/2, 40))\n"),
 )

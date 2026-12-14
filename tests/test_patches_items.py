@@ -126,6 +126,9 @@ def lua_str(s: str) -> str:
      "Angel's Advance success rate", 26, 490, 80, 14, 4),
     # I-9 Holy Gleam note
     ("Note: Inactive auras receive no bonus", 20, 190, 64, 14, 3),
+    # I-10 summon preview names
+    ("Blackrobe Sorcerer", 20, 210, 58, 18, 2),
+    ("Soul Stone (Blackrobe Sorcerer)", 20, 210, 58, 13, 3),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:
