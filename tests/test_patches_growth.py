@@ -9,7 +9,7 @@ import pytest
 from client.build_assets import apply_patches
 from client.patch_type import Patch
 from client.patches import ui_growth
-from tests.test_build_assets import TOUCHED, run_lua
+from tests.test_build_assets import TOUCHED, lua_path, run_lua
 
 STOCK = Path(".stock/assets")
 # The English overlay ships its own copy of some files and the patches apply
@@ -293,3 +293,35 @@ def test_x5_english_number_labels_end_in_a_plain_colon() -> None:
 def test_x5_chinese_number_labels_keep_the_full_width_colon() -> None:
     rows = _numbers("勋章评分：", "水晶加成：", "属性加成：")
     assert [r[0] for r in rows] == ["勋章评分：", "水晶加成：", "属性加成："]
+
+
+ATTR_SIM = SIM + r"""
+g_class = {MMWidget = {ctor = noop, addNode = noop, ignoreContentAdaptWithSize = noop, setSize = noop}}
+g_colorManager = {C3_WHITE1 = 1, C3_GREEN = 2}
+function LBL:setColor() end
+g_cocoGUI_creator = {createMMLabel = function(_, text, size, pos)
+    local l = newLabel(text, size); if pos then l:setPosition(pos) end; return l
+end}
+local Item = loadfile(PATH)()
+for _, d in ipairs({{"Defense:", 3000}, {"ATK:", 480}, {"防御:", 3000}}) do
+    local item = Item.new({attrName = d[1], value = d[2]})
+    item:updateValue({attrName = d[1], value = d[2] * 10}, false)
+    local n, v = item.attrNameTfd, item.attrTfd
+    io.write(d[1], "|", n.size, "|", v.size, "|", n:getContentSize().width, "|", v:left(), "|", v:right(), "\n")
+end
+"""
+
+
+def test_x6_stat_cell_value_follows_the_name_within_the_cell(assets: Path) -> None:
+    out = run_lua(f'PATH = "{lua_path(assets / ui_growth.ATTR_ITEM)}"\n' + ATTR_SIM)
+    rows = {r[0]: list(map(float, r[1:])) for r in (line.split("|") for line in out.splitlines())}
+    n_size, v_size, name_w, v_left, v_right = rows["Defense:"]
+    # "Defense: +30000" shrinks (both labels alike) to end inside the 180 cell
+    assert n_size == v_size < 26
+    assert abs(v_left - (name_w + 8)) < 1e-6 and v_right <= 180
+    # a short English row keeps 26 and its value 8 after the name
+    n_size, v_size, name_w, v_left, _ = rows["ATK:"]
+    assert n_size == v_size == 26 and abs(v_left - (name_w + 8)) < 1e-6
+    # Chinese: stock, the value centred 45 after the name at 26
+    n_size, v_size, name_w, v_left, v_right = rows["防御:"]
+    assert n_size == v_size == 26 and abs((v_left + v_right) / 2 - (name_w + 45)) < 1e-6

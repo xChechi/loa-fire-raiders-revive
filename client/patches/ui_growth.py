@@ -20,6 +20,7 @@ GROWTH_INFO = UI + "heroGrowth/HeroGrowthInfo.lua"
 STAR_LIST = UI + "heroStar/HeroStarListView.lua"
 MEDAL_INFO = UI + "protect/MedalInfoView.lua"
 MEDAL_NUMBERS = UI + "protect/NumericInfoPanel.lua"
+ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -139,6 +140,33 @@ _NUMBER_COLONS = r'''	-- LOA private server (X-5): English labels end in ": ", s
 	end)
 '''
 
+# X-6 (T-231, the stat cells). Divine Beast "Hero Stat Bonus" (also the
+# Divinity panel and the beast preview): GodHeadHeroItem draws the stat name
+# at 26 from x 0 and centres the value 45 after the name's end; the cells
+# are 200 wide in a 400-wide list, the item starts 20 in, so a cell holds
+# 180. "Defense: +3000" is about 210 and the list cut it ("Defense: +3(").
+# In English the value starts 8 after the name and both shrink (font size,
+# so the value's bounce animation, which sets its scale, is unaffected) to
+# end by 180. Laid out at creation and on every update.
+_ATTR_FIT = r'''-- LOA private server (X-6): name and value fit the 180 of a stat cell, see client/patches/ui_growth.py.
+local function loaFitAttr(self)
+    pcall(function()
+        local name, value = self.attrNameTfd, self.attrTfd
+        local t = name:getString()
+        if type(t) ~= "string" or t:find("[\227-\233]") then return end
+        local size = 26 -- GodHeadHeroItem:init's default size
+        name:setFontSize(size); value:setFontSize(size)
+        local total = name:getContentSize().width + 8 + value:getContentSize().width
+        if total > 180 then
+            size = math.max(12, math.floor(size * 180 / total))
+            name:setFontSize(size); value:setFontSize(size)
+        end
+        value:setPositionX(name:getContentSize().width + 8 + value:getContentSize().width / 2)
+    end)
+end
+
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # X-1 (T-223), the radio list's items, which stock drops.
     Patch(GROWTH_INFO,
@@ -180,4 +208,16 @@ PATCHES: tuple[Patch, ...] = (
           "\tattriTxt:setPosition(ccp(jewelTxt:getPositionX(),jewelTxt:getPositionY()-40))\n",
           "\tattriTxt:setPosition(ccp(jewelTxt:getPositionX(),jewelTxt:getPositionY()-40))\n"
           + _NUMBER_COLONS),
+    # X-6 (T-231), loaFitAttr (_ATTR_FIT) before init, then called after
+    #     init's layout and after each update.
+    Patch(ATTR_ITEM,
+          "function GodHeadHeroItem:init(data, size)\n",
+          _ATTR_FIT + "function GodHeadHeroItem:init(data, size)\n"),
+    Patch(ATTR_ITEM,
+          "    self.attrTfd = attrTfd\n",
+          "    self.attrTfd = attrTfd\n    loaFitAttr(self) -- LOA private server (X-6)\n"),
+    Patch(ATTR_ITEM,
+          '        self.attrTfd:setString("+" ..  data.value)\n',
+          '        self.attrTfd:setString("+" ..  data.value)\n'
+          "        loaFitAttr(self) -- LOA private server (X-6)\n"),
 )
