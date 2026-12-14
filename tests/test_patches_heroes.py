@@ -1,7 +1,15 @@
 """Patches of client/patches/ui_heroes.py. Add luajit behaviour tests here."""
 
+from pathlib import Path
+
+import pytest
+
+from client.build_assets import apply_patches
 from client.patch_type import Patch
 from client.patches import ui_heroes
+from tests.test_build_assets import TOUCHED, lua_path, run_lua
+
+STOCK = Path(".stock/assets")
 
 
 def test_ui_heroes_patches_are_patch_records_with_unique_anchors() -> None:
@@ -9,3 +17,295 @@ def test_ui_heroes_patches_are_patch_records_with_unique_anchors() -> None:
     assert all(isinstance(p, Patch) for p in ui_heroes.PATCHES)
     anchors = [(p.relpath, p.old) for p in ui_heroes.PATCHES]
     assert len(anchors) == len(set(anchors))
+
+
+@pytest.mark.parametrize("patch", ui_heroes.PATCHES, ids=lambda p: p.relpath.rsplit("/", 1)[-1])
+def test_every_hero_anchor_occurs_exactly_once_in_the_stock_file(patch: Patch) -> None:
+    text = (STOCK / patch.relpath).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    assert text.count(patch.old) == 1, patch.old[:80]
+
+
+@pytest.fixture
+def assets(tmp_path: Path) -> Path:
+    """Every file any patch touches, patched the way the build patches them."""
+    root = tmp_path / "assets"
+    for rel in TOUCHED:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((STOCK / rel).read_bytes())
+    apply_patches(root, server_ip="10.0.2.2", username="stefan", port=8112)
+    return root
+
+
+def patched(assets: Path, rel: str) -> str:
+    raw = (assets / rel).read_bytes()
+    stock = (STOCK / rel).read_bytes()
+    # each file keeps the line ending it arrived with
+    assert (b"\r\n" in raw) == (b"\r\n" in stock)
+    return raw.decode("utf-8").replace("\r\n", "\n")
+
+
+def test_every_hero_patch_lands_in_its_file(assets: Path) -> None:
+    for p in ui_heroes.PATCHES:
+        assert p.new in patched(assets, p.relpath), p.relpath + " :: " + p.new[:60]
+
+
+# A measuring label for the fake engine: 10 units per byte at size 20 (the
+# full-width colon is 3 bytes, so 30), 1.3 x size per line.
+LABEL = r"""
+LBL = {}
+LBL.__index = LBL
+function newLabel(text, size)
+    return setmetatable({text = text or "", size = size or 20, x = 0, y = 0, sc = 1,
+                         ax = 0.5, ay = 0.5, visible = true}, LBL)
+end
+function LBL:getContentSize()
+    return {width = #tostring(self.text) * self.size / 2, height = self.size * 1.3}
+end
+function LBL:setString(t) self.text = tostring(t) end
+function LBL:getString() return self.text end
+function LBL:setPosition(p, y)
+    if type(p) == "table" then self.x, self.y = p.x, p.y else self.x, self.y = p, y end
+end
+function LBL:setPositionX(x) self.x = x end
+function LBL:getPositionX() return self.x end
+function LBL:getPositionY() return self.y end
+function LBL:getPosition() return self.x, self.y end
+function LBL:setScale(s) self.sc = s end
+function LBL:setAnchorPoint(p) self.ax, self.ay = p.x, p.y end
+function LBL:isVisible() return self.visible end
+LBL.setColor, LBL.addChild, LBL.setZOrder = noop, noop, noop
+-- left and right edge of a label as drawn
+function edges(l)
+    local w = l:getContentSize().width * l.sc
+    return l.x - l.ax * w, l.x + (1 - l.ax) * w
+end
+g_colorManager = setmetatable({}, {__index = function() return 0 end})
+g_require_type, g_require_components = "type.", "components."
+"""
+
+
+def test_h3_attribute_values_clear_an_ascii_colon(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+local R = loadfile("{lua_path(assets / ui_heroes.ATTR_ROW)}")()
+local function row(name)
+    local o = {{nameTfd = newLabel(), attrTfd1 = newLabel(), attrTfd2 = newLabel()}}
+    R.setData(o, name, 5, 100)
+    io.write(o.attrTfd1.x, " ")
+end
+row("HP:")             -- English, 30 wide: value 6 after the colon
+row("\\231\\148\\159\\229\\145\\189\\239\\188\\154")  -- 生命： (9 bytes, 90): stock -10
+""")
+    assert out == "36 80 "
+
+
+def test_h21_item_listener_waits_for_the_panel_item(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_class.MMEvent = {{INFO_CHANGE_NTF_ITEM = "item"}}
+local listener
+uf_eventManager = {{addEventListener = function(_, ev, f) listener = f end}}
+g_roleData = {{getItemNum = function(_, entry) return entry == 7 and 3 or nil end}}
+local P = loadfile("{lua_path(assets / ui_heroes.GET_EQUIP)}")()
+local o = setmetatable({{hadTfd = newLabel(), stc2 = newLabel()}}, {{__index = P}})
+P.initListener(o)
+-- the tutorial: an item notification before updatePanelData set itemVo
+listener(o, nil, {{}})
+io.write("[", o.hadTfd.text, "] ")
+o.itemVo = {{entry = 7}}
+listener(o, nil, {{}})
+io.write("[", o.hadTfd.text, "]")
+""")
+    assert out == "[] [3]"
+
+
+def test_h15_rebirth_line_is_one_centred_row_inside_the_dialog(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+local P = loadfile("{lua_path(assets / ui_heroes.REBIRTH)}")()
+local function line(a, b, c)
+    local o = setmetatable({{}}, {{__index = P}})
+    o.loaRebirthLine = {{newLabel(a, 24), newLabel(b, 24), newLabel(c, 24)}}
+    o:loaFitRebirthLine()
+    local l = o.loaRebirthLine
+    local left = edges(l[1])
+    local _, right = edges(l[3])
+    local gaps = true
+    for i = 1, 2 do
+        local _, r = edges(l[i]); local nl = edges(l[i + 1])
+        gaps = gaps and nl > r
+    end
+    io.write(string.format("%.0f %.0f %s %s %.3f; ", left, right, tostring(gaps),
+             tostring(l[1].y == 245), l[1].sc))
+end
+-- "After Rebirth" + "Hero will be reset to Lv.68." + "Reincarnate?" (12 x 1-28-12 bytes)
+line("After Rebirth", "Hero will be reset to Lv.68.", "Reincarnate?")
+line("A", "B", "C")
+-- nothing to lay out before init built the line
+setmetatable({{}}, {{__index = P}}):loaFitRebirthLine()
+""")
+    # 53 bytes x 12 + 12 of gaps = 648 > 590: scaled into 19..609 of the
+    # 628-wide dialog; a short line keeps its size, centred on x 314
+    assert out == "19 609 true true 0.910; 290 338 true true 1.000; "
+
+
+def test_h9_breakthrough_resource_row_does_not_overlap(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_load_ui = ""
+g_lan = {{getTxt = function(_, k)
+    return ({{h12003 = "Breakthrough Stone ", h12004 = "Breakthrough Cost: "}})[k] or k
+end}}
+local function node()
+    local n = newLabel("", 20)
+    n.addWidget, n.registerBtnClickEventWithSound, n.setZOrder = noop, noop, noop
+    return n
+end
+g_class.MMCCSNormalLayer = {{new = node}}
+BTN, LABELS = nil, {{}}
+g_cocoGUI_creator = {{
+    createMMLabel = function(_, t, s) local l = newLabel(t, s); LABELS[#LABELS + 1] = l; return l end,
+    createSprite = function() local s = newLabel("", 20); s.getContentSize = function()
+        return {{width = 30, height = 30}} end; return s end,
+    createButton = function() BTN = newLabel("", 20); BTN.getContentSize = function()
+        return {{width = 47, height = 47}} end; return BTN end,
+}}
+local P = loadfile("{lua_path(assets / ui_heroes.BREAK)}")()
+local o = setmetatable({{}}, {{__index = P}})
+P.createResPanel(o, node())
+o.stoneNumLabel:setString("999")
+o.costLabel:setString("X 105")
+-- left to right: "Breakthrough Stone :", "999", + button, "Breakthrough Cost: ", "X 105"
+for _, l in ipairs({{LABELS[1], o.stoneNumLabel}}) do
+    local a, b = edges(l); io.write(a, " ", b, " ")
+end
+io.write(BTN.x - 23.5, " ", BTN.x + 23.5, " ")
+for _, l in ipairs({{LABELS[3], o.costLabel}}) do
+    local a, b = edges(l); io.write(a, " ", b, " ")
+end
+""")
+    xs = [float(v) for v in out.split()]
+    assert xs[0] >= -280
+    # every part ends before the next starts: no "S0one", nothing under the +
+    assert all(xs[i] < xs[i + 1] for i in range(len(xs) - 1)), xs
+    assert xs[-1] <= 280               # the row ends inside the panel, before the tabs
+
+
+def test_h18_both_soulstone_panels_keep_their_lines_inside_the_background(assets: Path) -> None:
+    for rel, key in ((ui_heroes.SOUL_TIP, "f00411"), (ui_heroes.BEST_SOUL, "f00410")):
+        text = patched(assets, rel)
+        assert (f'createMMLabel(g_lan:getTxt("{key}"), 22, '
+                "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));") in text
+        assert text.count("self.nameTfd:setScale(w > 255 and 255 / w or 1)") == 2
+
+
+def test_h12_guide_sentence_scales_to_the_dialog(assets: Path) -> None:
+    text = patched(assets, ui_heroes.BREAK_GUIDE)
+    assert "  local tempNode, loaW = g_gameUI_Tools:createContentNode(msgTab);\n" in text
+    assert "if loaW and loaW > 740 then tempNode:setScale(740 / loaW) end" in text
+    # createContentNode returns the width it laid out
+    tools = (STOCK / "scripts/app/game/utils/MMGameUITools.lua").read_text(encoding="utf-8")
+    assert "    return node,w;\n" in tools
+
+
+def test_h20_unlock_status_clears_the_chapter_line(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_load_assets = ""
+g_lan = {{getTxt = function(_, k)
+    return ({{d00193 = "Unlocks after clearing", d00191 = "Tap to enter"}})[k] or k
+end}}
+g_roleData = {{player = {{level = 80}}}}
+g_levelManager = {{getLevelStatus = function() return 3, nil end}}
+g_class.MMWidget = nil
+LOADED["MMNumPerNumLabel"] = {{new = function() return newLabel("", 22) end}}
+local function container()
+    local n = newLabel("", 20)
+    n.removeAllChildren, n.removeAllNodes, n.addNode = noop, noop, noop
+    return n
+end
+STATUS = nil
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s, pos)
+    local l = newLabel(t, s); if pos then l:setPosition(pos) end; STATUS = l; return l end}}
+local R = loadfile("{lua_path(assets / ui_heroes.PATH_ROW)}")()
+local function row(stageY)
+    local o = setmetatable({{otherSp = container()}}, {{__index = R}})
+    o.loaStageTfd = newLabel("Chapter 12", 22)
+    o.loaStageTfd:setAnchorPoint({{x = 1, y = 0}})
+    o.loaStageTfd:setPosition(155, stageY)
+    R.init(o, {{stageVo = {{entry = 1, unlock_level = 1, maxcount = 0}}}}, 1)
+    local _, statusRight = edges(STATUS)
+    local chapterLeft = edges(o.loaStageTfd)
+    io.write(string.format("%.0f %.0f %s; ", statusRight, chapterLeft, STATUS.text))
+end
+row(-35)   -- chapter on the status line (type 2)
+row(4)     -- chapter on the name line: stock centring kept
+""")
+    first, second = out.split("; ")[:2]
+    status_right, chapter_left = (float(v) for v in first.split()[:2])
+    assert status_right <= chapter_left - 8
+    assert second.split()[0] == "142"  # centred at 21, 242 wide: stock place
+
+
+def test_h26_one_rebirth_is_singular(assets: Path) -> None:
+    expr = ui_heroes._rebirths("n")
+    out = run_lua(f"""
+local function say(word)
+    g_lan = {{getTxt = function(_, k) return k == "h07008" and word or k end}}
+    for _, n in ipairs({{0, 1, "1", 2, 11}}) do io.write(n, {expr}, "|") end
+end
+say(" Rebirths")
+say("转")  -- the stock Chinese has no plural to drop
+""")
+    assert out == ("0 Rebirths|1 Rebirth|1 Rebirth|2 Rebirths|11 Rebirths|"
+                   "0转|1转|1转|2转|11转|")
+    # all four places that write the count use it
+    for rel, count in ((ui_heroes.ROLE_INFO, "rebirthLv"),
+                       (ui_heroes.REBIRTH, "self.curRebirthLv + 1"),
+                       (ui_heroes.TRAIN_CELL, "self.transmigrate_level")):
+        text = patched(assets, rel)
+        assert 'g_lan:getTxt("h07008"))' not in text.replace(ui_heroes._rebirths(count), "")
+    assert patched(assets, ui_heroes.TRAIN_CELL).count(
+        ui_heroes._rebirths("self.transmigrate_level")) == 2
+
+
+def test_h27_hero_side_tab_titles_sit_21_lower(assets: Path) -> None:
+    text = patched(assets, ui_heroes.ROLE_UI)
+    # patch 19's label, then the move, before the label joins the tab
+    i19 = text.index("ccp(-19, -15), CCSize(33, 96), ui.TEXT_ALIGN_LEFT, true);")
+    move = text.index("        tabTfd1:setPositionY(-36);\n")
+    assert i19 < move < text.index("        tepmTab:addNode(tabTfd1, 100);\n")
+
+
+def test_h30_divine_beast_cost_pair_fits_its_cell(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_lan = {{getTxt = function(_, k, a) return k == "h08005" and "(Owned: " .. a[1] .. ")" or k end}}
+g_roleData = {{player = {{ITEM_TYPE = 1}}, getItemNum = function() return 1200 end}}
+LOADED["MMDropItem"] = {{new = function()
+    local d = newLabel("", 20); d.updateData = noop; return d end}}
+PAIRS = {{}}
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s)
+    local l = newLabel(t, s); PAIRS[#PAIRS + 1] = l; return l end}}
+local P = loadfile("{lua_path(assets / ui_heroes.PET_INFO)}")()
+local panel = newLabel("", 20)
+panel.setVisible, panel.removeChild = noop, noop
+local o = setmetatable({{costInfoPanel = panel, panelRectSize = {{width = 480, height = 616}}}},
+                       {{__index = P}})
+o:_showUpgradeRes({{{{entry = 1, num = 30}}, {{entry = 2, num = 240}}}})
+for i = 1, #PAIRS, 2 do
+    local cl = edges(PAIRS[i]); local _, cr = edges(PAIRS[i])
+    local hl, hr = edges(PAIRS[i + 1])
+    io.write(string.format("%.0f %.0f %.0f %.0f; ", cl, cr, hl, hr))
+end
+""")
+    cells = [[float(v) for v in c.split()] for c in out.split("; ") if c.strip()]
+    assert len(cells) == 2
+    for i, (cl, cr, hl, hr) in enumerate(cells):
+        start = 20 + 200 * i + 60
+        assert cl == start and abs(hl - cr) < 1e-6   # "(Owned: N)" right after the amount
+        assert hr <= start + 132                     # 8 before the next icon at +200
+    assert cells[1][3] <= 480                        # inside the panel
+
+
+def test_h28_h29_labels_are_scaled_to_their_room(assets: Path) -> None:
+    assert ("infoLabel:setScale(w > (self.bg:getContentSize().width - 20) and "
+            "(self.bg:getContentSize().width - 20) / w or 1)") in patched(assets, ui_heroes.GROWTH_LIST)
+    cell = patched(assets, ui_heroes.GODHEAD_CELL)
+    assert "name:setScale(w > 140 and 140 / w or 1)" in cell
+    assert "label:setScale(w > 370 and 370 / w or 1)" in cell
