@@ -211,4 +211,70 @@ PATCHES: tuple[Patch, ...] = (
           f"ui.TEXT_ALIGN_CENTER); nameTfd:{_VCENTER}\n"
           "    node:addNode(nameTfd)\n"
           "    nameTfd:setPosition(ccp(cellSize.width/2, 40))\n"),
+    # I-11 (T-058). Shop header: "Free Refresh Granted At:" from x 250, the
+    #     time right after it, and "Free Refreshes: n/m" from a fixed x 630,
+    #     with the Refresh button (147 wide) centred at x 942: the English
+    #     ran into each other and the count's max hid under the button. The
+    #     count now ends 8 before the button, and the three labels are
+    #     scaled by one factor so the row fits from x 250 to there.
+    Patch(ALL_SHOP,
+          '    self.freeRefreshTxt:setString(g_lan:getTxt("fu00091")..self.shopData.store.remaindFreeNum'
+          '.."/"..self.storeInfoVo.free_refresh)\n',
+          '    self.freeRefreshTxt:setString(g_lan:getTxt("fu00091")..self.shopData.store.remaindFreeNum'
+          '.."/"..self.storeInfoVo.free_refresh)\n'
+          "    -- LOA private server (I-11): the header row fits left of the Refresh button.\n"
+          "    do\n"
+          "        local right = self.refreshBtn:getPositionX() - "
+          "self.refreshBtn:getContentSize().width / 2 - 8\n"
+          "        local x0 = self.refreshTxt:getPositionX()\n"
+          "        local w1 = self.refreshTxt:getContentSize().width\n"
+          "        local w2 = self.refreshTimeTfd:getContentSize().width\n"
+          "        local w3 = self.freeRefreshTxt:getContentSize().width\n"
+          "        local k = math.min(1, (right - x0) / math.max(w1 + w2 + 16 + w3, 1))\n"
+          "        self.refreshTxt:setScale(k)\n"
+          "        self.refreshTimeTfd:setScale(k)\n"
+          "        self.refreshTimeTfd:setPositionX(x0 + w1 * k)\n"
+          "        self.freeRefreshTxt:setScale(k)\n"
+          "        self.freeRefreshTxt:setAnchorPoint(ccp(1, 0.5))\n"
+          "        self.freeRefreshTxt:setPositionX(right)\n"
+          "    end\n"),
+    # I-12 (T-062, T-063). Shop list signs: the name was one unbounded
+    #     24-point line centred at x -23 of a 246-wide sign whose plank ends
+    #     about 100 either side; "Guild Vault Shop", "Catacombs Shop" and
+    #     "Divine Beast Shop" started outside it and the list view cut them.
+    #     The name and the "unlocks at" line get 196 x 40 one-line boxes.
+    Patch(STORE_TAB,
+          "\tself.titleTxt = g_cocoGUI_creator:createMMLabel(self.data.name,24)\n",
+          "\tself.titleTxt = g_cocoGUI_creator:createMMLabel(self.data.name,24,nil,"
+          f"CCSize(196, 40),ui.TEXT_ALIGN_CENTER); self.titleTxt:{_VCENTER}\n"),
+    Patch(STORE_TAB,
+          '\tself.lockTxt = g_cocoGUI_creator:createMMLabel("",24)\n',
+          '\tself.lockTxt = g_cocoGUI_creator:createMMLabel("",24,nil,'
+          f"CCSize(196, 40),ui.TEXT_ALIGN_CENTER); self.lockTxt:{_VCENTER}\n"),
+    # I-13 (T-146). Merchant sell popup: "The merchant begs you to sell him
+    #     these "treasures" at a high price" was one unbounded 27-point line,
+    #     about 1040 wide with its stroke in a 550-wide popup; even patch 12's
+    #     minimum size 12 does not put it on one line there. A 510 x 62 box
+    #     at base 22 (62 is under 1.8 lines at 27, which patch 12 would squeeze
+    #     onto one line) gives two lines of about 21 points. Its centre was
+    #     one label height plus 10 under the popup's top, which with the
+    #     taller box would sink it; the box now hangs 10 under the top. The item rows, the sell bar and
+    #     the Clearance button are laid out from the title's position and
+    #     height (BargainPanel.lua:57, :91, :120) and the button already sits
+    #     at the popup's bottom edge, so itemStartY keeps the stock value,
+    #     computed from the one-line height of a 27-point label.
+    Patch(BARGAIN,
+          "    local itemStartY=txtTitle:getPositionY()-txtTitle:getContentSize().height"
+          "-toint(#itemData/2-1)*55+(toint(#itemData/2)-3)*55\n",
+          '    local stockTitleH = CCLabelTTF:create("Ag", DEFAULT_TEXT_FONT, 27):getContentSize().height\n'
+          "    local itemStartY=(blackBg:getPositionY()+blackBg:getContentSize().height/2-stockTitleH-10)"
+          "-stockTitleH-toint(#itemData/2-1)*55+(toint(#itemData/2)-3)*55\n"),
+    Patch(BARGAIN,
+          '    local txtTitle=g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00159"),27)\n'
+          "    txtTitle:setPosition(ccp(0,blackBg:getPositionY()+blackBg:getContentSize().height/2"
+          "-txtTitle:getContentSize().height-10))\n",
+          '    local txtTitle=g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00159"),22,nil,'
+          f"CCSize(510, 62),ui.TEXT_ALIGN_CENTER); txtTitle:{_VCENTER}\n"
+          "    txtTitle:setPosition(ccp(0,blackBg:getPositionY()+blackBg:getContentSize().height/2"
+          "-txtTitle:getContentSize().height/2-10))\n"),
 )

@@ -129,6 +129,9 @@ def lua_str(s: str) -> str:
     # I-10 summon preview names
     ("Blackrobe Sorcerer", 20, 210, 58, 18, 2),
     ("Soul Stone (Blackrobe Sorcerer)", 20, 210, 58, 13, 3),
+    # I-12 shop sign, I-13 merchant title
+    ("Divine Beast Shop", 24, 196, 40, 16, 1),
+    ('The merchant begs you to sell him these "treasures" at a high price', 22, 510, 62, 18, 2),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:
@@ -227,6 +230,37 @@ io.write(name.x - name.w / 2, " ", name.x + name.w / 2, " ", RECORDS[1], " ",
     assert cost_l == 137 and cost_r < gold_x - 15
     # seven digits at 22 from the value box start end before the + button
     assert gold_x - 100 + 128 + 7 * 11 + 14 < 464
+
+
+def test_i11_shop_header_fits_left_of_the_refresh_button(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = patched(assets, ui_items.ALL_SHOP)
+    block = text[text.index("    -- LOA private server (I-11)"):]
+    block = block[:block.index("    end\n") + len("    end\n")]
+    out = run_lua(f"""
+local function label(x, w)
+    local l = {{x = x, w = w, s = 1, ax = 0}}
+    function l:getPositionX() return self.x end
+    function l:setPositionX(v) self.x = v end
+    function l:getContentSize() return {{width = self.w, height = 30}} end
+    function l:setScale(s) self.s = s end
+    function l:setAnchorPoint(p) self.ax = p.x end
+    return l
+end
+local self = {{refreshBtn = label(942, 147), refreshTxt = label(250, 330),
+    refreshTimeTfd = label(580, 52), freeRefreshTxt = label(630, 295)}}
+local function run(self)
+{block}
+end
+run(self)
+local a, b, c = self.refreshTxt, self.refreshTimeTfd, self.freeRefreshTxt
+io.write(a.x + a.w * a.s, " ", b.x, " ", b.x + b.w * b.s, " ", c.x - c.w * c.s, " ", c.x, " ", c.ax)
+""")
+    txt_end, time_x, time_end, free_l, free_r, anchor = (float(x) for x in out.split())
+    assert time_x == pytest.approx(txt_end)
+    assert free_l - time_end > 10
+    assert free_r == 942 - 147 / 2 - 8
+    assert anchor == 1
 
 
 def test_i1_gear_crafting_names_fit_their_column(assets: Path) -> None:  # noqa: F811
