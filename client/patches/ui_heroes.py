@@ -33,6 +33,9 @@ PRAY = UI + "heroSoul/HeroPrayPanel.lua"
 SOUL_ITEM = UI + "heroSoul/HeroUnEquippedSoulItem.lua"
 TRAIN_CELL = UI + "train/TrainCell.lua"
 ROLE_UI = UI + "RoleUI.lua"
+GROWTH_LIST = UI + "heroGrowth/HeroGrowthListView.lua"
+GODHEAD_CELL = UI + "godhead/GodHeadHeroCell.lua"
+PET_INFO = UI + "petGrowth/PetInfoPanel.lua"
 
 # h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
 # word loses its final "s"; the Chinese has none, so it is unchanged.
@@ -437,4 +440,43 @@ PATCHES: tuple[Patch, ...] = (
           "        tabTfd1:setAnchorPoint(ccp(1, 0.5));\n"
           "        tabTfd1:setPositionY(-36);\n"
           "        tepmTab:addNode(tabTfd1, 100);\n"),
+    # H-28 (T-225). HeroGrowthListView (Growth > Stars, the hero list): the
+    #     footer "Hero unlocks Stars at Purple +1 quality" is centred under
+    #     the list with no box and ran past the panel's right edge; scaled to
+    #     the panel width less 20.
+    Patch(GROWTH_LIST,
+          "\tinfoLabel:setPosition(ccp(self.bg:getContentSize().width/2,30))\n",
+          "\tinfoLabel:setPosition(ccp(self.bg:getContentSize().width/2,30))\n"
+          "\t" + _fit("infoLabel", "(self.bg:getContentSize().width - 20)") + "\n"),
+    # H-29 (T-226). GodHeadHeroCell (Divinity > Select Hero): the hero name
+    #     sits 30 right of the class strip's centre like the hero list's
+    #     (patch 23), and ran over the badge and into the note after it;
+    #     scaled to at most 140. The note "Max a Divinity to unlock the next"
+    #     starts at x 25 and ran past the row, whose plank ends near x 400;
+    #     scaled to at most 370.
+    Patch(GODHEAD_CELL,
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n",
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
+          "    " + _fit("name", "140") + "\n"),
+    Patch(GODHEAD_CELL,
+          "    label:setAnchorPoint(ccp(0,0.5))\n"
+          "    self.bg:addNode(label);\n",
+          "    label:setAnchorPoint(ccp(0,0.5))\n"
+          "    self.bg:addNode(label);\n"
+          "    " + _fit("label", "370") + "\n"),
+    # H-30 (T-231, the cost row). PetInfoPanel (Growth > Divine Beast): each
+    #     cost item gets a 200-wide cell, the amount starting 60 after the
+    #     icon and "(Owned: N)" after it; in English the pair ran into the
+    #     next icon and past the panel. The two are scaled together to at
+    #     most 132 wide, so they end 8 before the next cell.
+    Patch(PET_INFO,
+          "\t\thaveLabel:setPosition(ccp(posX,posY+30))\n"
+          "\t\tself.costInfoPanel:addChild(haveLabel)\n",
+          "\t\thaveLabel:setPosition(ccp(posX,posY+30))\n"
+          "\t\tself.costInfoPanel:addChild(haveLabel)\n"
+          "\t\tlocal loaS = math.min(1, 132 / (costLabel:getContentSize().width + "
+          "haveLabel:getContentSize().width))\n"
+          "\t\tcostLabel:setScale(loaS); haveLabel:setScale(loaS)\n"
+          "\t\thaveLabel:setPosition(ccp(costLabel:getPositionX() + "
+          "costLabel:getContentSize().width * loaS, posY+30))\n"),
 )

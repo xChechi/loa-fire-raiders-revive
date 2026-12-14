@@ -271,3 +271,41 @@ def test_h27_hero_side_tab_titles_sit_21_lower(assets: Path) -> None:
     i19 = text.index("ccp(-19, -15), CCSize(33, 96), ui.TEXT_ALIGN_LEFT, true);")
     move = text.index("        tabTfd1:setPositionY(-36);\n")
     assert i19 < move < text.index("        tepmTab:addNode(tabTfd1, 100);\n")
+
+
+def test_h30_divine_beast_cost_pair_fits_its_cell(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_lan = {{getTxt = function(_, k, a) return k == "h08005" and "(Owned: " .. a[1] .. ")" or k end}}
+g_roleData = {{player = {{ITEM_TYPE = 1}}, getItemNum = function() return 1200 end}}
+LOADED["MMDropItem"] = {{new = function()
+    local d = newLabel("", 20); d.updateData = noop; return d end}}
+PAIRS = {{}}
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s)
+    local l = newLabel(t, s); PAIRS[#PAIRS + 1] = l; return l end}}
+local P = loadfile("{lua_path(assets / ui_heroes.PET_INFO)}")()
+local panel = newLabel("", 20)
+panel.setVisible, panel.removeChild = noop, noop
+local o = setmetatable({{costInfoPanel = panel, panelRectSize = {{width = 480, height = 616}}}},
+                       {{__index = P}})
+o:_showUpgradeRes({{{{entry = 1, num = 30}}, {{entry = 2, num = 240}}}})
+for i = 1, #PAIRS, 2 do
+    local cl = edges(PAIRS[i]); local _, cr = edges(PAIRS[i])
+    local hl, hr = edges(PAIRS[i + 1])
+    io.write(string.format("%.0f %.0f %.0f %.0f; ", cl, cr, hl, hr))
+end
+""")
+    cells = [[float(v) for v in c.split()] for c in out.split("; ") if c.strip()]
+    assert len(cells) == 2
+    for i, (cl, cr, hl, hr) in enumerate(cells):
+        start = 20 + 200 * i + 60
+        assert cl == start and abs(hl - cr) < 1e-6   # "(Owned: N)" right after the amount
+        assert hr <= start + 132                     # 8 before the next icon at +200
+    assert cells[1][3] <= 480                        # inside the panel
+
+
+def test_h28_h29_labels_are_scaled_to_their_room(assets: Path) -> None:
+    assert ("infoLabel:setScale(w > (self.bg:getContentSize().width - 20) and "
+            "(self.bg:getContentSize().width - 20) / w or 1)") in patched(assets, ui_heroes.GROWTH_LIST)
+    cell = patched(assets, ui_heroes.GODHEAD_CELL)
+    assert "name:setScale(w > 140 and 140 / w or 1)" in cell
+    assert "label:setScale(w > 370 and 370 / w or 1)" in cell
