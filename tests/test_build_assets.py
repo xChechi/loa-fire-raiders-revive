@@ -1308,5 +1308,26 @@ show(MMSButton.new("plate.png", 0, 0, "升级训练位升级训练位升级训�
     )
 
 
-def test_patch_count_is_62() -> None:
-    assert len(PATCHES) == 62
+TOOLS = "scripts/app/game/utils/MMTools.lua"
+
+
+def test_patch52_event_dates_read_day_month(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = (assets / TOOLS).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    assert ('    local reMsg = string.format("%02d-%02d", toint(tempDay), toint(tempMonth))'
+            ' .. " " .. tempHour .. ":" .. tempMin;\n') in text
+    assert 'g_lan:getTxt("c00173")' not in text
+    out = run_lua(f"""
+-- c00173 / c00174 are 月 / 日 in stock and "Month" / "Day" in English
+g_lan = {{getTxt = function(_, k) return ({{c00173 = " Month ", c00174 = " Day "}})[k] end}}
+g_timeManager = {{getDateBySec = function(_, s) return os.date("!*t", s) end}}
+local MMTools = loadfile("{lua_path(assets / TOOLS)}")()
+local t = MMTools.new()
+-- 07-12-2026 05:00 UTC, 25-01-2027 19:30 UTC, 01-03-2026 00:05 UTC
+for _, sec in ipairs({{1796619600, 1800905400, 1772323500}}) do io.write(t:getTimeStr7(sec), "; ") end
+""")
+    assert out == "07-12 05:00; 25-01 19:30; 01-03 00:05; "
+
+
+def test_patch_count_is_63() -> None:
+    assert len(PATCHES) == 63

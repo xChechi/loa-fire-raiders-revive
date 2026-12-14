@@ -1086,6 +1086,17 @@ PATCHES: tuple[Patch, ...] = (
           "function MMSButton:ctor(png,x,y,text,selectedPng,isDisableShadow)\n",
           _BUTTON_TITLE_FIT
           + "function MMSButton:ctor(png,x,y,text,selectedPng,isDisableShadow)\n"),
+    # 52. MMTools:getTimeStr7 (:1324-1340), the event start and end times
+    #     (MMActivityTips, the anniversary and wonderful-activity pages, the
+    #     red-pack note, LoginSocketData's notice), glued c00173 月 / c00174 日
+    #     onto the numbers, which in English read "12 Month 7 Day 05:00"
+    #     (S-104). The owner's rule is dd-mm-yyyy; these short ranges show
+    #     dd-mm HH:MM, as patch 26 does for the full date.
+    Patch("scripts/app/game/utils/MMTools.lua",
+          '    local reMsg = tempMonth .. g_lan:getTxt("c00173") .. tempDay .. '
+          'g_lan:getTxt("c00174") .. tempHour .. ":" .. tempMin;\n',
+          '    local reMsg = string.format("%02d-%02d", toint(tempDay), toint(tempMonth)) .. " " .. '
+          'tempHour .. ":" .. tempMin;\n'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
