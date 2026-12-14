@@ -380,4 +380,28 @@ PATCHES: tuple[Patch, ...] = (
           "\tlist[1]={ type = \"text\",  text = anouncement,width=300, "
           "fontSize = (#anouncement > 60 and 20 or 26), "
           "color = g_colorManager.C3_WHITE } -- LOA private server (W-25)\n"),
+    # W-26. Lucky Wheel / Soul Box Wheel points ranking (N-08, T-193): each
+    #       row centres rank, name and score on x 30 / 140 / 280 with no
+    #       width limit, so a bot name like "Lightwing Seraph 5" (about 230
+    #       at 24) ran into its score ("...Seraph 550" for 50) and over the
+    #       rank; the server's order was right. A name wider than 170 (x 55
+    #       to 225, clear of a five-digit score) is scaled down, still
+    #       centred under the "Name" header. Both wheels have the same file.
+    *[Patch(f"scripts/app/game/view/ui/{d}/LuckyRankingPanel.lua",
+            "      \t\tlabel:setPosition(posAry[i])\n",
+            "      \t\tlabel:setPosition(posAry[i])\n"
+            "      \t\tif i == 2 then -- LOA private server (W-26): names end before the score.\n"
+            "      \t\t\tlocal w = label:getContentSize().width\n"
+            "      \t\t\tif w > 170 then label:setScale(170 / w) end\n"
+            "      \t\tend\n")
+      for d in ("luckTurntable", "luckTurntable2")],
+    # W-27. The same ranking list (N-08, T-193) is 195 high with 40-high
+    #       rows, so the fifth row was cut in half at the list's bottom edge
+    #       (over the player's own "10 Me 0" line). Rows of 39 make five
+    #       whole rows fill the list exactly; any further rows scroll in as
+    #       stock.
+    *[Patch(f"scripts/app/game/view/ui/{d}/LuckyRankingPanel.lua",
+            "self.listview:setCellSize(cc.size(345,40));",
+            "self.listview:setCellSize(cc.size(345,39)); -- LOA private server (W-27)")
+      for d in ("luckTurntable", "luckTurntable2")],
 )

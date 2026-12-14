@@ -226,3 +226,56 @@ io.write(placed.x, "\n")
 """)
     # stock 1140 on 1200; then the timer's right side; no battle UI: stock
     assert out.split() == ["1140", "1220", "1460", "1140"]
+
+
+# W-26 / W-27: the wheel ranking's createListView under a fake engine; the
+# cell builder is run for the run 38a rows (score 50 after a long bot name).
+WHEEL_SIM = r"""
+local function node()
+    return setmetatable({}, {__index = function() return noop end})
+end
+g_class.MMCCSNormalLayer = {new = node}
+g_class.MMWidget = {new = function()
+    local w = node(); w.kids = {}
+    w.addNode = function(self, l) self.kids[#self.kids + 1] = l end
+    return w
+end}
+local list = node()
+list.setCellSize = function(_, s) list.cell = s end
+list.createCellFunc = function(_, f) list.make = f end
+g_cocoGUI_creator = {createListView = function() return list end,
+    createMMLabel = function(_, text, size)
+        local l = {text = tostring(text), scale = 1}
+        l.getContentSize = function() return {width = 15 * #l.text, height = 33} end  -- 24 pt glyph plus 2 of stroke
+        l.setPosition = function(self, p) self.x = p.x end
+        l.setScale = function(self, k) self.scale = k end
+        return l
+    end}
+local Panel = loadfile(PANEL)()
+local p = setmetatable({rankingNode = node()}, {__index = Panel})
+p:createListView()
+io.write(list.cell.height, "\n")
+for _, row in ipairs({{rank = 4, nickname = "Cerberus 4", score = 50},
+                      {rank = 5, nickname = "Lightwing Seraph 5", score = 50}}) do
+    local box = list.make(1, row)
+    local name, score = box.kids[2], box.kids[3]
+    local nameRight = name.x + name:getContentSize().width * name.scale / 2
+    local scoreLeft = score.x - score:getContentSize().width / 2
+    io.write(string.format("%.3f %d\n", name.scale, nameRight < scoreLeft and 1 or 0))
+end
+"""
+
+
+@pytest.mark.parametrize("wheel", ["luckTurntable", "luckTurntable2"])
+def test_w26_w27_wheel_ranking_names_end_before_the_score_and_five_rows_fit(
+        assets: Path, wheel: str) -> None:
+    rel = f"scripts/app/game/view/ui/{wheel}/LuckyRankingPanel.lua"
+    stock = run_lua(f'PANEL = "{lua_path(assets / rel)}"\n' + WHEEL_SIM).split("\n")
+    # stock: 40-high rows in the 195-high list, the long name runs into "50"
+    assert stock[0] == "40" and stock[2] == "1.000 0"
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f'PANEL = "{lua_path(assets / rel)}"\n' + WHEEL_SIM).split("\n")
+    assert int(out[0]) * 5 <= 195
+    assert out[1] == "1.000 1"            # a short name keeps its size
+    scale, clear = out[2].split()
+    assert float(scale) < 1 and clear == "1"
