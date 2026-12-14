@@ -188,13 +188,6 @@ end
     assert xs[-1] <= 280               # the row ends inside the panel, before the tabs
 
 
-def test_h17_soulstone_tab_labels_get_a_box_patch_12_turns_sideways(assets: Path) -> None:
-    text = patched(assets, ui_heroes.SOUL_TIP)
-    assert text.count("cc.size(48, 130), kCCTextAlignmentCenter);") == 2
-    assert "cc.size(30, 0)" not in text
-    assert "        tabTfd1:setDimensions(CCSize(0, 0));\n" in text
-
-
 def test_h18_both_soulstone_panels_keep_their_lines_inside_the_background(assets: Path) -> None:
     for rel, key in ((ui_heroes.SOUL_TIP, "f00411"), (ui_heroes.BEST_SOUL, "f00410")):
         text = patched(assets, rel)

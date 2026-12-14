@@ -269,22 +269,8 @@ PATCHES: tuple[Patch, ...] = (
           "    bottomLabel:setPosition(0,-300)\n",
           "    bottomLabel:setPosition(0,-300)\n"
           "    " + _fit("bottomLabel", "900") + "\n"),
-    # H-17 (T-026). RoleEquipGetSoulPanel side tabs: the label box is 30 x 0,
-    #     so the engine broke "Mystic Soulstone" letter by letter. A 48 x 130
-    #     box lets patch 12 turn the label sideways (like the hero side tabs)
-    #     and fit it: two lines for "Mystic Soulstone", one for "Soul Stone".
-    #     As in patch 19 the box is dropped once fitted, so the engine does
-    #     not wrap the fitted text again.
-    Patch(SOUL_TIP,
-          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k],20,ccp(-43,0), cc.size(30, 0), kCCTextAlignmentCenter);\n"
-          "        else\n"
-          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24,ccp(-43,0), cc.size(30, 0), kCCTextAlignmentCenter);\n"
-          "        end\n",
-          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k],20,ccp(-43,0), cc.size(48, 130), kCCTextAlignmentCenter);\n"
-          "        else\n"
-          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24,ccp(-43,0), cc.size(48, 130), kCCTextAlignmentCenter);\n"
-          "        end\n"
-          "        tabTfd1:setDimensions(CCSize(0, 0));\n"),
+    # H-17 withdrawn: T-026 (soulstone side tabs) is handled by the generic
+    #     side-tab hook G-1 in ui_generic.py.
     # H-18 (T-027, T-031). The soulstone tip is two panels stacked: on the
     #     Mystic Soulstone tab RoleGetBestSoulPanel (z 100, same 420 x 648
     #     background) covers RoleEquipGetSoulPanel. Each draws its own name
