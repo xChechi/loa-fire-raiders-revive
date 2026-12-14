@@ -195,6 +195,12 @@ KEY_OVERRIDES = {
     # past the line's end (OpenFundUI.lua:88); the cached sentence pushed it off
     # screen (run 33 P4). The window title already names the Launch Fund.
     "f00371": "Top-up 30: buy for %d Diamonds",
+    # 分 after the minutes of every countdown (MMTools.lua getTimeStr*, the
+    # demon boss timer, guild offline time); the cache read "Pts" (run 38a G1).
+    # c00172 and c00171 小时 have the next number glued on ("19 Hours41 Pts").
+    "c00164": "min",
+    "c00171": " Hours ",
+    "c00172": " min ",
 }
 
 # g_lan:getTxt("key") .. value  /  value .. g_lan:getTxt("key")

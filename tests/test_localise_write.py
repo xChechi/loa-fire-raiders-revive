@@ -290,3 +290,33 @@ def test_launch_fund_price_line_leaves_room_for_the_buy_button(tmp_path: Path):
     dst = tmp_path / "Language_en.lua"
     write_lua(src, dst, Renderer({}, set()))
     assert f'f00371 = "{en}",' in dst.read_text(encoding="utf-8")
+
+
+def test_countdown_minutes_read_min_not_pts(tmp_path: Path):
+    # c00164 / c00172 = "分" (minutes) in every countdown: MMTools.lua:1000,
+    # 1028, 1088, 1117, 1149, 1294, 1316, the demon boss "MM:SS" split
+    # (DemonBossDescPanel.lua:113), the guild member offline time
+    # (SociatyMainSelectedBoxInfo1.lua:127) and SevenActivityHeroNode1.lua.
+    # The cache read "Pts" ("19 Hours41 Pts", run 38a T-101/T-184/T-195).
+    # c00172 and c00171 小时 are followed by the next number (seconds,
+    # minutes), so both end in a space.
+    src = tmp_path / "Language_cn.lua"
+    src.write_bytes(
+        'Language = {\n    c00164 = "分",\n    c00171 = "小时",\n    c00172 = "分",\n};\n'
+        .encode("utf-8"))
+    dst = tmp_path / "Language_en.lua"
+    r = Renderer({"分": "Pts", "小时": "Hours"}, set())
+    write_lua(src, dst, r, ({"c00164"}, {"c00164", "c00171", "c00172"}))
+    out = dst.read_text(encoding="utf-8")
+    assert 'c00164 = " min ",' in out
+    assert 'c00171 = " Hours ",' in out
+    assert 'c00172 = " min ",' in out
+
+
+def test_minute_keys_are_minutes_in_the_stock():
+    path = STOCK / LANG / "Language_cn.lua"
+    if not path.exists():
+        pytest.skip(".stock missing")
+    zh = {k: v for k, _, _, v in lua_string_spans(path.read_bytes().decode("utf-8"))}
+    assert zh["c00164"] == zh["c00172"] == "分"
+    assert zh["c00171"] == "小时"
