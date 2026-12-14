@@ -10,9 +10,10 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
+from client.patch_type import Patch
+from client.patches import EXTRA_PATCHES
 from server.settings import load as load_settings
 
 SCENE = "scripts/app/game/view/scenes/GameLoginScene.lua"
@@ -28,13 +29,6 @@ class PatchNotFound(RuntimeError):
         self.relpath = relpath
         self.old = old
         self.count = count
-
-
-@dataclass(frozen=True)
-class Patch:
-    relpath: str
-    old: str
-    new: str
 
 
 _HOME_SERVER_LIST = (
@@ -1120,6 +1114,10 @@ PATCHES: tuple[Patch, ...] = (
           "        heroInfo=tostring(data:getValue(BattleDefine.hero_entry))\n"),
 )
 
+# What apply_patches applies: the core list above, then the per-area modules
+# of client/patches in their fixed order (see client/patches/__init__.py).
+ALL_PATCHES: tuple[Patch, ...] = PATCHES + EXTRA_PATCHES
+
 COPY_DIRS = ("res", "scripts", "fonts")
 COPY_FILES = ("debug.txt",)
 
@@ -1128,7 +1126,7 @@ def apply_patches(
     assets_root: Path, server_ip: str, username: str, port: int
 ) -> list[str]:
     changed: list[str] = []
-    for patch in PATCHES:
+    for patch in ALL_PATCHES:
         path = assets_root / patch.relpath
         raw = path.read_bytes()
         # The anchors are written with "\n", so match against normalised text;

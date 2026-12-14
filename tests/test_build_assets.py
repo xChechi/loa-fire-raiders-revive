@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from client.build_assets import PATCHES, PatchNotFound, apply_patches, main
+from client.build_assets import ALL_PATCHES, PATCHES, PatchNotFound, apply_patches, main
+from client.patches import ui_generic, ui_heroes, ui_items, ui_world
 
 STOCK_SCRIPTS = Path(".stock/assets/scripts")
 BATTLE_FACTORY = "scripts/app/game/view/scenes/battleScene/type/BattleFactoryBase.lua"
@@ -51,6 +52,9 @@ TOUCHED = (
     "scripts/app/game/framework/components/button/MMSButton.lua",
     "scripts/app/game/view/scenes/battleScene/BattleHeroItem.lua",
 )
+# Files the per-area modules (client/patches) patch join the fixture on their
+# own, so an area agent never has to edit this list.
+TOUCHED = tuple(dict.fromkeys(TOUCHED + tuple(p.relpath for p in ALL_PATCHES)))
 
 
 @pytest.fixture
@@ -66,7 +70,7 @@ def assets(tmp_path: Path) -> Path:
 
 
 def test_every_old_string_occurs_exactly_once_in_the_stock_file(assets: Path) -> None:
-    for patch in PATCHES:
+    for patch in ALL_PATCHES:
         text = (assets / patch.relpath).read_text(encoding="utf-8")
         assert text.count(patch.old) == 1, patch.relpath + " :: " + patch.old[:60]
 
@@ -278,7 +282,7 @@ def test_documented_entry_point_builds_a_miniature_tree(tmp_path: Path) -> None:
         text=True,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.count("patched ") == len(PATCHES)
+    assert proc.stdout.count("patched ") == len(ALL_PATCHES)
     assert "copied libgame.so" in proc.stdout
 
     scene = (dest_assets / "scripts/app/game/view/scenes/GameLoginScene.lua").read_text(
@@ -1434,3 +1438,15 @@ io.write(table.concat(CASTS, ","))
 
 def test_patch_count_is_64() -> None:
     assert len(PATCHES) == 64
+
+
+def test_all_patches_are_the_core_64_plus_every_area_module() -> None:
+    areas = (ui_heroes, ui_items, ui_world, ui_generic)
+    assert len(ALL_PATCHES) == 64 + sum(len(a.PATCHES) for a in areas)
+    assert ALL_PATCHES[:64] == PATCHES
+
+
+def test_no_two_patches_share_an_anchor_across_core_and_area_modules() -> None:
+    anchors = [(p.relpath, p.old) for p in ALL_PATCHES]
+    dupes = {a for a in anchors if anchors.count(a) > 1}
+    assert not dupes, sorted((rel, old[:60]) for rel, old in dupes)
