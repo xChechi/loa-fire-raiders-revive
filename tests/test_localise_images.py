@@ -278,6 +278,24 @@ def test_quality_up_panel_words_and_angel_badges_are_in_the_table():
             "Damage", "Heal", "Control"]
 
 
+def test_first_hour_images_of_the_final_audit_are_in_the_table():
+    entries = {e.path: e for e in load_table()}
+    f4 = TABLE.read_text(encoding="utf-8").split("final pre-play audit F4", 1)[1]
+    assert f4.count("[[image]]") == 49
+    assert entries["ui/battle_auto_btn.png"].en == entries["ui/battle_auto_lock.png"].en == "Auto"
+    assert entries["ui/fight_end_bg_lose.png"].en == "Defeat"
+    assert entries["ui/btn_cancel.png"].en == "Cancel"
+    assert entries["ui/btn_ok.png"].en == "OK"
+    assert entries["ui/tavern_10chou.png"].en == "10x Summon"
+    assert entries["ui/btn/task_auto_get.png"].en == "Claim All"
+    assert entries["ui/train_bg_box_lock_2.png"].en == "Locked"
+    assert entries["ui/seven_img_got.png"].en == entries["ui/ui_img_yilingqu.png"].en == "Claimed"
+    assert entries["ui/img/costIcon11.png"].en == "Alliance EXP"
+    # the New Year badge is the same picture as actBtn_3 and takes the same word
+    assert (entries["ui/NewYearImg/NewYear_Activity_icon.png"].en
+            == entries["ui/mainSceneImg/activityBtn/actBtn_3.png"].en == "Grab")
+
+
 def test_logo_entry_draws_the_lines_centred_on_the_box_in_the_same_size(tmp_path: Path):
     a = _plate(300, 140)
     a[50:90, 100:200] = (255, 210, 40, 255)
