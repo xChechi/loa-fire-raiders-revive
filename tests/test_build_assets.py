@@ -48,6 +48,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/newtask/TaskBasePanel.lua",
     "scripts/app/game/view/ui/recharge/RechargePage.lua",
     "scripts/app/game/view/ui/OpenFundUI.lua",
+    "scripts/app/game/framework/components/button/MMSButton.lua",
 )
 
 
@@ -1202,5 +1203,131 @@ io.write("\\n")
     assert out == "left 600 0 true 0 true 0 true nil \n"
 
 
-def test_patch_count_is_61() -> None:
-    assert len(PATCHES) == 61
+MMS_BUTTON = "scripts/app/game/framework/components/button/MMSButton.lua"
+
+
+def test_patch51_hook_sits_before_the_button_constructor(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    raw = (assets / MMS_BUTTON).read_bytes()
+    assert raw.count(b"\n") == raw.count(b"\r\n")
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    hook = text.index("-- LOA private server (patch 51)")
+    assert text.index('local MMSButton=class("MMSButton"') < hook
+    assert hook < text.index("function MMSButton:ctor(png,x,y,text,selectedPng,isDisableShadow)")
+    for name in ("setTitleText", "setTitleFontSize", "loadTextureNormal", "setSize"):
+        assert text.count(f"function MMSButton:{name}(") == 1
+    # the stock constructor still sets its title through self:setTitleText
+    assert "        self:setTitleText(text);\n" in text
+
+
+def test_patch51_button_titles_fit_the_button(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+LOA_TEXT_STROKE_PAD = 0
+DEFAULT_TEXT_FONT = "msyh.ttf"
+UI_TEX_TYPE_LOCAL, UI_TEX_TYPE_PLIST = 0, 1
+g_colorManager = {{C3_BLACK2 = 0}}
+-- a measuring label: 0.58 x size per character, 1.4 x size per line, so
+-- "Upgrade Training Slot" (21 characters) is 292 wide at 24 (S-101, h07013)
+CCLabelTTF = {{}}
+CCLabelTTF.__index = CCLabelTTF
+function CCLabelTTF.create(cls, text, font, fs)
+    return setmetatable({{text = text, font = font, fs = fs}}, CCLabelTTF)
+end
+function CCLabelTTF:getContentSize()
+    local longest, lines = 0, 0
+    for line in (self.text .. "\\n"):gmatch("(.-)\\n") do
+        lines = lines + 1
+        longest = math.max(longest, #line)
+    end
+    return {{width = longest * self.fs * 0.58, height = lines * self.fs * 1.4}}
+end
+function CCLabelTTF:getFontSize() return self.fs end
+function CCLabelTTF:getFontName() return self.font end
+function CCLabelTTF:setScale(s) self.scale = s end
+CCLabelTTF.enableStrokeEx = noop
+-- the engine button: its title renderer is drawn by C++ and never measured
+PLATES = {{["plate.png"] = {{147, 60}}, ["wide.png"] = {{400, 60}}, ["small.png"] = {{80, 30}}}}
+XButton = {{}}
+XButton.__index = XButton
+function XButton.create(cls)
+    return setmetatable({{w = 0, h = 0, title = CCLabelTTF:create("", "msyh.ttf", 24)}}, XButton)
+end
+function XButton:loadTextureNormal(png) self.w, self.h = PLATES[png][1], PLATES[png][2] end
+function XButton:setSize(s) self.w, self.h = s.width, s.height end
+function XButton:getContentSize() return {{width = self.w, height = self.h}} end
+function XButton:getTitleRenderer() return self.title end
+function XButton:setTitleText(t) self.title.text = t end
+function XButton:setTitleFontSize(s) self.title.fs = s end
+XButton.setCoolTime, XButton.setPosition, XButton.setTitleFontName = noop, noop, noop
+local MMSButton = loadfile("{lua_path(assets / MMS_BUTTON)}")()
+local function show(b)
+    local t = b.title
+    local drawn = CCLabelTTF.getContentSize(t).width * (t.scale or 1)
+    io.write(t.text:gsub("\\n", "|"), " ", t.fs, " ", tostring(t.scale), " ",
+             drawn <= 0.85 * b.w and "fits" or "OVER", "; ")
+end
+-- the constructor's text argument
+show(MMSButton.new("plate.png", 0, 0, "Upgrade Training Slot"))
+-- createButton's order: title, then font size
+local b = MMSButton.new("plate.png")
+b:setTitleText("Upgrade Training Slot")
+b:setTitleFontSize(20)
+show(b)
+-- a short title stays as it is
+show(MMSButton.new("plate.png", 0, 0, "OK"))
+local s = MMSButton.new("plate.png")
+s:setTitleText("Train")
+s:setTitleFontSize(20)
+show(s)
+-- one long word shrinks on one line
+show(MMSButton.new("plate.png", 0, 0, "Breakthroughs"))
+-- below the minimum size the title is scaled down
+show(MMSButton.new("small.png", 0, 0, "Supercalifragilistic"))
+-- a wider plate (tab style, changeDisplay) refits from the base size
+local w = MMSButton.new("plate.png", 0, 0, "Upgrade Training Slot")
+w:loadTextureNormal("wide.png")
+show(w)
+-- setSize as well
+local z = MMSButton.new("wide.png", 0, 0, "Upgrade Training Slot")
+z:setSize({{width = 147, height = 60}})
+show(z)
+-- Chinese is left to the engine
+show(MMSButton.new("plate.png", 0, 0, "升级训练位升级训练位升级训练位"))
+""")
+    assert out == (
+        "Upgrade|Training Slot 16 nil fits; "
+        "Upgrade|Training Slot 16 nil fits; "
+        "OK 24 nil fits; "
+        "Train 20 nil fits; "
+        "Breakthroughs 16 nil fits; "
+        "Supercalifragilistic 12 0.48850574712644 fits; "
+        "Upgrade Training Slot 24 nil fits; "
+        "Upgrade|Training Slot 16 nil fits; "
+        "升级训练位升级训练位升级训练位 24 nil OVER; "
+    )
+
+
+TOOLS = "scripts/app/game/utils/MMTools.lua"
+
+
+def test_patch52_event_dates_read_day_month(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = (assets / TOOLS).read_bytes().decode("utf-8").replace("\r\n", "\n")
+    assert ('    local reMsg = string.format("%02d-%02d", toint(tempDay), toint(tempMonth))'
+            ' .. " " .. tempHour .. ":" .. tempMin;\n') in text
+    assert 'g_lan:getTxt("c00173")' not in text
+    out = run_lua(f"""
+-- c00173 / c00174 are 月 / 日 in stock and "Month" / "Day" in English
+g_lan = {{getTxt = function(_, k) return ({{c00173 = " Month ", c00174 = " Day "}})[k] end}}
+g_timeManager = {{getDateBySec = function(_, s) return os.date("!*t", s) end}}
+local MMTools = loadfile("{lua_path(assets / TOOLS)}")()
+local t = MMTools.new()
+-- 07-12-2026 05:00 UTC, 25-01-2027 19:30 UTC, 01-03-2026 00:05 UTC
+for _, sec in ipairs({{1796619600, 1800905400, 1772323500}}) do io.write(t:getTimeStr7(sec), "; ") end
+""")
+    assert out == "07-12 05:00; 25-01 19:30; 01-03 00:05; "
+
+
+def test_patch_count_is_63() -> None:
+    assert len(PATCHES) == 63

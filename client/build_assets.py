@@ -308,6 +308,129 @@ do
 end
 '''
 
+MMS_BUTTON = "scripts/app/game/framework/components/button/MMSButton.lua"
+
+# Patch 51, button titles (S-101). A button's title is handed to the engine
+# through setTitleText and drawn by its own title renderer, so patch 12 never
+# measures it: h07013 "Upgrade Training Slot" is about 292 px at 24 on a 147
+# px plate and ran past both ends. MMSButton (every createButton, and its
+# subclass MMSBtnWithNum through class()) now measures the title the way patch
+# 12 does (a bare probe label plus 2 px of stroke per glyph) and, when it is
+# wider than 0.85 of the button, lowers the font size: on one line, or on two
+# lines split at the space that balances them when that gives the larger size
+# and both lines fit 0.9 of the button's height. Below patch 12's minimum size
+# 12 the title renderer is scaled down as a last resort. The size the caller
+# asked for is kept, so a later setTitleFontSize, loadTextureNormal (tabs,
+# changeDisplay) or setSize refits from it. Titles that fit and titles with
+# CJK are set exactly as stock. quick's class() copies these methods into
+# each instance's peer, which shadows the engine's methods there, so the
+# engine's own are read off a plain XButton.
+_BUTTON_TITLE_FIT = r'''-- LOA private server (patch 51): button titles fit the button, see client/build_assets.py.
+do
+    local CJK = "[\227-\233]"
+    local MIN_SIZE = 12
+    local STROKE_PAD = LOA_TEXT_STROKE_PAD or 2
+    local engine, widthCache = {}, {}
+
+    local function raw(name)
+        local f = engine[name]
+        if f == nil then f = XButton:create()[name]; engine[name] = f end
+        return f
+    end
+    local function lineWidth(line, font, size)
+        if line == "" then return 0 end
+        local key = font .. "\1" .. size .. "\1" .. line
+        local w = widthCache[key]
+        if w == nil then
+            w = CCLabelTTF:create(line, font, size):getContentSize().width + STROKE_PAD * #line
+            widthCache[key] = w
+        end
+        return w
+    end
+    local function widest(lines, font, size)
+        local w = 0
+        for _, line in ipairs(lines) do w = math.max(w, lineWidth(line, font, size)) end
+        return w
+    end
+    -- The largest size up to base at which every line fits limit, MIN_SIZE at worst.
+    local function shrink(lines, font, base, limit)
+        local w = widest(lines, font, base)
+        if w <= limit then return base end
+        local s = math.max(MIN_SIZE, math.floor(base * limit / w))
+        while s > MIN_SIZE and widest(lines, font, s) > limit do s = s - 1 end
+        return s
+    end
+    -- (text, size, scale) for a w x h button.
+    local function fit(text, font, base, w, h)
+        local limit = w * 0.85
+        local lines = {}
+        for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
+        local s = shrink(lines, font, base, limit)
+        if s == base then return text, base, 1 end
+        if #lines == 1 and h and h > 0 then
+            local best
+            for i in text:gmatch("() ") do
+                local a, b = text:sub(1, i - 1), text:sub(i + 1)
+                if a:find("%S") and b:find("%S") then
+                    local m = widest({a, b}, font, base)
+                    if best == nil or m < best[1] then best = {m, a, b} end
+                end
+            end
+            if best then
+                local two = {best[2], best[3]}
+                local s2 = shrink(two, font, base, limit)
+                local function tall(sz)
+                    return CCLabelTTF:create("Ag\nAg", font, sz):getContentSize().height > 0.9 * h
+                end
+                while s2 > MIN_SIZE and tall(s2) do s2 = s2 - 1 end
+                if s2 > s and not tall(s2) then return best[2] .. "\n" .. best[3], s2, 1 end
+            end
+        end
+        local drawn = widest(lines, font, s)
+        return text, s, drawn > limit and limit / drawn or 1
+    end
+
+    local function apply(self)
+        local text, base = self._loaTitle, self._loaTitleSize
+        local t, s, scale = text, base, 1
+        if type(text) == "string" and text ~= "" and not text:find(CJK) then
+            local ok, t2, s2, k2 = pcall(function()
+                local r = self:getTitleRenderer()
+                if base == nil then base = r:getFontSize(); self._loaTitleSize = base end
+                local size = self:getContentSize()
+                if not size or size.width <= 0 then return nil end
+                return fit(text, r:getFontName() or DEFAULT_TEXT_FONT, base, size.width, size.height)
+            end)
+            if ok and t2 then t, s, scale = t2, s2, k2 end
+        end
+        if s ~= nil then raw("setTitleFontSize")(self, s) end
+        if text ~= nil then raw("setTitleText")(self, t) end
+        if scale ~= 1 or self._loaTitleScaled then
+            pcall(function() self:getTitleRenderer():setScale(scale) end)
+            self._loaTitleScaled = scale ~= 1
+        end
+    end
+
+    function MMSButton:setTitleText(text)
+        self._loaTitle = text
+        return apply(self)
+    end
+    function MMSButton:setTitleFontSize(size)
+        self._loaTitleSize = size
+        return apply(self)
+    end
+    function MMSButton:loadTextureNormal(...)
+        raw("loadTextureNormal")(self, ...)
+        if self._loaTitle ~= nil then apply(self) end
+    end
+    function MMSButton:setSize(...)
+        raw("setSize")(self, ...)
+        if self._loaTitle ~= nil then apply(self) end
+    end
+end
+
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # 1. main.lua: development mode, so the client skips the version string
     #    match and the DB MD5 check in LoginSocketData:checkServerVersion.
@@ -957,6 +1080,23 @@ PATCHES: tuple[Patch, ...] = (
           "\t\t\tscheduler.unscheduleGlobal(fundTick)\n"
           "\t\t\treturn\n"
           "\t\tend\n"),
+    # 51. Button titles fit their button (S-101, _BUTTON_TITLE_FIT), before
+    #     the constructor, which sets its text argument through setTitleText.
+    Patch(MMS_BUTTON,
+          "function MMSButton:ctor(png,x,y,text,selectedPng,isDisableShadow)\n",
+          _BUTTON_TITLE_FIT
+          + "function MMSButton:ctor(png,x,y,text,selectedPng,isDisableShadow)\n"),
+    # 52. MMTools:getTimeStr7 (:1324-1340), the event start and end times
+    #     (MMActivityTips, the anniversary and wonderful-activity pages, the
+    #     red-pack note, LoginSocketData's notice), glued c00173 月 / c00174 日
+    #     onto the numbers, which in English read "12 Month 7 Day 05:00"
+    #     (S-104). The owner's rule is dd-mm-yyyy; these short ranges show
+    #     dd-mm HH:MM, as patch 26 does for the full date.
+    Patch("scripts/app/game/utils/MMTools.lua",
+          '    local reMsg = tempMonth .. g_lan:getTxt("c00173") .. tempDay .. '
+          'g_lan:getTxt("c00174") .. tempHour .. ":" .. tempMin;\n',
+          '    local reMsg = string.format("%02d-%02d", toint(tempDay), toint(tempMonth)) .. " " .. '
+          'tempHour .. ":" .. tempMin;\n'),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
