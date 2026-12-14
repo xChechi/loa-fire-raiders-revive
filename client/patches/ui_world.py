@@ -42,6 +42,56 @@ _CJK = '"[\\227-\\233]"'
 # Lua expression: the drawn width of string s at size n (patches 12, 51).
 _W = "CCLabelTTF:create({s}, DEFAULT_TEXT_FONT, {n}):getContentSize().width + 2 * #{s}"
 
+GUI_CREATOR = "scripts/app/game/utils/MMGUICreator.lua"
+UI = "scripts/app/game/view/ui/"
+
+# W-28, labels without a width (run 38a, the rows the generic pass left to
+# this module): a label that holds one unbounded English line wider than the
+# room its screen gives it. LOA_capWidth(label, maxW) scales such a label
+# down to maxW, and again after every later setString / setText (names and
+# counts arrive after the label is built). Text with CJK, a label that fits
+# and a maxW that is not positive keep scale 1. Meant for labels created
+# without a box (for a boxed label the content size is the box).
+_CAP_WIDTH = r'''-- LOA private server (W-28): LOA_capWidth, see client/patches/ui_world.py.
+do
+    local CJK = "[\227-\233]"
+    function LOA_capWidth(label, maxW)
+        if label == nil or type(maxW) ~= "number" or maxW <= 0 then return label end
+        local function fit()
+            pcall(function()
+                local t
+                if label.getString then t = label:getString() else t = label:getStringValue() end
+                local k = 1
+                if type(t) == "string" and not t:find(CJK) then
+                    local w = label:getContentSize().width
+                    if w > maxW then k = maxW / w end
+                end
+                label:setScale(k)
+            end)
+        end
+        for _, name in ipairs({"setString", "setText"}) do
+            local f = label[name]
+            if f then
+                label[name] = function(self, ...)
+                    local r = f(self, ...)
+                    fit()
+                    return r
+                end
+            end
+        end
+        fit()
+        return label
+    end
+end
+
+'''
+
+
+def _cap(path: str, old: str, label: str, max_w: str, tag: str, indent: str = "    ") -> Patch:
+    """After `old`, cap `label` at `max_w` (a Lua expression) with LOA_capWidth."""
+    return Patch(path, old, old + f"{indent}LOA_capWidth({label}, {max_w}) -- LOA private server ({tag})\n")
+
+
 PATCHES: tuple[Patch, ...] = (
     # W-1. City activity buttons (N-11, T-245). sortBtnPosHdr puts 4 buttons
     #      in row 1 from x 214 and every other one in row 2 from x 108, 106
@@ -404,4 +454,111 @@ PATCHES: tuple[Patch, ...] = (
             "self.listview:setCellSize(cc.size(345,40));",
             "self.listview:setCellSize(cc.size(345,39)); -- LOA private server (W-27)")
       for d in ("luckTurntable", "luckTurntable2")],
+    # W-28. LOA_capWidth (_CAP_WIDTH) for the labels without a width below,
+    #       before MMGUICreator:createMMLabel; G-1, G-3 and G-4 sit before
+    #       other functions of the same file.
+    Patch(GUI_CREATOR,
+          "function MMGUICreator:createMMLabel(txt, fontSize, pos, areaSize, align,isStroke, "
+          "anchorPoint,strokeCCC3,colorCCC3)\n",
+          _CAP_WIDTH + "function MMGUICreator:createMMLabel(txt, fontSize, pos, areaSize, "
+          "align,isStroke, anchorPoint,strokeCCC3,colorCCC3)\n"),
+    # W-29. Stage sweep note (T-074): z00204 "Earn 3 Stars on this stage to
+    #       unlock Sweep" is centred on x -40 of btnBg and ran under the
+    #       Challenge button, whose left edge is x 169 there (patch 22).
+    #       At most 400 wide, so it ends by x 160. Two stage types share it.
+    *[Patch(UI + "des/DesSweepPanel.lua",
+            '    g_cocoGUI_creator:add_txt_mm(24, g_lan:getTxt("z00204"),  -40,  0, self.btnBg, nil, '
+            "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n\n"
+            f"  elseif self.type == {t} then",
+            '    LOA_capWidth(g_cocoGUI_creator:add_txt_mm(24, g_lan:getTxt("z00204"),  -40,  0, '
+            "self.btnBg, nil, kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter), 400) "
+            "-- LOA private server (W-29)\n\n"
+            f"  elseif self.type == {t} then")
+      for t in (2, 7)],
+    # W-30. Trial page ribbons (T-099): the trial name is one unbounded line
+    #       at 32 on the ribbon ("Demon Lord's Catacombs" past both ends);
+    #       the four-glyph Chinese names are 128 wide. At most 190.
+    _cap(UI + "tryTypeSelect/TryTypeRender.lua",
+         '    local nameTfd = g_cocoGUI_creator:createMMLabel("", 32, ccp(0, -18), cc.size(0, 0), '
+         "kCCTextAlignmentCenter,true);\n", "nameTfd", "190", "W-30"),
+    # W-31. Arena and Ancient Arena opponent cards (T-105): "<name> <rank>"
+    #       is one unbounded line under the card, centred on it; cards are
+    #       about 190 apart and 170 wide, so bot names ran into the next
+    #       card. At most 165.
+    _cap(UI + "arena/PlayerRender.lua",
+         '    self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(0, -42));\n',
+         "self.nameTfd", "165", "W-31"),
+    _cap(UI + "highArena/HighPlayerRender.lua",
+         '    self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(0, -42));\n',
+         "self.nameTfd", "165", "W-31"),
+    # W-32. Arena ranking rows (T-109): the name starts at x 316 and the
+    #       power is centred on 539 ("Will of Frost 342151"). At most 170.
+    _cap(UI + "arena/rank/ArenaRankRender.lua",
+         "    self.nameTfd:setAnchorPoint(ccp(0, 0.5));\n", "self.nameTfd", "170", "W-32"),
+    # W-33. Ancient Arena rewards (T-116): f00247 starts at x 48 of the
+    #       panel and ran past its right edge. At most the panel less 68.
+    _cap(UI + "highArena/HighArenaReward.lua",
+         "\tself.des4:setPosition(ccp(self.des1:getPositionX() , self.des3:getPositionY()-36))\n",
+         "self.des4", "self.bg:getContentSize().width - 68", "W-33", indent="\t"),
+    # W-34. Arena menu card bubble (T-122): "Claim Reward" starts at x -68
+    #       in a bubble sized for 可领奖 (75 wide). At most 140.
+    _cap(UI + "arenaTypeSelect/ArenaTypeRenderNew.lua",
+         "    self.alertTfd:setAnchorPoint(ccp(0, 0.5))\n", "self.alertTfd", "140", "W-34"),
+    # W-35. Guild lobby member list headers (T-125): "Position", "Status"
+    #       and "Daily Activity" are centred on x -20, 80 and 200 at 26
+    #       ("PositionStatuDaily Activity"). Each fits its 100 / 120 spacing.
+    Patch(UI + "sociaty/sociatyMain/SociatyMainSelectedPanel.lua",
+          "  self:addChild(txt4)\n",
+          "  self:addChild(txt4)\n"
+          "  LOA_capWidth(txt2, 96); LOA_capWidth(txt3, 96); LOA_capWidth(txt4, 140) "
+          "-- LOA private server (W-35)\n"),
+    # W-36. Guild lobby info (T-126): "Rank: N" (y 440) and "Players: N/M"
+    #       (y 410) are fitted to 200-wide boxes from x 70, where the
+    #       English wrapped to two lines over each other. Both drop the box,
+    #       start at x 70 as before and are at most 200 wide (to the Rename
+    #       button).
+    Patch(UI + "sociaty/SociatyMain.lua",
+          "  self:addChild(self.numTxt)\n",
+          "  self:addChild(self.numTxt)\n"
+          f'  if not g_lan:getTxt("w10024"):find({_CJK}) then -- LOA private server (W-36)\n'
+          "    for _, l in ipairs({self.rankTxt, self.numTxt}) do\n"
+          "      l:setDimensions(CCSize(0, 0)); l:setAnchorPoint(ccp(0, 0.5)); l:setPositionX(70); "
+          "LOA_capWidth(l, 200)\n"
+          "    end\n"
+          "  end\n"),
+    # W-37. Guild review settings / chat conditions dialog (T-130): f00187
+    #       is centred on the dialog and wider than it. At most the dialog
+    #       less 60.
+    _cap(UI + "sociaty/sociatyMain/SociatyMainAutoExamineBox.lua",
+         "    imgBg:addNode(txt1);\n", "txt1", "imgBg:getContentSize().width - 60", "W-37"),
+    # W-38. Mercenary Camp tabs (T-139): the titles start 20 into a tab
+    #       about 143 wide and ran over the slot buttons. At most 115.
+    _cap(UI + "sociaty/SociatyCampUI.lua",
+         "        tabTfd1:setAnchorPoint(ccp(0, 0.5));\n", "tabTfd1", "115", "W-38",
+         indent="        "),
+    # W-39. Academy ribbons (T-148, T-151): "Training Grounds" and
+    #       "Mercenary Camp" are centred on their ribbons at 26 and wider
+    #       than them. At most 0.7 of the ribbon (its ends curl).
+    *[_cap(UI + f"sociaty/{f}.lua",
+           "\ttitleTxt:setPosition(ccp(titleBg:getContentSize().width/2 , "
+           "titleBg:getContentSize().height/2))\n",
+           "titleTxt", "titleBg:getContentSize().width * 0.7", "W-39", indent="\t")
+      for f in ("SociatyCampUI", "SociatyTrainUI")],
+    # W-40. Leaderboard rows (T-160): the name starts at 100 (+ the rank
+    #       column's offset) and the guild is centred on 400 ("Rose Knight
+    #       1No Guild"). The name is at most 230 less that offset, the guild
+    #       at most 110.
+    _cap(UI + "top/TopRightRow.lua", "\tself.bg:addChild(playerName);\n",
+         "playerName", "230 - ttfPx", "W-40", indent="\t"),
+    _cap(UI + "top/TopRightRow.lua", "\tsocityName:setPosition(ccp(400,bgSize.height/2));\n",
+         "socityName", "110", "W-40", indent="\t"),
+    # W-41. Alchemy and stamina windows (T-232, T-234): f00021 "Higher VIP
+    #       levels grant a higher crit multiplier" and f00010 "Raise your VIP
+    #       level to get more attempts" are centred and wider than the
+    #       dialog (alert_bg). At most the dialog less 40.
+    _cap(UI + "DigUI.lua", "  self.bg_rect:addNode(self.tip_txt2)\n",
+         "self.tip_txt2", "self.bg_rect:getContentSize().width - 40", "W-41", indent="  "),
+    *[_cap(UI + f"{f}.lua", "  bg:addNode(self.FinishTip);\n",
+           "self.FinishTip", "self.bg_rect:getContentSize().width - 40", "W-41", indent="  ")
+      for f in ("DigUI", "StrengthUI")],
 )

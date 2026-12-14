@@ -279,3 +279,27 @@ def test_w26_w27_wheel_ranking_names_end_before_the_score_and_five_rows_fit(
     assert out[1] == "1.000 1"            # a short name keeps its size
     scale, clear = out[2].split()
     assert float(scale) < 1 and clear == "1"
+
+
+def test_w28_cap_width_scales_long_english_labels_and_refits_after_set_string() -> None:
+    out = run_lua(ui_world._CAP_WIDTH + r"""
+local function label(text)
+    local l = {text = text, scale = 1}
+    function l:getString() return self.text end
+    function l:setString(t) self.text = t end
+    function l:getContentSize() return {width = 12 * #self.text, height = 30} end
+    function l:setScale(k) self.scale = k end
+    return l
+end
+local a = LOA_capWidth(label("Demon Lord's Catacombs"), 132)   -- 264 wide
+local b = LOA_capWidth(label("Medusa 2"), 132)                 -- fits
+local c = LOA_capWidth(label("排名"), 10)                       -- Chinese: stock
+local d = LOA_capWidth(label("Wide text here"), -5)            -- no room known: stock
+io.write(a.scale, " ", b.scale, " ", c.scale, " ", d.scale, "\n")
+a:setString("Short")                                             -- refit after a later set
+b:setString("Lightwing Seraph 5 of the Long Name")
+io.write(a.scale, " ", string.format("%.3f", b.scale), "\n")
+""")
+    first, second = out.splitlines()
+    assert first.split() == ["0.5", "1", "1", "1"]
+    assert second.split() == ["1", f"{132 / (12 * 35):.3f}"]
