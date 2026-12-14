@@ -84,6 +84,14 @@ VIP_RESET_ENTRY = 10100
 
 PENDING_KEY = "level_pending"
 
+# S-502: new_player_guide_info 10290 女神被我们解救出来, saved by the
+# BattleEndLayer burst (BattleEndLayer.lua:1035-1043) after stage 10010 is won.
+# Below it, a lost first stage deadlocks the guide: the equip chain 10190-10210
+# wants item 10000 (hero_quality item0 of hero 100000) on a hero of its
+# required_level 2 (RoleEquipItemRender.lua:126-142), and 10250-10280 tap
+# stage 10010 (LevelBuild.lua:48, LineFrame.lua:502), locked until 1-1 is won.
+GUIDE_STAGE_TWO_WON = 10290
+
 _default_rng = random.SystemRandom()
 
 
@@ -377,6 +385,16 @@ def handlers(
         elite = chapter_type(cfg, lvl) == CHAPTER_ELITE
         master = chapter_type(cfg, lvl) == CHAPTER_SIGNET
         star = max(0, min(3, int(req.star)))
+        if (star == 0 and lvl == cfg.first_stage() and int(row["last_level"]) == 0
+                and int(row["guide_id"]) < GUIDE_STAGE_TWO_WON):
+            # S-502: the first clear of 1-1 in the tutorial cannot be lost. A
+            # 1-star win pays the stage's certain item 10000, the hero xp that
+            # lifts the guide hero to level 2 and last_level 10000, which is
+            # what both guide steps wait for; LevelOutRes.star overrides the
+            # client's own result (BattleFactoryLevel.lua:287-296).
+            log.info("stage %d lost in the tutorial (guide %d), settled as 1 star",
+                     lvl, int(row["guide_id"]))
+            star = 1
         won = star > 0
 
         granted = {"gold": int(row["gold"]), "diamond": int(row["diamond"]), "items": []}

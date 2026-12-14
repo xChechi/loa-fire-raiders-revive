@@ -266,8 +266,63 @@ def test_level_out_twice_grants_once(reg, cfg, world) -> None:
     assert list(second.drop) == []
 
 
+def test_a_lost_first_stage_in_the_tutorial_settles_as_a_one_star_win(
+    reg, cfg, world
+) -> None:
+    """S-502: after a lost 1-1 the guide's equip chain (10180-10210) wants item
+    10000 on a level-2 hero and its stage step (10250-10280) taps stage 10010.
+    A forced 1-star win (BattleFactoryLevel:forceResult) pays all three."""
+    conn, pid, handlers, session = world
+    from server.db import grant_hero, items_of, set_guide_id
+    grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    set_guide_id(conn, pid, 10150)
+    res = _fight(handlers, session, reg, 10000, star=0)
+    assert res.status == 0
+    assert res.star == 1
+    row = find_player(conn, "stefan")
+    assert int(row["last_level"]) == 10000
+    assert level.frontier(cfg, row) == 10010
+    bag = {int(i["entry"]): int(i["amount"]) for i in items_of(conn, pid)}
+    assert bag.get(10000, 0) >= 1
+    hero_level = conn.execute(
+        "SELECT level FROM heroes WHERE player_id = ? AND entry = 100000", (pid,)
+    ).fetchone()[0]
+    assert hero_level >= int(cfg.item(10000)["required_level"])
+    prog = conn.execute(
+        "SELECT * FROM levels WHERE player_id = ? AND level = 10000", (pid,)
+    ).fetchone()
+    assert int(prog["star"]) == 1
+    into = handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10010))
+    assert into.flag == 0
+
+
+def test_a_lost_first_stage_replay_in_the_tutorial_stays_a_loss(
+    reg, cfg, world
+) -> None:
+    """Only the first clear is forced: once last_level moved, a loss is a loss."""
+    conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, 10160)
+    set_last_level(conn, pid, 10000)
+    res = _fight(handlers, session, reg, 10000, star=0)
+    assert res.star == 0
+    assert int(find_player(conn, "stefan")["gold"]) == 1280000
+
+
+def test_a_lost_later_stage_in_the_tutorial_stays_a_loss(reg, cfg, world) -> None:
+    conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, 10280)
+    set_last_level(conn, pid, 10000)
+    res = _fight(handlers, session, reg, 10010, star=0)
+    assert res.star == 0
+    assert int(find_player(conn, "stefan")["last_level"]) == 10000
+
+
 def test_a_loss_keeps_the_stage_locked_and_pays_nothing(reg, cfg, world) -> None:
     conn, pid, handlers, session = world
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, level.GUIDE_STAGE_TWO_WON)   # past the tutorial
     res = _fight(handlers, session, reg, 10000, star=0)
     assert res.status == 0
     row = find_player(conn, "stefan")
@@ -570,8 +625,9 @@ def test_level_out_hero_notify_carries_new_level_2(reg, cfg, world) -> None:
 
 def test_lost_fight_pushes_no_hero_notify(reg, cfg, world) -> None:
     conn, pid, handlers, session = world
-    from server.db import grant_hero
+    from server.db import grant_hero, set_guide_id
     grant_hero(conn, pid, 100000, 10, star=1, level=1)
+    set_guide_id(conn, pid, level.GUIDE_STAGE_TWO_WON)   # S-502 forces 1-1 before it
     handlers[(5, 2201)](session, reg.message_class("LevelIntoReq")(level=10000))
     session.outbox.clear()
     req = reg.message_class("LevelOutReq")(level=10000, star=0, angel=0)

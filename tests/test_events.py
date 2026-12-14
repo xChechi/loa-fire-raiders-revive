@@ -301,6 +301,8 @@ def test_bump_stage_win_counts_normal_and_elite(reg, cfg, settings, world) -> No
 
     conn, pid, _, session = world
     _set_level(conn, pid, 10)
+    from server.db import set_guide_id
+    set_guide_id(conn, pid, level.GUIDE_STAGE_TWO_WON)   # S-502 forces 1-1 before it
     handlers = level.handlers(reg, settings, conn, cfg, rng=random.Random(1))
 
     def fight(lvl, star):
