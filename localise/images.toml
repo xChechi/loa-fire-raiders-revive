@@ -1801,3 +1801,637 @@ en = "Control"
 light = 80
 erase = [16, 10, 71, 41]
 text = [14, 11, 73, 41]
+
+# --- final pre-play audit F4 (14-12-2026): first-hour images still in Chinese -------
+# Terms follow Language_en.lua: 自动战斗 Auto Battle, 取消 Cancel, 十连抽 10x Summon,
+# 灵魂石 Soul Stone, 一键领取 Claim All, 购买 Buy, 未解锁 Locked, 升星 Star Up,
+# 战力: Power:, 突破 Breakthrough, 光环 Aura, 领取 Claim, 已领取 Claimed, 联盟经验
+# Alliance EXP, 确定 OK, 神秘商人 Mystic Merchant, 发红包 Send Red Envelope,
+# 抢红包 Grab Red Envelopes, 失败 Defeat.
+
+# Battle screen (BattleUI.lua): white glyphs with a dark teal outline on the
+# round Auto button. On the locked one the glyphs are drawn over the pale lock,
+# so the light threshold sits above the lock body (about 185) and the halo takes
+# the dark outline.
+[[image]]
+preset = "screen_plate"
+path = "ui/battle_auto_btn.png"
+zh = "自动"
+en = "Auto"
+grow = 2
+halo = 2
+erase = [30, 42, 90, 74]
+text = [24, 44, 94, 72]
+fill = ["#ffffff", "#e4f4f4"]
+outline = "#0a3a3a"
+stroke = 0.14
+
+[[image]]
+preset = "screen_plate"
+path = "ui/battle_auto_lock.png"
+zh = "自动"
+en = "Auto"
+light = 222
+grow = 1
+halo = 3
+erase = [30, 42, 90, 74]
+text = [24, 44, 94, 72]
+fill = ["#ffffff", "#e4f4f4"]
+outline = "#0a3a3a"
+stroke = 0.14
+
+[[image]]
+# Defeat result banner (BattleEndLayer.lua), grey type on the grey scroll;
+# same look as the 失败 sprite of the defeat armature above.
+preset = "screen_plate"
+path = "ui/fight_end_bg_lose.png"
+zh = "失败"
+en = "Defeat"
+mask = "all"
+erase = [70, 82, 226, 154]
+text = [60, 84, 236, 152]
+fill = ["#f6f6f6", "#9c9c9c"]
+outline = "#383838"
+stroke = 0.1
+shadow = 2
+
+[[image]]
+# Pause screen (BattlePauseLayer.lua) and other dialogs.
+preset = "screen_plate"
+path = "ui/btn_cancel.png"
+zh = "取消"
+en = "Cancel"
+grow = 2
+halo = 2
+erase = [44, 18, 101, 50]
+text = [30, 19, 120, 49]
+fill = ["#ffffff", "#e8f4ec"]
+outline = "#0a3a1a"
+stroke = 0.14
+
+[[image]]
+preset = "screen_plate"
+path = "ui/btn_ok.png"
+zh = "确定"
+en = "OK"
+grow = 2
+halo = 2
+erase = [44, 18, 101, 50]
+text = [30, 19, 120, 49]
+fill = ["#ffffff", "#e4f4f4"]
+outline = "#0a3a3a"
+stroke = 0.14
+
+# Tavern (TavernFace*.lua): text-only images, gold or green type with a dark rim.
+[preset.tavern_gold]
+group = "on-screen"
+mode = "clear"
+mask = "opaque"
+lines = 2
+fill = ["#fff27a", "#ff9000"]
+outline = "#4a1a00"
+stroke = 0.14
+
+[preset.tavern_green]
+group = "on-screen"
+mode = "clear"
+mask = "opaque"
+lines = 2
+fill = ["#e0ff60", "#20b010"]
+outline = "#0a2a00"
+stroke = 0.14
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/tavern_tip_first_draw_1.png"
+zh = "首次单抽"
+en = "First Summon"
+text = [2, 6, 118, 46]
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/tavern_tip_first_draw_10.png"
+zh = "首次十连抽"
+en = "First 10x Summon"
+text = [4, 10, 146, 52]
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/tavern_tip_again.png"
+zh = "再抽"
+en = "Again"
+lines = 1
+text = [0, 0, 52, 27]
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/tavern_10chou.png"
+zh = "十连抽"
+en = "10x Summon"
+lines = 1
+text = [0, 0, 85, 27]
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/tavern_hunshi.png"
+zh = "必得灵魂石"
+en = "Soul Stone Guaranteed"
+text = [2, 1, 142, 36]
+
+[[image]]
+preset = "tavern_green"
+path = "ui/tavern_hero.png"
+zh = "必得英雄"
+en = "Hero Guaranteed"
+text = [2, 1, 117, 35]
+
+[[image]]
+preset = "tavern_green"
+path = "ui/tavern_tip_hero_star_2.png"
+zh = "必得二星英雄"
+en = "2-Star Hero Guaranteed"
+text = [2, 4, 158, 47]
+
+[[image]]
+preset = "tavern_green"
+path = "ui/tavern_tip_hero_star_2_new.png"
+zh = "必得二星以上英雄"
+en = "2-Star+ Hero Guaranteed"
+text = [2, 4, 158, 47]
+
+[[image]]
+preset = "tavern_green"
+path = "ui/tavern_tip_hero_star_3.png"
+zh = "必得三星英雄"
+en = "3-Star Hero Guaranteed"
+text = [2, 4, 158, 47]
+
+# Quests (newtask/TaskBaseCell.lua, TaskBasePanel.lua, NewTaskUI.lua).
+[[image]]
+preset = "tavern_gold"
+path = "ui/task_task_ok.png"
+zh = "任务完成！"
+en = "Quest Complete!"
+lines = 1
+outline = "#4a1800"
+text = [2, 2, 336, 72]
+
+[[image]]
+preset = "tavern_gold"
+path = "ui/task_achive_ok.png"
+zh = "成就达成！"
+en = "Achievement Unlocked!"
+lines = 1
+outline = "#4a1800"
+text = [2, 2, 336, 72]
+
+[[image]]
+# The caption beside the girl; the girl stays.
+preset = "screen_text"
+path = "ui/finishTaskIcon.png"
+zh = "恭喜您完成了所有的日常任务n_n"
+en = "You've finished every daily quest! ^_^"
+erase = [192, 86, 673, 136]
+text = [198, 92, 668, 130]
+fill = ["#fff4e0", "#e0b088"]
+outline = "#5a3018"
+stroke = 0.14
+max_size = 26
+
+[[image]]
+preset = "screen_text"
+path = "ui/finishAchiveIcon.png"
+zh = "恭喜您达成了当前所有成就喔！"
+en = "You've unlocked every achievement so far!"
+erase = [192, 86, 621, 136]
+text = [198, 92, 618, 130]
+fill = ["#fff4e0", "#e0b088"]
+outline = "#5a3018"
+stroke = 0.14
+max_size = 26
+
+[[image]]
+preset = "screen_plate"
+path = "ui/btn/task_auto_get.png"
+zh = "一键领取"
+en = "Claim All"
+lines = 2
+grow = 2
+halo = 2
+erase = [24, 25, 89, 89]
+text = [18, 28, 96, 88]
+fill = ["#ffffff", "#e8f4ec"]
+outline = "#0a3a1a"
+stroke = 0.14
+
+# Training (train/TrainPanel.lua, TrainBlock.lua, AngelInheritancePanel.lua).
+[[image]]
+preset = "screen_text"
+path = "ui/train_btn_add_label.png"
+zh = "添加"
+en = "Add"
+erase = [46, 86, 104, 118]
+text = [30, 88, 120, 116]
+fill = ["#80ff60", "#10c010"]
+outline = "#0a2a05"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/train_buy_btn.png"
+zh = "购买"
+en = "Buy"
+erase = [0, 56, 51, 82]
+text = [0, 57, 51, 82]
+fill = ["#e8ff50", "#90d000"]
+outline = "#2a4a00"
+stroke = 0.14
+
+[[image]]
+# Dark brown type pressed into the parchment plaque.
+preset = "screen_plate"
+path = "ui/train_speed_btn_bg.png"
+zh = "加速训练"
+en = "Speed Up"
+mask = "color"
+color = "#5c4434"
+tol = 50
+grow = 1
+erase = [40, 30, 150, 60]
+text = [36, 31, 154, 59]
+fill = ["#5a4030", "#3e2818"]
+outline = "#d8c4ae"
+stroke = 0.06
+
+[[image]]
+preset = "screen_plate"
+path = "ui/train_bg_box_lock_2.png"
+zh = "未解锁"
+en = "Locked"
+mask = "color"
+color = "#2a1408"
+tol = 45
+grow = 1
+erase = [154, 56, 242, 86]
+text = [150, 58, 286, 84]
+fill = ["#2a1408", "#1a0a04"]
+stroke = 0
+
+# Angel star-up result (angel/AngelUpstarAlert.lua).
+[[image]]
+# Pale blue title over the ribbon; the box is filled in from the ribbon and the
+# English covers it on two lines.
+preset = "title_plate"
+group = "on-screen"
+path = "ui/upstar_suc.png"
+zh = "升星成功"
+en = "Star Up\nSuccess!"
+erase = [62, 30, 368, 120]
+text = [64, 26, 366, 122]
+fill = ["#ffffff", "#40b8ff"]
+outline = "#0a2060"
+stroke = 0.1
+glow = "#40a0ff"
+glow_radius = 4
+
+[[image]]
+preset = "screen_text"
+path = "ui/upstar_fight.png"
+zh = "战力:"
+en = "Power:"
+text = [1, 1, 93, 37]
+fill = ["#fff080", "#ffb020"]
+outline = "#8a2000"
+stroke = 0.14
+
+[[image]]
+# Blue type in a dark glow, the whole image is the label.
+preset = "screen_text"
+path = "ui/upstar_aura_break.png"
+zh = "技能突破"
+en = "Skill Breakthrough"
+lines = 2
+text = [4, 3, 124, 42]
+fill = ["#e8ffff", "#40a8ff"]
+outline = "#0a2050"
+stroke = 0.12
+glow = "#2060c0"
+glow_radius = 3
+
+[[image]]
+preset = "screen_text"
+path = "ui/upstar_aura_unlock.png"
+zh = "光环解锁"
+en = "Aura Unlocked"
+lines = 2
+text = [4, 3, 124, 42]
+fill = ["#e8ffff", "#40a8ff"]
+outline = "#0a2050"
+stroke = 0.12
+glow = "#2060c0"
+glow_radius = 3
+
+# Mail (email/EmailInfoPanel.lua, EmailReadPanel.lua).
+[[image]]
+preset = "screen_plate"
+path = "ui/email_btn_lingqu.png"
+zh = "领取"
+en = "Claim"
+grow = 2
+halo = 2
+erase = [44, 18, 101, 49]
+text = [30, 19, 120, 49]
+fill = ["#ffffff", "#ffe8e8"]
+outline = "#8a1808"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/email_img_1.png"
+zh = "暂时没有相关邮件喔！"
+en = "No mail here yet!"
+erase = [268, 98, 570, 144]
+text = [272, 102, 566, 140]
+fill = ["#fff4e0", "#e0b088"]
+outline = "#5a3018"
+stroke = 0.14
+max_size = 28
+
+# Seven-day and sign-in rewards (seven/SevenCell.lua, SignUI.lua).
+[[image]]
+preset = "screen_text"
+path = "ui/seven_img_got.png"
+zh = "已领取"
+en = "Claimed"
+text = [1, 1, 79, 28]
+fill = ["#4a2810", "#2a1408"]
+outline = "#e8b888"
+stroke = 0.16
+
+[[image]]
+# Yellow type with a dark green rim on the tilted green ribbon.
+preset = "screen_plate"
+path = "ui/sign_gift_text.png"
+zh = "全勤大礼包"
+en = "Attendance Gift"
+mask = "color"
+color = "#f0f040"
+tol = 80
+grow = 1
+halo = 3
+lines = 2
+erase = [34, 24, 266, 118]
+text = [50, 38, 252, 104]
+rotate = 10
+fill = ["#ffff90", "#f0d020"]
+outline = "#1a4008"
+stroke = 0.14
+
+# Hero awakening (roleUI/roleLeft/RoleAwakeView.lua, RoleAwakeAllAttrView.lua).
+# The NEW !! over the burst stays; the yellow line under it is redrawn.
+[[image]]
+preset = "screen_plate"
+path = "ui/roleAwake/newAppear.png"
+zh = "觉醒外形！"
+en = "New Look!"
+mask = "color"
+color = "#f8e020"
+tol = 70
+grow = 1
+halo = 2
+erase = [[16, 29, 116, 64], [89, 15, 119, 30], [56, 25, 92, 30], [76, 20, 92, 26]]
+text = [20, 32, 112, 60]
+rotate = 12
+fill = ["#ffff60", "#f0c000"]
+outline = "#2a1000"
+stroke = 0.14
+
+[[image]]
+preset = "screen_plate"
+path = "ui/roleAwake/newSkill.png"
+zh = "觉醒技能！"
+en = "New Skill!"
+mask = "color"
+color = "#f8e020"
+tol = 70
+grow = 1
+halo = 2
+erase = [[16, 29, 116, 64], [89, 15, 119, 30], [56, 25, 92, 30], [76, 20, 92, 26]]
+text = [20, 32, 112, 60]
+rotate = 12
+fill = ["#ffff60", "#f0c000"]
+outline = "#2a1000"
+stroke = 0.14
+
+[[image]]
+# Gold 觉醒 over the shield, white 总属性一览 inside it.
+preset = "screen_plate"
+path = "ui/roleAwake/allAttrsIcon.png"
+zh = "觉醒 总属性一览"
+en = "Awaken"
+mask = "lum"
+light = 100
+grow = 2
+halo = 3
+erase = [[18, 2, 128, 60], [12, 62, 134, 92]]
+text = [14, 4, 132, 58]
+fill = ["#fff080", "#ff8a00"]
+outline = "#5a1800"
+stroke = 0.12
+parts = [
+    {en = "All Stats", text = [12, 63, 134, 91], fill = ["#ffffff", "#f0e8e8"], outline = "#3a1010"},
+]
+
+[[image]]
+# Orange type on the dark title bar of the item source list.
+preset = "screen_plate"
+path = "ui/nslm_rolePanelUI/getEquip/roleUIGetEquipTitleBg1.png"
+zh = "获取途径"
+en = "How to Get"
+mask = "lum"
+light = 90
+grow = 2
+erase = [110, 5, 214, 37]
+text = [70, 6, 258, 36]
+fill = ["#ffd040", "#f09010"]
+outline = "#3a1a08"
+stroke = 0.08
+
+# Sweep result (des/DesSweepCell.lua).
+[[image]]
+preset = "screen_text"
+path = "ui/img_sweep_finish.png"
+zh = "扫荡完成！"
+en = "Sweep Complete!"
+text = [2, 2, 306, 75]
+fill = ["#ffffff", "#ffe4a0"]
+outline = "#d05a00"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/img/costIcon11.png"
+zh = "联盟EXP"
+en = "Alliance EXP"
+text = [1, 1, 102, 27]
+fill = ["#d8ff40", "#30b020"]
+outline = "#0a3008"
+stroke = 0.14
+
+# Line-up (line/LineHeroCoin.lua): the add-mercenary slot.
+[[image]]
+preset = "screen_plate"
+path = "ui/line_add_soldier.png"
+zh = "佣兵"
+en = "Mercenary"
+grow = 2
+erase = [14, 12, 84, 50]
+text = [8, 16, 91, 46]
+fill = ["#ffffff", "#eaf6ea"]
+outline = "#0a4a1a"
+stroke = 0.1
+
+# Main scene and shops.
+[[image]]
+# Dark glyphs with an orange glow on the tilted plaque (about 27 degrees); the
+# girl under it stays, so the erase boxes follow the plaque.
+preset = "screen_plate"
+path = "ui/mysteryisComeIcon.png"
+zh = "神秘商人"
+en = "Mystic Merchant"
+mask = "color"
+color = "#301408"
+tol = 65
+grow = 2
+erase = [[20, 48, 70, 90], [55, 30, 95, 72], [85, 22, 125, 60]]
+text = [19, 44, 125, 67]
+rotate = 27
+fill = ["#ffeab8", "#f0b060"]
+outline = "#3a1404"
+stroke = 0.14
+
+[[image]]
+# Gold type on the silver pebble (recharge/RechargeBox.lua).
+preset = "screen_plate"
+path = "ui/recharge_tip_one.png"
+zh = "限一次"
+en = "Once Only"
+mask = "all"
+erase = [26, 26, 121, 58]
+text = [20, 26, 124, 58]
+fill = ["#fff080", "#f08010"]
+outline = "#6a1000"
+stroke = 0.14
+
+# Hero soul-stone tiers (roleUI/RoleCostStonePanel.lua level2Url, idx 1-5).
+[preset.stone_stage]
+group = "on-screen"
+mode = "inpaint"
+mask = "all"
+lines = 2
+stroke = 0.12
+
+[[image]]
+preset = "stone_stage"
+path = "ui/costStone/stage_white.png"
+zh = "泛泛之交"
+en = "Acquainted"
+erase = [10, 58, 141, 94]
+text = [8, 58, 144, 94]
+fill = ["#ffffff", "#909090"]
+outline = "#202020"
+
+[[image]]
+preset = "stone_stage"
+path = "ui/costStone/stage_blue.png"
+zh = "亲密无间"
+en = "Inseparable"
+erase = [36, 60, 168, 95]
+text = [32, 60, 172, 95]
+fill = ["#ffffff", "#2a7aff"]
+outline = "#082060"
+
+[[image]]
+preset = "stone_stage"
+path = "ui/costStone/stage_green.png"
+zh = "情投意合"
+en = "Kindred Spirits"
+erase = [20, 60, 152, 96]
+text = [16, 60, 156, 96]
+fill = ["#ffffff", "#30d020"]
+outline = "#0a3a08"
+
+[[image]]
+preset = "stone_stage"
+path = "ui/costStone/stage_purple.png"
+zh = "心有灵犀"
+en = "Soulmates"
+erase = [54, 54, 184, 92]
+text = [50, 54, 188, 92]
+fill = ["#ffffff", "#e040ff"]
+outline = "#4a0868"
+
+[[image]]
+preset = "stone_stage"
+path = "ui/costStone/stage_orange.png"
+zh = "心心相映"
+en = "Hearts as One"
+erase = [22, 60, 155, 97]
+text = [18, 60, 158, 97]
+fill = ["#ffffff", "#ff8a20"]
+outline = "#5a1800"
+
+[[image]]
+preset = "screen_plate"
+path = "ui/costStone/upgrade_bg.png"
+zh = "升级"
+en = "Upgrade"
+grow = 3
+halo = 2
+erase = [46, 66, 124, 110]
+text = [38, 70, 133, 106]
+fill = ["#ffffff", "#e4f4ec"]
+outline = "#0a3020"
+stroke = 0.14
+
+# New Year event (NewYearDoor.lua, GameActivityBtnPanel.lua). The icon is the
+# same picture as actBtn_3, so it takes the same entry.
+[[image]]
+group = "on-screen"
+path = "ui/NewYearImg/NewYear_Activity_icon.png"
+zh = "抢"
+en = "Grab"
+mode = "inpaint"
+mask = "lum"
+light = 150
+grow = 2
+erase = [32, 42, 70, 78]
+text = [28, 46, 72, 74]
+lines = 1
+fill = ["#fff2a0", "#f0b020"]
+outline = "#6a1000"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/NewYearImg/entrynote1.png"
+zh = "发红包"
+en = "Send Red Envelope"
+lines = 2
+erase = [28, 0, 108, 31]
+text = [2, 0, 140, 31]
+fill = ["#e8ff40", "#a0d000"]
+outline = "#1a3a00"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/NewYearImg/entrynote2.png"
+zh = "抢红包"
+en = "Grab Red Envelopes"
+lines = 2
+erase = [42, 0, 122, 31]
+text = [2, 0, 154, 31]
+fill = ["#e8ff40", "#a0d000"]
+outline = "#1a3a00"
+stroke = 0.14
