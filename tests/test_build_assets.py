@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from client.build_assets import ALL_PATCHES, PATCHES, PatchNotFound, apply_patches, main
-from client.patches import ui_generic, ui_heroes, ui_items, ui_world
+from client.patches import ui_generic, ui_growth, ui_heroes, ui_items, ui_world
 
 STOCK_SCRIPTS = Path(".stock/assets/scripts")
 BATTLE_FACTORY = "scripts/app/game/view/scenes/battleScene/type/BattleFactoryBase.lua"
@@ -1441,7 +1441,7 @@ def test_patch_count_is_64() -> None:
 
 
 def test_all_patches_are_the_core_64_plus_every_area_module() -> None:
-    areas = (ui_heroes, ui_items, ui_world, ui_generic)
+    areas = (ui_heroes, ui_items, ui_world, ui_generic, ui_growth)
     assert len(ALL_PATCHES) == 64 + sum(len(a.PATCHES) for a in areas)
     assert ALL_PATCHES[:64] == PATCHES
 
