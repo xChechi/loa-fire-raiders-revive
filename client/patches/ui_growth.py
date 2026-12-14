@@ -1,0 +1,127 @@
+"""Client patches for the Growth screens (X-n); see client/patches/__init__.py.
+
+Final audit (run 38a register, C:/tmp/loa-run38a/register.md): text layout on
+Growth > Stars, Star Soul, Blessing and Divine Beast / Divinity. Same rule as
+ui_world: when a label's text has no CJK it is laid out from its measured
+width, scaled down only as far as the room the Chinese layout gave it;
+Chinese text keeps the stock layout. Positions are design units (1200 x 720).
+Rows of these screens fixed elsewhere: T-202, T-225..T-228 and the T-231 cost
+row (ui_heroes), T-214..T-217 and T-221 (ui_items), the images (images.toml)
+and T-230's button wording (localise/write.py). T-222's tab titles are
+MMSButton titles, which patch 51 fits to the 178-wide tab.
+"""
+
+from __future__ import annotations
+
+from client.patch_type import Patch
+
+UI = "scripts/app/game/view/ui/"
+GROWTH_INFO = UI + "heroGrowth/HeroGrowthInfo.lua"
+STAR_LIST = UI + "heroStar/HeroStarListView.lua"
+
+# X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
+# Training": the label starts at x 30 of the 698-wide panel and the radios
+# sit 170 apart from x 80 + 170 (from 30 + 170 with the third, Special
+# Training, option), each a 46-wide button with its caption 10 after it. The
+# English captions are wider than 170, so the second button covered the
+# first caption. In English every radio starts 16 after the previous item
+# ends; if the row would end past x 668 (the panel less 30, where the
+# three-option Chinese row ends) the whole row is scaled about its start.
+_RADIO_ROW = (
+    "\tchoseTypePanel:addChild(node)\n"
+    "\tnode:setPosition(tempPos)\n"
+)
+_RADIO_ROW_NEW = _RADIO_ROW + (
+    "\t-- LOA private server (X-1): radios after the measured label, see client/patches/ui_growth.py.\n"
+    "\tpcall(function()\n"
+    "\t\tif strLabel:getString():find(\"[\\227-\\233]\") then return end\n"
+    "\t\tlocal x = 30 + strLabel:getContentSize().width + 16\n"
+    "\t\tnode:setPositionX(0)\n"
+    "\t\tfor _, r in ipairs(loaRadios) do\n"
+    "\t\t\tr.root:setPositionX(x + r.btn:getContentSize().width / 2)\n"
+    "\t\t\tx = x + r.width + 16\n"
+    "\t\tend\n"
+    "\t\tlocal room, right = self.growthNodeSize.width - 30, x - 16\n"
+    "\t\tif right > room then\n"
+    "\t\t\tlocal k = (room - 30) / (right - 30)\n"
+    "\t\t\tchoseTypePanel:setScale(k)\n"
+    "\t\t\tchoseTypePanel:setPositionX(-self.growthNodeSize.width/2 + 30 * (1 - k))\n"
+    "\t\tend\n"
+    "\tend)\n"
+)
+
+# X-2 (T-224). Stars resource row, on the 664-wide cost_bg centred at x 0:
+# "Training Stone :" centred on x -260 with its count at a fixed -200 and
+# the + button at -90, then "Cost per Use :" centred on 30 and the cost
+# (icon and amount, rebuilt by updateCostInfoPanel) from x 110. The English
+# label is about 210 wide, so it started outside the panel and the count
+# sat inside it ("Training Sto0e :"); "Cost per Use :" ran under the cost
+# icon. In English the row flows from x -320: label, count 6 after it, the
+# button 12 after that, "Cost per Use :" 12 after the button, the cost 12
+# after it; the three labels are scaled only if the row would pass x 320.
+# It is laid out again whenever the cost is rebuilt (after every count
+# change, updateStoneNum calls updateCostInfoPanel).
+_RES_ROW = (
+    "    txtLabel3:setPosition(ccp(30,0))\n"
+    "    resPanel:addChild(txtLabel3)\n"
+)
+_RES_ROW_NEW = _RES_ROW + (
+    "    -- LOA private server (X-2): the resource row flows from its measured labels.\n"
+    "    self.loaResRow = function()\n"
+    "        pcall(function()\n"
+    "            if txtLabel1:getString():find(\"[\\227-\\233]\") then return end\n"
+    "            local cost, costW = self.costInfoPanel, 0\n"
+    "            if cost then\n"
+    "                local ok, w = pcall(function() return cost:getContentSize().width end)\n"
+    "                if ok and type(w) == \"number\" then costW = w end\n"
+    "            end\n"
+    "            local btnW = add_btn:getContentSize().width\n"
+    "            local texts = txtLabel1:getContentSize().width + txtLabel2:getContentSize().width\n"
+    "                + txtLabel3:getContentSize().width\n"
+    "            local k = math.min(1, (640 - (6 + 12 + btnW + 12 + 12 + costW)) / texts)\n"
+    "            local x = -320\n"
+    "            txtLabel1:setAnchorPoint(ccp(0, 0.5)); txtLabel1:setScale(k); txtLabel1:setPositionX(x)\n"
+    "            x = x + txtLabel1:getContentSize().width * k + 6\n"
+    "            txtLabel2:setScale(k); txtLabel2:setPositionX(x)\n"
+    "            x = x + txtLabel2:getContentSize().width * k + 12\n"
+    "            add_btn:setPositionX(x + btnW / 2)\n"
+    "            x = x + btnW + 12\n"
+    "            txtLabel3:setAnchorPoint(ccp(0, 0.5)); txtLabel3:setScale(k); txtLabel3:setPositionX(x)\n"
+    "            x = x + txtLabel3:getContentSize().width * k + 12\n"
+    "            if cost then cost:setPositionX(x) end\n"
+    "        end)\n"
+    "    end\n"
+    "    self.loaResRow()\n"
+)
+
+PATCHES: tuple[Patch, ...] = (
+    # X-1 (T-223), the radio list's items, which stock drops.
+    Patch(GROWTH_INFO,
+          "\tlocal node = self:createRadioButtonlist(txtAry,function (index)\n",
+          "\tlocal node, loaRadios = self:createRadioButtonlist(txtAry,function (index)\n"),
+    # X-1 (T-223), the layout (_RADIO_ROW_NEW).
+    Patch(GROWTH_INFO, _RADIO_ROW, _RADIO_ROW_NEW),
+    # X-2 (T-224), the layout (_RES_ROW_NEW).
+    Patch(GROWTH_INFO, _RES_ROW, _RES_ROW_NEW),
+    # X-2 (T-224), again after the cost is rebuilt.
+    Patch(GROWTH_INFO,
+          "    self.costInfoPanel = tempNode\n",
+          "    self.costInfoPanel = tempNode\n"
+          "    if self.loaResRow then self.loaResRow() end -- LOA private server (X-2)\n"),
+    # X-3 (T-230, the footer). HeroStarListView (Growth > Star Soul, the hero
+    #     list): "Hero unlocks Star Soul at Purple quality" is centred under
+    #     the list with no box and ran past the panel; scaled to the panel
+    #     width less 20, as H-28 does for the Stars list.
+    Patch(STAR_LIST,
+          '\tlocal infoLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20026"),22)\n'
+          "\tself.bg:addChild(infoLabel,200)\n"
+          "\tinfoLabel:setColor(g_colorManager.C3_YELLOW)\n"
+          "\tinfoLabel:setPosition(ccp(self.bg:getContentSize().width/2,30))\n",
+          '\tlocal infoLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20026"),22)\n'
+          "\tself.bg:addChild(infoLabel,200)\n"
+          "\tinfoLabel:setColor(g_colorManager.C3_YELLOW)\n"
+          "\tinfoLabel:setPosition(ccp(self.bg:getContentSize().width/2,30))\n"
+          "\tlocal loaW, loaRoom = infoLabel:getContentSize().width, self.bg:getContentSize().width - 20"
+          " -- LOA private server (X-3)\n"
+          "\tif loaW > loaRoom then infoLabel:setScale(loaRoom / loaW) end\n"),
+)

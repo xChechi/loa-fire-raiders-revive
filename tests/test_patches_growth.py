@@ -1,0 +1,239 @@
+"""Patches of client/patches/ui_growth.py (Growth screens, X-n)."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from client.build_assets import apply_patches
+from client.patch_type import Patch
+from client.patches import ui_growth
+from tests.test_build_assets import TOUCHED, run_lua
+
+STOCK = Path(".stock/assets")
+# The English overlay ships its own copy of some files and the patches apply
+# on top of it. data/ is gitignored; a worktree reads the main tree's copy.
+EN_SCRIPTS = next((p for p in (Path("data/en/assets/scripts"),
+                               Path("../loa-private-server/data/en/assets/scripts"))
+                   if p.is_dir()), None)
+
+
+def _text(path: Path) -> str:
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+@pytest.fixture
+def assets(tmp_path: Path) -> Path:
+    """Every file any patch touches, patched the way the build patches them."""
+    root = tmp_path / "assets"
+    for rel in TOUCHED:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((STOCK / rel).read_bytes())
+    apply_patches(root, server_ip="10.0.2.2", username="stefan", port=8112)
+    return root
+
+
+def test_ui_growth_patches_are_patch_records_with_unique_anchors() -> None:
+    assert isinstance(ui_growth.PATCHES, tuple)
+    assert all(isinstance(p, Patch) for p in ui_growth.PATCHES)
+    anchors = [(p.relpath, p.old) for p in ui_growth.PATCHES]
+    assert len(anchors) == len(set(anchors))
+
+
+@pytest.mark.parametrize("patch", ui_growth.PATCHES, ids=lambda p: p.relpath.rsplit("/", 1)[-1])
+def test_growth_anchor_once_in_stock_and_english_overlay(patch: Patch) -> None:
+    assert _text(STOCK / patch.relpath).count(patch.old) == 1, patch.old[:80]
+    if EN_SCRIPTS is not None:
+        en = EN_SCRIPTS / patch.relpath[len("scripts/"):]
+        if en.is_file():
+            assert _text(en).count(patch.old) == 1, patch.old[:80]
+
+
+def test_no_growth_file_is_shipped_by_the_english_overlay() -> None:
+    if EN_SCRIPTS is None:
+        pytest.skip("no data/en overlay here")
+    for rel in {p.relpath for p in ui_growth.PATCHES}:
+        assert not (EN_SCRIPTS / rel[len("scripts/"):]).is_file(), rel
+
+
+def test_every_growth_patch_lands_in_its_file(assets: Path) -> None:
+    for p in ui_growth.PATCHES:
+        raw = (assets / p.relpath).read_bytes()
+        # each file keeps the line ending it arrived with (all are CRLF)
+        assert b"\r\n" in raw
+        assert p.new in raw.decode("utf-8").replace("\r\n", "\n"), p.new[:60]
+
+
+def test_growth_patched_files_compile_under_luajit(assets: Path) -> None:
+    if shutil.which("luajit") is None:
+        pytest.skip("luajit not installed")
+    for rel in sorted({p.relpath for p in ui_growth.PATCHES}):
+        proc = subprocess.run(["luajit", "-bl", str(assets / rel)], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace")
+        assert proc.returncode == 0, (rel, proc.stderr)
+
+
+# Fake labels and nodes: a label is 0.6 x size per byte wide (CJK bytes too,
+# which only matters for the stock-layout cases), anchors and scale recorded.
+SIM = r"""
+LBL = {}
+LBL.__index = LBL
+function newLabel(text, size, x)
+    return setmetatable({text = tostring(text or ""), size = size or 24, x = x or 0, y = 0,
+                         sc = 1, ax = 0.5, ay = 0.5}, LBL)
+end
+function LBL:getString() return self.text end
+function LBL:setString(t) self.text = tostring(t) end
+function LBL:getContentSize() return {width = 0.6 * self.size * #self.text, height = 1.3 * self.size} end
+function LBL:setFontSize(s) self.size = s end
+function LBL:setAnchorPoint(p) self.ax, self.ay = p.x, p.y end
+function LBL:setPositionX(x) self.x = x end
+function LBL:getPositionX() return self.x end
+function LBL:setPosition(p) self.x, self.y = p.x, p.y end
+function LBL:setScale(k) self.sc = k end
+function LBL:getScaleX() return self.sc end
+function LBL:left() return self.x - self.ax * self:getContentSize().width * self.sc end
+function LBL:right() return self:left() + self:getContentSize().width * self.sc end
+function newNode(x, w)
+    local n = {x = x or 0, sc = 1, w = w or 0}
+    function n:setPositionX(v) self.x = v end
+    function n:getPositionX() return self.x end
+    function n:setScale(k) self.sc = k end
+    function n:getScaleX() return self.sc end
+    function n:getContentSize() return {width = self.w, height = 46} end
+    return n
+end
+"""
+
+
+def _added(patch: Patch) -> str:
+    """The Lua a patch adds after its anchor."""
+    assert patch.new.startswith(patch.old)
+    return patch.new[len(patch.old):]
+
+
+def _patch(relpath: str, needle: str) -> Patch:
+    return next(p for p in ui_growth.PATCHES if p.relpath == relpath and needle in p.new)
+
+
+RADIO_SIM = SIM + r"""
+local strLabel = newLabel(STR, 24, 30); strLabel.ax = 0
+local node = newNode(80)
+local loaRadios = {}
+for i, cap in ipairs(CAPS) do
+    local lab = newLabel(cap, 24)
+    loaRadios[i] = {root = newNode(i * 170), btn = newNode(0, 46),
+                    width = lab:getContentSize().width + 46 + 10}
+end
+local choseTypePanel = newNode(-349)
+local self = {growthNodeSize = {width = 698, height = 625}}
+""" + "BLOCK" + r"""
+io.write(choseTypePanel.sc, " ", choseTypePanel.x, " ", node.x, " ", strLabel:right(), "\n")
+for _, r in ipairs(loaRadios) do
+    local left = node.x + r.root.x - 23
+    io.write(left, " ", left + r.width, "\n")
+end
+"""
+
+
+def _radio_row(label: str, caps: list[str]) -> tuple[float, float, float, float, list]:
+    block = _added(_patch(ui_growth.GROWTH_INFO, "(X-1)"))
+    caps_lua = "{" + ", ".join(f'"{c}"' for c in caps) + "}"
+    out = run_lua(f'STR = "{label}"\nCAPS = {caps_lua}\n' + RADIO_SIM.replace("BLOCK", block))
+    first, *rest = out.splitlines()
+    k, px, nx, label_end = map(float, first.split())
+    return k, px, nx, label_end, [tuple(map(float, line.split())) for line in rest]
+
+
+def test_x1_radios_follow_the_training_mode_label_inside_the_panel() -> None:
+    for caps in (["Basic Training", "Diamond Training"],
+                 ["Basic Training", "Diamond Training", "Special Training"]):
+        k, px, _, label_end, radios = _radio_row("Training Mode:", caps)
+        # left to right, 16 apart, starting after the label (panel-local, before scale)
+        spans = [(30.0, label_end)] + radios
+        assert all(abs(b[0] - a[1] - 16) < 1e-6 for a, b in zip(spans, spans[1:]))
+        # scaled about x 30 of the panel: the start stays, the end is inside x 668
+        assert k < 1
+        to_panel = lambda x: (px + 349) + k * x  # noqa: E731
+        assert abs(to_panel(30) - 30) < 1e-6
+        assert to_panel(radios[-1][1]) <= 668 + 1e-6
+
+
+def test_x1_chinese_radio_row_keeps_the_stock_layout() -> None:
+    k, px, nx, _, radios = _radio_row("培养方式:", ["普通培养", "钻石培养"])
+    assert (k, px, nx) == (1, -349, 80)
+    assert [r[0] for r in radios] == [80 + 170 - 23, 80 + 340 - 23]
+
+
+RES_SIM = SIM + r"""
+local txtLabel1 = newLabel("Training Stone :", 24, -260)
+local txtLabel2 = newLabel(COUNT, 24, -200); txtLabel2.ax = 0
+local add_btn = newNode(-90, 56)
+local txtLabel3 = newLabel(LABEL3, 24, 30)
+local self = {}
+""" + "BLOCK" + r"""
+local function report()
+    local cost = self.costInfoPanel
+    io.write(string.format("%.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n",
+        txtLabel1:left(), txtLabel1:right(), txtLabel2:left(), txtLabel2:right(),
+        add_btn.x - 28, add_btn.x + 28, txtLabel3:left(), txtLabel3:right(),
+        cost and cost.x or 0))
+end
+report()
+self.costInfoPanel = newNode(110, COSTW)
+self.loaResRow()
+report()
+io.write(self.costInfoPanel.x + COSTW, " ", txtLabel1.sc, "\n")
+"""
+
+
+def _res_row(count: str, cost_w: int, label3: str = "Cost per Use :") -> list[list[float]]:
+    block = _added(_patch(ui_growth.GROWTH_INFO, "(X-2): the resource row"))
+    out = run_lua(f'COUNT = "{count}"\nCOSTW = {cost_w}\nLABEL3 = "{label3}"\n'
+                  + RES_SIM.replace("BLOCK", block))
+    return [list(map(float, line.split())) for line in out.splitlines()]
+
+
+def test_x2_resource_row_flows_from_its_labels_inside_the_cost_bar() -> None:
+    for count, cost_w, scaled in (("0", 90, False), ("123456", 220, True)):
+        first, after, (cost_end, k) = _res_row(count, cost_w)
+        # before the cost exists, the labels already sit left to right
+        assert first[0] >= -332 and first[1] < first[2] < first[3] < first[4]
+        # with the cost: label, count, button, label, cost, in order, no overlap
+        edges = after[:8]
+        assert all(a <= b + 1e-6 for a, b in zip(edges, edges[1:]))
+        assert after[0] == -320 and after[8] > after[7]
+        # the row ends inside the 664-wide bar (x 332), the labels scaled only when needed
+        assert cost_end <= 320 + 1e-6
+        assert (k < 1) == scaled
+
+
+def test_x2_chinese_resource_row_keeps_the_stock_layout() -> None:
+    block = _added(_patch(ui_growth.GROWTH_INFO, "(X-2): the resource row"))
+    out = run_lua('COUNT = "0"\nCOSTW = 90\nLABEL3 = "单次消耗:"\n'
+                  + RES_SIM.replace("BLOCK", block)
+                  .replace('"Training Stone :"', '"培养石:"'))
+    lines = [list(map(float, line.split())) for line in out.splitlines()]
+    # "培养石:" stays centred on -260, the count at -200, the cost at 110
+    after = lines[1]
+    assert after[2] == -200 and after[8] == 110
+    assert abs((after[0] + after[1]) / 2 + 260) < 1e-6
+
+
+def test_x2_hook_runs_after_every_cost_rebuild(assets: Path) -> None:
+    text = _text(assets / ui_growth.GROWTH_INFO)
+    rebuild = text.index("function HeroGrowthInfo:updateCostInfoPanel()")
+    assigned = text.index("self.costInfoPanel = tempNode", rebuild)
+    hook = text.index("if self.loaResRow then self.loaResRow() end", rebuild)
+    assert assigned < hook < text.index("\nfunction ", rebuild)
+
+
+def test_x3_star_soul_footer_fits_the_list_panel() -> None:
+    patch = next(p for p in ui_growth.PATCHES if p.relpath == ui_growth.STAR_LIST)
+    out = run_lua(SIM + r"""
+local infoLabel = newLabel("Hero unlocks Star Soul at Purple quality", 22)
+local self = {bg = {getContentSize = function() return {width = 437, height = 600} end}}
+""" + _added(patch) + 'io.write(infoLabel:getContentSize().width * infoLabel.sc, "\\n")\n')
+    assert abs(float(out) - (437 - 20)) < 1e-6

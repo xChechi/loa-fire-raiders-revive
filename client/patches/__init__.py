@@ -28,9 +28,9 @@ How to add patches here:
 from __future__ import annotations
 
 from client.patch_type import Patch
-from client.patches import ui_generic, ui_heroes, ui_items, ui_world
+from client.patches import ui_generic, ui_growth, ui_heroes, ui_items, ui_world
 
 # Fixed application order; do not reorder.
-_AREAS = (ui_heroes, ui_items, ui_world, ui_generic)
+_AREAS = (ui_heroes, ui_items, ui_world, ui_generic, ui_growth)
 
 EXTRA_PATCHES: tuple[Patch, ...] = tuple(p for area in _AREAS for p in area.PATCHES)
