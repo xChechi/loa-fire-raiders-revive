@@ -51,6 +51,8 @@ def test_item_patches_land_and_keep_line_endings(assets: Path) -> None:  # noqa:
         assert (b"\r\n" in raw) == (b"\r\n" in stock), rel
     for p in ui_items.PATCHES:
         assert p.new in patched(assets, p.relpath), p.relpath
+    # the Holy Gleam note no longer gets a box the create hook never saw
+    assert "desLabel:setDimensions" not in patched(assets, ui_items.ANGEL_SHENGHUI)
 
 
 def test_patched_item_files_compile_under_luajit(assets: Path) -> None:  # noqa: F811
@@ -112,6 +114,18 @@ def lua_str(s: str) -> str:
     ("Consumables", 28, 112, 40, 12, 1),
     # I-5 training slot quality, one-line box
     ("Purple Training Slot", 22, 190, 40, 12, 1),
+    # I-6 angel skill name left of the + button (the longest angel spell)
+    ("Cupid's Arrow", 20, 96, 52, 14, 2),
+    ("Prayer of the Water God", 20, 96, 52, 12, 3),
+    # I-7 aura name (the longest angel aura)
+    ("Swiftness of the Water God", 22, 234, 58, 16, 2),
+    ("Upgrade Cost", 20, 160, 44, 18, 1),
+    # I-8 advance hint and the two-sentence footer
+    ("This Angel hasn't been Advanced yet. Go Advance it now!", 26, 520, 80, 18, 2),
+    ("Advance Points reset every Monday at 5:00\\nThe higher the Advance value, the higher the "
+     "Angel's Advance success rate", 26, 490, 80, 14, 4),
+    # I-9 Holy Gleam note
+    ("Note: Inactive auras receive no bonus", 20, 190, 64, 14, 3),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:
@@ -127,6 +141,89 @@ def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_siz
         assert widest <= w
     else:
         assert widest <= 0.86 * w + 1
+
+
+# The module tests load a patched file with LUA_PRELUDE's quick stubs and call
+# one method on a fake self; labels are recorded with their box and position.
+LABELS = r"""
+g_require_model, g_require_components = "model.", "components."
+DEFAULT_TEXT_FONT = "msyh.ttf"
+LABELS = {}
+-- 0.5 x size per character, as the fit harness
+CCLabelTTF = {create = function(_, s, font, fs)
+    return {getContentSize = function() return {width = #tostring(s) * fs * 0.5, height = fs} end}
+end}
+g_lan = {getTxt = function(_, k) return ({z000018 = "Upgrade to", z000019 = "Star Unlock",
+    z000027 = "Upgrade Cost"})[k] or k end}
+g_cocoGUI_creator = {add_txt_mm = function(_, fs, text, x, y, parent, size, ha)
+    local l = {text = tostring(text), fs = fs, x = x, y = y - fs * 0.5, w = size.width, ha = ha}
+    LABELS[#LABELS + 1] = l
+    l.setColor = noop
+    return l
+end}
+cc.size = function(w, h) return {width = w, height = h} end
+kCCTextAlignmentLeft, kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter = 0, 1, 1
+g_colorManager = {}
+"""
+
+
+def test_i7_locked_aura_parts_follow_each_other(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(LABELS + f"""
+local Cell = loadfile("{lua_path(assets / ui_items.ANGEL_CIRCLE_CELL)}")()
+Cell.addLockTxt({{idx = 2, bg = {{}}}})
+for _, l in ipairs(LABELS) do io.write(l.text, "@", l.x - l.w / 2, "; ") end
+""")
+    # left-aligned 200-wide boxes: each text starts 100 left of its x
+    parts = [p.split("@") for p in out.strip("; ").split("; ")]
+    assert [t for t, _ in parts] == ["Upgrade to", "2", "Star Unlock"]
+    starts = [float(x) for _, x in parts]
+    # "Upgrade to" is 10 x 11 + 20 = 130 drawn at 22, "2" is 13
+    assert starts == [139, 139 + 130 + 6, 139 + 130 + 6 + 13 + 6]
+    # "Star Unlock" (11 x 11 + 22 = 143) ends before the + button at x 464
+    assert starts[2] + 143 < 464
+
+
+def test_i7_stock_locked_aura_parts_overlap() -> None:
+    # the stock layout this replaces: "Upgrade to" ran under the count
+    out = run_lua(LABELS + f"""
+local Cell = loadfile("{lua_path(STOCK_SCRIPTS / ui_items.ANGEL_CIRCLE_CELL[len("scripts/"):])}")()
+Cell.addLockTxt({{idx = 2, bg = {{}}}})
+for _, l in ipairs(LABELS) do io.write(l.x - l.w / 2, " ") end
+""")
+    starts = [float(x) for x in out.split()]
+    assert starts[1] - starts[0] < 130
+
+
+def test_i7_aura_row_name_level_cost_and_gold_do_not_overlap(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(LABELS + f"""
+RECORDS = {{}}
+g_cocoGUI_creator.add_record = function(_, x, y, vx)
+    RECORDS[#RECORDS + 1] = x
+    return {{setFieldImgScale = noop}}
+end
+g_roleData = {{player = {{gold = 10}}}}
+g_load_ui = ""
+local Cell = loadfile("{lua_path(assets / ui_items.ANGEL_CIRCLE_CELL)}")()
+local self = {{bg = {{}}}}
+Cell.addName(self, {{name = "Swiftness of the Water God"}})
+Cell.addLevel(self, {{level = 100}})
+Cell.addGoldNum(self, {{level = 5, upgrade_cost = 1000000}}, {{max_level = 100,
+    serverInfo = {{level = 50}}}})
+local name, cost = LABELS[1], LABELS[2]
+io.write(name.x - name.w / 2, " ", name.x + name.w / 2, " ", RECORDS[1], " ",
+    cost.x - cost.w / 2, " ", cost.x + cost.w / 2, " ", RECORDS[2])
+""")
+    name_l, name_r, lv_x, cost_l, cost_r, gold_x = (float(x) for x in out.split())
+    # name box from the icon's right (137) to before "Lv." (record x - 100)
+    assert name_l == 137 and name_r < lv_x - 100
+    # "Lv.100": value box starts at x - 100 + 30; three digits at 26 end before 464
+    assert lv_x - 70 + 3 * 13 + 6 < 464
+    # "Upgrade Cost" box ends before the gold icon (about 30 wide)
+    assert cost_l == 137 and cost_r < gold_x - 15
+    # seven digits at 22 from the value box start end before the + button
+    assert gold_x - 100 + 128 + 7 * 11 + 14 < 464
 
 
 def test_i1_gear_crafting_names_fit_their_column(assets: Path) -> None:  # noqa: F811

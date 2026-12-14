@@ -89,4 +89,112 @@ PATCHES: tuple[Patch, ...] = (
           '\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("m00324"),22,'
           "ccp(0,32),CCSize(190, 40),ui.TEXT_ALIGN_CENTER,true,ccp(0.5,0.5)); "
           f"tf1:{_VCENTER};\n"),
+    # I-6 (T-043). Angel > Skills: the skill name is a 200 x 50 box from
+    #     x -26 (centred at 74), but the green + sprite (79 wide at 105; its
+    #     drawn button starts near x 75) covers everything right of it, so
+    #     "Cupid's Arrow" read "Cupid's A..". The name now gets the room
+    #     left of the button, 96 x 52 from x -26, base 20 (52 is above 1.8
+    #     lines at 20, so patch 12 wraps it instead of squeezing one line),
+    #     centred 15 higher so a second line stays above "Lv.N".
+    Patch(ANGEL_SKILL_CELL,
+          "    local aura_name = g_cocoGUI_creator:add_txt_mm(22, curAuraInfo.name, 80 - 6, 27, "
+          "self.bg, cc.size(200, 50), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n",
+          "    local aura_name = g_cocoGUI_creator:add_txt_mm(20, curAuraInfo.name, 22, 41, "
+          "self.bg, cc.size(96, 52), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"),
+    # I-7 (T-045). Angel > Aura rows (568 x 122, origin bottom-left; + button
+    #     from x 464): the name's 200 x 50 box starts at x 137 and "Lv.N"
+    #     starts at x 263, so a name wider than 126 ran under the level
+    #     ("Power of Cu|Lv1"). Level moves to start at x 380 (value at 410,
+    #     "Lv.100" ends before 464), the name gets 137..371, 234 x 58 (two
+    #     lines allowed at base 22), centred at y 75.
+    Patch(ANGEL_CIRCLE_CELL,
+          "  g_cocoGUI_creator:add_txt_mm(22, curAuraInfo.name, 80 + 160 - 3, 27 + 62 - 12, "
+          "self.bg, cc.size(200, 50), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n",
+          "  g_cocoGUI_creator:add_txt_mm(22, curAuraInfo.name, 137 + 117, 75 + 11, "
+          "self.bg, cc.size(234, 58), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"),
+    Patch(ANGEL_CIRCLE_CELL,
+          "  g_cocoGUI_creator:add_record(80 + 160 - 3 + 106 + 20, 27 + 62 - 10 , 30, 0, \"Lv.\", ",
+          "  g_cocoGUI_creator:add_record(480, 27 + 62 - 10 , 30, 0, \"Lv.\", "),
+    #     The cost row: "Upgrade Cost" was centred at x 179 (box 200) and the
+    #     gold icon sits at 255, so the icon covered "st". The label now
+    #     starts at x 137 in a 160 x 44 one-line box (ends by 297) and the
+    #     gold record moves to 315 (value from 343; seven digits end before
+    #     the + button at 464).
+    Patch(ANGEL_CIRCLE_CELL,
+          '        local txt_cost = g_cocoGUI_creator:add_txt_mm(20, g_lan:getTxt("z000027"), '
+          "245 - 66, 45 + offsetY, self.bg, cc.size(200, 44), kCCTextAlignmentCenter, "
+          "kCCVerticalTextAlignmentCenter)\n",
+          '        local txt_cost = g_cocoGUI_creator:add_txt_mm(20, g_lan:getTxt("z000027"), '
+          "137 + 80, 45 + offsetY, self.bg, cc.size(160, 44), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter)\n"),
+    Patch(ANGEL_CIRCLE_CELL,
+          "        local goldRecord = g_cocoGUI_creator:add_record(60 + 195, 45 + offsetY, 128, -2, ",
+          "        local goldRecord = g_cocoGUI_creator:add_record(315, 45 + offsetY, 128, -2, "),
+    #     Locked rows: "Upgrade to", the star count and "Star Unlock" were
+    #     three boxes at fixed x 239 / 284 / 297 (texts from 139 / 184 /
+    #     197), sized for 升至 / 2 / 星解锁, so they drew over each other
+    #     ("Upg2Star Unlock"). Each part now starts 6 after the drawn end of
+    #     the one before (probe width plus 2 per glyph of stroke).
+    Patch(ANGEL_CIRCLE_CELL,
+          '    g_cocoGUI_creator:add_txt_mm(22, g_lan:getTxt("z000018"), 82 + txtOffset.x, '
+          "-25 + txtOffset.y, self.bg, cc.size(200, 50), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter)\n"
+          "    local upLevelTxt = g_cocoGUI_creator:add_txt_mm(22, self.idx, 82 + 45 + txtOffset.x, "
+          "-25 + txtOffset.y, self.bg, cc.size(200, 50), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter)\n",
+          "    -- LOA private server (I-7): each part starts after the one before.\n"
+          "    local function drawnWidth(s)\n"
+          "        s = tostring(s)\n"
+          "        return CCLabelTTF:create(s, DEFAULT_TEXT_FONT, 22):getContentSize().width + 2 * #s\n"
+          "    end\n"
+          '    local lockX1 = 82 + txtOffset.x\n'
+          '    local lockX2 = lockX1 + drawnWidth(g_lan:getTxt("z000018")) + 6\n'
+          "    local lockX3 = lockX2 + drawnWidth(self.idx) + 6\n"
+          '    g_cocoGUI_creator:add_txt_mm(22, g_lan:getTxt("z000018"), lockX1, '
+          "-25 + txtOffset.y, self.bg, cc.size(200, 50), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter)\n"
+          "    local upLevelTxt = g_cocoGUI_creator:add_txt_mm(22, self.idx, lockX2, "
+          "-25 + txtOffset.y, self.bg, cc.size(200, 50), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter)\n"),
+    Patch(ANGEL_CIRCLE_CELL,
+          '    g_cocoGUI_creator:add_txt_mm(22, g_lan:getTxt("z000019"), 82 + 58 + txtOffset.x, ',
+          '    g_cocoGUI_creator:add_txt_mm(22, g_lan:getTxt("z000019"), lockX3, '),
+    # I-8 (T-047). Angel > Advance, not advanced yet: "This Angel hasn't been
+    #     Advanced yet. Go Advance it now!" was one unbounded 26-point line in
+    #     the 560 x 190 attribute panel and ran past both sides. A 520 x 80
+    #     box, centred, two lines.
+    Patch(ANGEL_ADVANCE,
+          '    local infoLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h08002"),26)\n',
+          '    local infoLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h08002"),26,nil,'
+          f"CCSize(520, 80),ui.TEXT_ALIGN_CENTER); infoLabel:{_VCENTER}\n"),
+    #     (T-048, and the footer at the screen edge at 720p). The two footer
+    #     lines h08008 / h08009 were unbounded 26-point lines at y +-15, the
+    #     second about 1100 wide in a panel about 590 wide, over the angel
+    #     card and off the screen. They become one 490 x 80 box from x -285
+    #     to 205, which ends before the round Inherit button (centred at
+    #     x 250 on the same row), wrapped and shrunk by patch 12. label2
+    #     stays an empty label so the code after it is unchanged.
+    Patch(ANGEL_ADVANCE,
+          '    local label1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h08008"),26,ccp(0,15))\n'
+          '    local label2 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h08009"),26,ccp(0,-15))\n',
+          '    local label1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h08008") .. "\\n" .. '
+          'g_lan:getTxt("h08009"),26,ccp(-40,0),CCSize(490, 80),ui.TEXT_ALIGN_CENTER); '
+          f"label1:{_VCENTER}\n"
+          '    local label2 = g_cocoGUI_creator:createMMLabel("",26,ccp(0,-15))\n'),
+    # I-9 (T-049). Angel > Holy Gleam: the note was created without a box and
+    #     got setDimensions(145, 0) afterwards, which patch 12 never sees, so
+    #     the engine broke it anywhere ("Inacti|ve auras rec|eive"); it also
+    #     ran below the panel. It is created with a 190 x 64 box (ends before
+    #     the Light Up button at x 196), whose top stays under the cost bar,
+    #     and patch 12 wraps it on spaces.
+    Patch(ANGEL_SHENGHUI,
+          '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20)\n'
+          "    desLabel:setPosition(0,20)\n"
+          "    desLabel:setAnchorPoint(ccp(0,0.5))\n"
+          "    desLabel:setDimensions(cc.size(145,0))\n",
+          '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20,nil,'
+          "cc.size(190,64))\n"
+          f"    desLabel:{_VCENTER}\n"
+          "    desLabel:setPosition(0,24)\n"
+          "    desLabel:setAnchorPoint(ccp(0,0.5))\n"),
 )
