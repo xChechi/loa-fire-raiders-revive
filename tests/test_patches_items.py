@@ -132,10 +132,12 @@ def lua_str(s: str) -> str:
     # I-12 shop sign, I-13 merchant title
     ("Divine Beast Shop", 24, 196, 40, 16, 1),
     ('The merchant begs you to sell him these "treasures" at a high price', 22, 510, 62, 18, 2),
-    # I-14 / I-15 artifact names, I-16 ribbon
+    # I-14 / I-15 artifact names, I-16 ribbon, I-17 medal, I-18 sigil type
     ("Windspirit Breastplate +1", 26, 262, 40, 14, 1),
     ("Windspirit Breastplate +1", 24, 236, 40, 13, 1),
     ("Equipped", 20, 80, 28, 13, 1),
+    ("Feminine Resilience", 24, 212, 40, 16, 1),
+    ("Onslaught", 24, 110, 34, 15, 1),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:

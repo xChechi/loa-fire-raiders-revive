@@ -32,6 +32,8 @@ ARTIFACT_INFO = UI + "artifact/ArtifactInfoView.lua"
 ARTIFACT_PROMOT = UI + "artifact/PromotPanel.lua"
 ARTIFACT_ADVANCE = UI + "artifact/AdvancePanel.lua"
 ARTIFACT_COMPOSE_ITEM = UI + "artifact/ArtifactComposeItem.lua"
+MEDAL_ITEM = UI + "protect/MedalItem.lua"
+STAMP_TAB = UI + "stamp/TabRender.lua"
 
 _VCENTER = "setVerticalAlignment(kCCVerticalTextAlignmentCenter)"
 
@@ -329,4 +331,19 @@ PATCHES: tuple[Patch, ...] = (
           "        rectTxt:disableStroke(true);\n",
           "        rectTxt:disableStroke(true);\n"
           "        rectTxt:setTextAreaSize(cc.size(80, 28));\n"),
+    # I-17 (T-217). Blessing medals: the ten medals are 220 apart and each
+    #     name was one unbounded 24-point line ("Skypiercer ArrowMasculine
+    #     Valor"). A 212 x 40 one-line box; setString refits it.
+    Patch(MEDAL_ITEM,
+          '\tself.medalName = g_cocoGUI_creator:createMMLabel("", 24)\n',
+          '\tself.medalName = g_cocoGUI_creator:createMMLabel("", 24, nil, CCSize(212, 40), '
+          f"ui.TEXT_ALIGN_CENTER); self.medalName:{_VCENTER}\n"),
+    # I-18 (T-221). Sigils, type list: the type slots are 115 apart and each
+    #     caption was one unbounded 24-point line ("Onslaugh|Blessing"). A
+    #     110 x 34 one-line box. "Lif(e)" at the right is the list's own
+    #     scroll edge, not a layout fault.
+    Patch(STAMP_TAB,
+          "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24)\n",
+          "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24, nil, "
+          f"CCSize(110, 34), ui.TEXT_ALIGN_CENTER); renderName:{_VCENTER}\n"),
 )
