@@ -99,6 +99,25 @@ row("\\231\\148\\159\\229\\145\\189\\239\\188\\154")  -- 生命： (9 bytes, 90)
     assert out == "36 80 "
 
 
+def test_h21_item_listener_waits_for_the_panel_item(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_class.MMEvent = {{INFO_CHANGE_NTF_ITEM = "item"}}
+local listener
+uf_eventManager = {{addEventListener = function(_, ev, f) listener = f end}}
+g_roleData = {{getItemNum = function(_, entry) return entry == 7 and 3 or nil end}}
+local P = loadfile("{lua_path(assets / ui_heroes.GET_EQUIP)}")()
+local o = setmetatable({{hadTfd = newLabel(), stc2 = newLabel()}}, {{__index = P}})
+P.initListener(o)
+-- the tutorial: an item notification before updatePanelData set itemVo
+listener(o, nil, {{}})
+io.write("[", o.hadTfd.text, "] ")
+o.itemVo = {{entry = 7}}
+listener(o, nil, {{}})
+io.write("[", o.hadTfd.text, "]")
+""")
+    assert out == "[] [3]"
+
+
 def test_h15_rebirth_line_is_one_centred_row_inside_the_dialog(assets: Path) -> None:
     out = run_lua(LABEL + f"""
 local P = loadfile("{lua_path(assets / ui_heroes.REBIRTH)}")()

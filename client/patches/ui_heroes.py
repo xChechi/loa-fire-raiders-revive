@@ -363,4 +363,15 @@ PATCHES: tuple[Patch, ...] = (
           "            tempTfd1:setAnchorPoint(ccp(0, 0.5)); tempTfd1:setPosition(ccp(-150, -22))\n"
           "            " + _fit("tempTfd1", "room") + "\n"
           "        end\n"),
+    # H-21 (N-12). RoleEquipGetEquipPanel: the item-change listener is
+    #     registered in the constructor and reads self.itemVo, which only
+    #     updatePanelData sets; an item notification in between (the tutorial
+    #     equip) raised "attempt to index field 'itemVo' (a nil value)" at
+    #     :44. The listener now waits for the panel's item.
+    Patch(GET_EQUIP,
+          "    uf_eventManager:addEventListener(g_class.MMEvent.INFO_CHANGE_NTF_ITEM, function( selfNode, target, data )\n"
+          "        local hadNum = g_roleData:getItemNum(self.itemVo.entry);\n",
+          "    uf_eventManager:addEventListener(g_class.MMEvent.INFO_CHANGE_NTF_ITEM, function( selfNode, target, data )\n"
+          "        if self.itemVo == nil then return end -- LOA private server (H-21)\n"
+          "        local hadNum = g_roleData:getItemNum(self.itemVo.entry);\n"),
 )
