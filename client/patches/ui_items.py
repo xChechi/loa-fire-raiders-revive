@@ -28,6 +28,10 @@ TAVERN_PREVIEW = UI + "tavern/TavernPerviewPanel.lua"
 ALL_SHOP = UI + "AllShopUI.lua"
 STORE_TAB = UI + "allStore/StoreTabRender.lua"
 BARGAIN = UI + "normalShop/BargainPanel.lua"
+ARTIFACT_INFO = UI + "artifact/ArtifactInfoView.lua"
+ARTIFACT_PROMOT = UI + "artifact/PromotPanel.lua"
+ARTIFACT_ADVANCE = UI + "artifact/AdvancePanel.lua"
+ARTIFACT_COMPOSE_ITEM = UI + "artifact/ArtifactComposeItem.lua"
 
 _VCENTER = "setVerticalAlignment(kCCVerticalTextAlignmentCenter)"
 
@@ -277,4 +281,52 @@ PATCHES: tuple[Patch, ...] = (
           f"CCSize(510, 62),ui.TEXT_ALIGN_CENTER); txtTitle:{_VCENTER}\n"
           "    txtTitle:setPosition(ccp(0,blackBg:getPositionY()+blackBg:getContentSize().height/2"
           "-txtTitle:getContentSize().height/2-10))\n"),
+    # I-14 (T-214). Artifact > piece, left panel: the name starts after the
+    #     icon (about x 181 of the 460-wide panel) as one unbounded 26-point
+    #     line; "Windspirit Breastplate" ran into the right panel. A 262 x 40
+    #     one-line box, still left-anchored where the panel puts it (:95).
+    Patch(ARTIFACT_INFO,
+          '\tself.artifactName = g_cocoGUI_creator:createMMLabel("",26)\n',
+          '\tself.artifactName = g_cocoGUI_creator:createMMLabel("",26,nil,CCSize(262, 40),'
+          f"ui.TEXT_ALIGN_LEFT); self.artifactName:{_VCENTER}\n"),
+    #     Upgrade tab: "Upgrade Progress:" starts at x 17 and the progress bar
+    #     (328 wide, centred at 306, its blink layer from 144) covered it from
+    #     x 144 ("Upgrade P..."). The bar and its blink layer move right to
+    #     start 10 after the label, by at most 180 (the bar then ends at 650,
+    #     inside the 663-wide panel); a label still wider is scaled down.
+    Patch(ARTIFACT_PROMOT,
+          '    self.promotBar = ExpProgressBar.new(g_load_ui .. "rune_exp_progress_bg.png", '
+          'g_load_ui .. "rune_exp_progress_fg.png",146+ 160, 500);\n',
+          "    -- LOA private server (I-14): the bar starts after its label.\n"
+          "    local promotW = promotTxt:getContentSize().width + 2 * #promotTxt:getString()\n"
+          "    local promotDx = math.min(180, math.max(0, promotTxt:getPositionX() + promotW + 10 - 144))\n"
+          "    promotTxt:setScale(math.min(1, (144 + promotDx - 10 - promotTxt:getPositionX()) / "
+          "math.max(promotW, 1)))\n"
+          '    self.promotBar = ExpProgressBar.new(g_load_ui .. "rune_exp_progress_bg.png", '
+          'g_load_ui .. "rune_exp_progress_fg.png",146+ 160 + promotDx, 500);\n'),
+    Patch(ARTIFACT_PROMOT,
+          '    self.promotBar:createBlinkNode(g_load_ui .. "rune_exp_progress_fg.png",146- 2,500,328,30);\n',
+          '    self.promotBar:createBlinkNode(g_load_ui .. "rune_exp_progress_fg.png",146- 2 + promotDx,'
+          "500,328,30);\n"),
+    # I-15 (T-215). Artifact > piece > Advance: the current and next names sit
+    #     over their icons 386 apart in a 627-wide frame (centres near x 120
+    #     and 507), each one unbounded 24-point line; "Windspirit Breastpl"
+    #     ran into "Windspirit Breastplate +1", which ran past the frame. Each
+    #     gets a 236 x 40 one-line box.
+    Patch(ARTIFACT_ADVANCE,
+          '\tself.curItemName = g_cocoGUI_creator:createMMLabel("", 24)\n',
+          '\tself.curItemName = g_cocoGUI_creator:createMMLabel("", 24, nil, CCSize(236, 40), '
+          f"ui.TEXT_ALIGN_CENTER); self.curItemName:{_VCENTER}\n"),
+    Patch(ARTIFACT_ADVANCE,
+          '\tself.nextItemName = g_cocoGUI_creator:createMMLabel("", 24)\n',
+          '\tself.nextItemName = g_cocoGUI_creator:createMMLabel("", 24, nil, CCSize(236, 40), '
+          f"ui.TEXT_ALIGN_CENTER); self.nextItemName:{_VCENTER}\n"),
+    # I-16 (T-216). Artifact > Smelting: "Equipped" on the corner ribbon is a
+    #     Label in createLabel's default 320 x 56 area, so patch 12 never
+    #     shrinks it, and the next piece covered "d" ("Equippe"). The area
+    #     becomes 80 x 28 (the ribbon's visible run), a one-line box.
+    Patch(ARTIFACT_COMPOSE_ITEM,
+          "        rectTxt:disableStroke(true);\n",
+          "        rectTxt:disableStroke(true);\n"
+          "        rectTxt:setTextAreaSize(cc.size(80, 28));\n"),
 )

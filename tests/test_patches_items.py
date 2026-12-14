@@ -132,6 +132,10 @@ def lua_str(s: str) -> str:
     # I-12 shop sign, I-13 merchant title
     ("Divine Beast Shop", 24, 196, 40, 16, 1),
     ('The merchant begs you to sell him these "treasures" at a high price', 22, 510, 62, 18, 2),
+    # I-14 / I-15 artifact names, I-16 ribbon
+    ("Windspirit Breastplate +1", 26, 262, 40, 14, 1),
+    ("Windspirit Breastplate +1", 24, 236, 40, 13, 1),
+    ("Equipped", 20, 80, 28, 13, 1),
 ])
 def test_item_boxes_fit_their_text(text: str, size: int, w: int, h: int, min_size: int,
                                    max_lines: int) -> None:
@@ -292,3 +296,46 @@ end
     long, short = (float(x) for x in out.split())
     assert long == pytest.approx(112)
     assert short == 5 * 14  # a short name keeps its size
+
+
+def test_i14_upgrade_progress_bar_starts_after_its_label(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    text = patched(assets, ui_items.ARTIFACT_PROMOT)
+    block = text[text.index("    -- LOA private server (I-14)"):]
+    block = block[:block.index("    self.bg:addChild(self.promotBar);")]
+    blink = text[text.index("    self.promotBar:createBlinkNode("):]
+    blink = blink[:blink.index("\n") + 1]
+    out = run_lua(f"""
+g_load_ui = ""
+BARS = {{}}
+ExpProgressBar = {{new = function(bg, fg, x, y)
+    local b = {{x = x}}
+    function b:createBlinkNode(png, bx) self.blinkX = bx end
+    return b
+end}}
+local function label(text, size)
+    local l = {{text = text, size = size, s = 1}}
+    function l:getContentSize() return {{width = #self.text * self.size * 0.5, height = 30}} end
+    function l:getString() return self.text end
+    function l:getPositionX() return 17 end
+    function l:setScale(s) self.s = s end
+    return l
+end
+local function run(promotTxt)
+    local self = {{}}
+{block}{blink}
+    local w = (#promotTxt.text * promotTxt.size * 0.5 + 2 * #promotTxt.text) * promotTxt.s
+    io.write(17 + w, " ", self.promotBar.x - 162, " ", self.promotBar.blinkX, " ",
+        self.promotBar.x + 164, "; ")
+end
+run(label("Upgrade Progress:", 24))
+run(label("A much longer upgrade progress caption:", 24))
+run(label("Lv:", 24))
+""")
+    rows = [[float(x) for x in r.split()] for r in out.strip("; ").split("; ")]
+    for label_end, bar_left, blink_left, bar_right in rows:
+        assert label_end <= bar_left - 10 + 0.01
+        assert blink_left == pytest.approx(bar_left)
+        assert bar_right <= 650
+    # a short label leaves the bar where stock put it
+    assert rows[2][1] == 144
