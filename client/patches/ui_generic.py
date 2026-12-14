@@ -197,12 +197,52 @@ end
 
 '''
 
+# G-3, a box given after the text (run 38a T-049 "Inacti|ve auras rec|eive
+# no bon|us"). Patch 12 fits English text when the label is created with a
+# box or when setString runs on a boxed label. A label created without a box
+# and given one later through setDimensions, with its text already set
+# (AngelShengHui's note, TipProp's and TipHero's item text, the battle-end and
+# guild-boss EXP lines, HeroTryDetailUI, LevelItemSweep), reached the engine
+# unwrapped, and the engine breaks the line after any character. Such a label
+# now sets its own text again once it has the box, so patch 12 wraps it on
+# spaces and shrinks a word that does not fit. Only a first box counts: a
+# label that already had one keeps its fit (LevelDes, patch 15, fits to 110
+# high and then draws in 140 on purpose), and dropping a box (patch 19,
+# HappyLandingLayer) changes nothing. Chinese text and empty labels are left
+# alone.
+_LATE_BOX = r'''-- LOA private server (G-3): a box given after the text, see client/patches/ui_generic.py.
+do
+    local CJK = "[\227-\233]"
+    local rawSetDimensions = CCLabelTTF.setDimensions
+    if rawSetDimensions then
+        CCLabelTTF.setDimensions = function(self, size, ...)
+            local ok, before = pcall(function() return self:getDimensions().width end)
+            local r = rawSetDimensions(self, size, ...)
+            if ok and (before or 0) <= 0 and size and (size.width or 0) > 0 then
+                pcall(function()
+                    local text = self:getString()
+                    if type(text) == "string" and text ~= "" and not text:find(CJK) then
+                        self:setString(text)
+                    end
+                end)
+            end
+            return r
+        end
+    end
+end
+
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # G-1. Narrow side tabs (_SIDE_TABS), after patch 12's hook at the top
     #      of MMGUICreator.lua, so it wraps patch 12's create.
     Patch(GUI_CREATOR,
           "function MMGUICreator:ctor()\n",
           _SIDE_TABS + "function MMGUICreator:ctor()\n"),
+    # G-3. A box given after the text (_LATE_BOX), after G-1 in the file.
+    Patch(GUI_CREATOR,
+          "function MMGUICreator:createImg(url, pos, anchor)\n",
+          _LATE_BOX + "function MMGUICreator:createImg(url, pos, anchor)\n"),
     # G-2. Horizontal tab titles (T-121 "Last / Season / Recap" over the
     #      header bar, T-152 "Current / Friends" hanging below the tab). The
     #      title is fitted to a 150 x 100 box anchored at its bottom left,

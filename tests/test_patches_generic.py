@@ -285,6 +285,62 @@ def test_g2_one_line_box_shrinks_the_title_onto_one_line() -> None:
     assert out == "Last Season Recap|15|nil|nil|150.0x42.0|nil"
 
 
+# G-3: a box given after the text -----------------------------------------
+
+
+@needs_luajit
+def test_g3_box_set_after_the_text_wraps_between_words() -> None:
+    # AngelShengHui.lua:414-417: h30053 created at 20 without a box, then
+    # setDimensions(cc.size(145, 0)). Limit 124.7, a space is 10 px.
+    out = run('local l = CCLabelTTF:create("Note: Inactive auras receive no bonus", "f", 20)\n'
+              "l:setDimensions(CCSize(145, 0))\n"
+              "show(l)")
+    assert out == "Note:/Inactive/auras/receive no/bonus|20|nil|nil|145.0x0.0|nil"
+
+
+@needs_luajit
+def test_g3_engine_alone_would_have_kept_one_line() -> None:
+    # Without G-3 the text reaches the engine unwrapped, which breaks it
+    # after any character.
+    out = run_patch12_only('local l = CCLabelTTF:create("Note: Inactive auras receive no bonus", "f", 20)\n'
+                           "l:setDimensions(CCSize(145, 0))\n"
+                           "io.write(l.text)")
+    assert out == "Note: Inactive auras receive no bonus"
+
+
+@needs_luajit
+def test_g3_word_wider_than_the_late_box_shrinks_the_font() -> None:
+    out = run('local l = CCLabelTTF:create("Breakthrough", "f", 24)\n'
+              "l:setDimensions(CCSize(100, 0))\n"
+              "show(l)")
+    # 144 px onto 86 -> floor(24 * 86 / 144) = 14, as patch 12 does at create
+    assert out == "Breakthrough|14|nil|nil|100.0x0.0|nil"
+
+
+@needs_luajit
+@pytest.mark.parametrize("lua", [
+    # LevelDes (patch 15): fitted to a 500 x 110 box, then drawn in 500 x 140;
+    # a label that already had a box is not refitted.
+    'local l = CCLabelTTF:create("aaaa bbbb cccc", "f", 20, CCSize(100, 200), 0)\n'
+    "l:setDimensions(CCSize(500, 200))\nshow(l)",
+    # patch 19 and HappyLandingLayer drop a box: nothing to fit
+    'local l = CCLabelTTF:create("Breakthrough Guide", "f", 24)\n'
+    "l:setDimensions(CCSize(0, 0))\nshow(l)",
+    # Chinese is left to the engine
+    'local l = CCLabelTTF:create("未开启的光环不受影响", "f", 20)\n'
+    "l:setDimensions(CCSize(145, 0))\nshow(l)",
+    # StoryManager, TipProp party branch: box first, text after
+    'local l = CCLabelTTF:create("", "f", 30)\n'
+    "l:setDimensions(CCSize(300, 150))\n"
+    'l:setString("The princess looks at the long road ahead of her heroes")\nshow(l)',
+    # a short text that fits the late box is set as it was
+    'local l = CCLabelTTF:create("Gold BOSS", "f", 22)\n'
+    "l:setDimensions(CCSize(200, 0))\nio.write(l.text)",
+])
+def test_g3_leaves_everything_else_as_patch_12_makes_it(lua: str) -> None:
+    assert run(lua) == run_patch12_only(lua)
+
+
 # every patched file still compiles --------------------------------------
 
 
