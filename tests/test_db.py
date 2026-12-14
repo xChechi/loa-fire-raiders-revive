@@ -543,6 +543,36 @@ def test_add_angel_xp_moved_to_db_matches_level_out(tmp_path) -> None:
         cfg.close()
 
 
+def test_add_hero_xp_holds_a_capped_hero_at_need_minus_one(tmp_path) -> None:
+    """Run 38a N-01 (EXP 252287/252000 at level 72): a fight's xp at the cap
+    of xp_for_level(player level).hero_max_level stops at need - 1, the
+    "full" state training already holds (O-W2-9), instead of piling past
+    the bar. A hero below the cap still levels up to it first."""
+    from server import db
+    from server.config import Config
+
+    cfg = Config.load(STOCK)
+    try:
+        conn = connect(tmp_path / "player.db")
+        pid = create_player(conn, "stefan", "stefan", guide_id=0)
+        cap = int(cfg.xp_for_level(1)["hero_max_level"])
+        need = int(cfg.xp_for_level(cap)["hero_xp_for_next_level"])
+        assert need > 1
+        capped = db.grant_hero(conn, pid, 100000, 10, level=cap, xp=0)
+        assert db.add_hero_xp(conn, cfg, pid, [100000], need * 5) == [(100000, cap, need - 1)]
+        # an already over-full row (banked by the old code) is brought back too
+        conn.execute("UPDATE heroes SET xp = ? WHERE id = ?", (need + 287, capped))
+        assert db.add_hero_xp(conn, cfg, pid, [100000], 1) == [(100000, cap, need - 1)]
+        low = db.grant_hero(conn, pid, 100010, 10, level=1, xp=0)
+        total = sum(int(cfg.xp_for_level(lv)["hero_xp_for_next_level"]) for lv in range(1, cap))
+        assert db.add_hero_xp(conn, cfg, pid, [100010], total + need * 3) == [
+            (100010, cap, need - 1)]
+        row = conn.execute("SELECT level, xp FROM heroes WHERE id = ?", (low,)).fetchone()
+        assert (int(row["level"]), int(row["xp"])) == (cap, need - 1)
+    finally:
+        cfg.close()
+
+
 def test_trains_table_exists(tmp_path) -> None:
     conn = connect(tmp_path / "player.db")
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(trains)")}
