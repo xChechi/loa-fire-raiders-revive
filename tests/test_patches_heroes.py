@@ -99,6 +99,35 @@ row("\\231\\148\\159\\229\\145\\189\\239\\188\\154")  -- 生命： (9 bytes, 90)
     assert out == "36 80 "
 
 
+def test_h15_rebirth_line_is_one_centred_row_inside_the_dialog(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+local P = loadfile("{lua_path(assets / ui_heroes.REBIRTH)}")()
+local function line(a, b, c)
+    local o = setmetatable({{}}, {{__index = P}})
+    o.loaRebirthLine = {{newLabel(a, 24), newLabel(b, 24), newLabel(c, 24)}}
+    o:loaFitRebirthLine()
+    local l = o.loaRebirthLine
+    local left = edges(l[1])
+    local _, right = edges(l[3])
+    local gaps = true
+    for i = 1, 2 do
+        local _, r = edges(l[i]); local nl = edges(l[i + 1])
+        gaps = gaps and nl > r
+    end
+    io.write(string.format("%.0f %.0f %s %s %.3f; ", left, right, tostring(gaps),
+             tostring(l[1].y == 245), l[1].sc))
+end
+-- "After Rebirth" + "Hero will be reset to Lv.68." + "Reincarnate?" (12 x 1-28-12 bytes)
+line("After Rebirth", "Hero will be reset to Lv.68.", "Reincarnate?")
+line("A", "B", "C")
+-- nothing to lay out before init built the line
+setmetatable({{}}, {{__index = P}}):loaFitRebirthLine()
+""")
+    # 53 bytes x 12 + 12 of gaps = 648 > 590: scaled into 19..609 of the
+    # 628-wide dialog; a short line keeps its size, centred on x 314
+    assert out == "19 609 true true 0.910; 290 338 true true 1.000; "
+
+
 def test_h9_breakthrough_resource_row_does_not_overlap(assets: Path) -> None:
     out = run_lua(LABEL + f"""
 g_load_ui = ""
@@ -140,6 +169,21 @@ end
     assert xs[-1] <= 280               # the row ends inside the panel, before the tabs
 
 
+def test_h17_soulstone_tab_labels_get_a_box_patch_12_turns_sideways(assets: Path) -> None:
+    text = patched(assets, ui_heroes.SOUL_TIP)
+    assert text.count("cc.size(48, 130), kCCTextAlignmentCenter);") == 2
+    assert "cc.size(30, 0)" not in text
+    assert "        tabTfd1:setDimensions(CCSize(0, 0));\n" in text
+
+
+def test_h18_both_soulstone_panels_keep_their_lines_inside_the_background(assets: Path) -> None:
+    for rel, key in ((ui_heroes.SOUL_TIP, "f00411"), (ui_heroes.BEST_SOUL, "f00410")):
+        text = patched(assets, rel)
+        assert (f'createMMLabel(g_lan:getTxt("{key}"), 22, '
+                "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));") in text
+        assert text.count("self.nameTfd:setScale(w > 255 and 255 / w or 1)") == 2
+
+
 def test_h12_guide_sentence_scales_to_the_dialog(assets: Path) -> None:
     text = patched(assets, ui_heroes.BREAK_GUIDE)
     assert "  local tempNode, loaW = g_gameUI_Tools:createContentNode(msgTab);\n" in text
@@ -147,3 +191,41 @@ def test_h12_guide_sentence_scales_to_the_dialog(assets: Path) -> None:
     # createContentNode returns the width it laid out
     tools = (STOCK / "scripts/app/game/utils/MMGameUITools.lua").read_text(encoding="utf-8")
     assert "    return node,w;\n" in tools
+
+
+def test_h20_unlock_status_clears_the_chapter_line(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_load_assets = ""
+g_lan = {{getTxt = function(_, k)
+    return ({{d00193 = "Unlocks after clearing", d00191 = "Tap to enter"}})[k] or k
+end}}
+g_roleData = {{player = {{level = 80}}}}
+g_levelManager = {{getLevelStatus = function() return 3, nil end}}
+g_class.MMWidget = nil
+LOADED["MMNumPerNumLabel"] = {{new = function() return newLabel("", 22) end}}
+local function container()
+    local n = newLabel("", 20)
+    n.removeAllChildren, n.removeAllNodes, n.addNode = noop, noop, noop
+    return n
+end
+STATUS = nil
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s, pos)
+    local l = newLabel(t, s); if pos then l:setPosition(pos) end; STATUS = l; return l end}}
+local R = loadfile("{lua_path(assets / ui_heroes.PATH_ROW)}")()
+local function row(stageY)
+    local o = setmetatable({{otherSp = container()}}, {{__index = R}})
+    o.loaStageTfd = newLabel("Chapter 12", 22)
+    o.loaStageTfd:setAnchorPoint({{x = 1, y = 0}})
+    o.loaStageTfd:setPosition(155, stageY)
+    R.init(o, {{stageVo = {{entry = 1, unlock_level = 1, maxcount = 0}}}}, 1)
+    local _, statusRight = edges(STATUS)
+    local chapterLeft = edges(o.loaStageTfd)
+    io.write(string.format("%.0f %.0f %s; ", statusRight, chapterLeft, STATUS.text))
+end
+row(-35)   -- chapter on the status line (type 2)
+row(4)     -- chapter on the name line: stock centring kept
+""")
+    first, second = out.split("; ")[:2]
+    status_right, chapter_left = (float(v) for v in first.split()[:2])
+    assert status_right <= chapter_left - 8
+    assert second.split()[0] == "142"  # centred at 21, 242 wide: stock place

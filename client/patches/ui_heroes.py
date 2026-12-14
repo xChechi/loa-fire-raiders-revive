@@ -195,4 +195,172 @@ PATCHES: tuple[Patch, ...] = (
           "    infoLabel:setPosition(ccp(0,self.winSize.height/(-2)-50))\n",
           "    infoLabel:setPosition(ccp(0,self.winSize.height/(-2)+30))\n"
           "    " + _fit("infoLabel", "760") + "\n"),
+    # H-14 (T-020). RoleUITakeEquipPanel: "Once equipped, it will be bound to
+    #     this Hero" (about 597 wide at 24) ran past both edges of the
+    #     393-wide tip. Given a 370-wide centred box at 22, so patch 12 wraps
+    #     it to two lines; centred 4 lower and the red level requirement 11
+    #     lower so the two lines clear it.
+    Patch(TAKE_EQUIP,
+          "    self.infoStc = g_cocoGUI_creator:createMMLabel(\"\", 24, ccp(207, 164), nil, nil, true);\n"
+          "    self.infoStc:setColor(g_colorManager.C3_WHITE1);\n"
+          "    \n"
+          "    self.infoStc1 = g_cocoGUI_creator:createMMLabel(\"\", 24, ccp(207, 131));\n",
+          "    self.infoStc = g_cocoGUI_creator:createMMLabel(\"\", 22, ccp(207, 160), "
+          "CCSize(370, 0), kCCTextAlignmentCenter, true);\n"
+          "    self.infoStc:setColor(g_colorManager.C3_WHITE1);\n"
+          "    \n"
+          "    self.infoStc1 = g_cocoGUI_creator:createMMLabel(\"\", 24, ccp(207, 120));\n"),
+    # H-15 (T-021, layout part of T-022). RoleRebirthPanel: the Growth Bonus
+    #     note (about 940 wide) ran past both edges of the 628-wide dialog:
+    #     now in a 590-wide centred box, wrapped by patch 12, 3 higher. The
+    #     line under it, "After Rebirth" + red "Hero will be reset to Lv.N." +
+    #     "Reincarnate?", was three labels placed for Chinese widths: glued
+    #     together and past the right edge. They are laid out in a row with
+    #     6-unit gaps, centred, at y 245 (below the wrapped note), scaled
+    #     together to at most 590; again whenever the level text changes.
+    Patch(REBIRTH,
+          "    local descLabel1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"h07009\"), 24)\n"
+          "    descLabel1:setPosition(ccp(panelSize.width/2,295))\n",
+          "    local descLabel1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"h07009\"), 24, nil, "
+          "cc.size(590, 0), kCCTextAlignmentCenter)\n"
+          "    descLabel1:setPosition(ccp(panelSize.width/2,298))\n"),
+    Patch(REBIRTH,
+          "    descLabel4:setPosition(tempPos4)\n"
+          "    self.normalLayer:addChild(descLabel4)\n",
+          "    descLabel4:setPosition(tempPos4)\n"
+          "    self.normalLayer:addChild(descLabel4)\n"
+          "    self.loaRebirthLine = {descLabel2, descLabel3, descLabel4}\n"
+          "    self:loaFitRebirthLine()\n"),
+    Patch(REBIRTH,
+          "function RoleRebirthPanel:init()\n",
+          "-- LOA private server (H-15): the three parts of the rebirth line in a\n"
+          "-- row, centred on the 628-wide dialog, at most 590 wide.\n"
+          "function RoleRebirthPanel:loaFitRebirthLine()\n"
+          "    local l = self.loaRebirthLine\n"
+          "    if l == nil then return end\n"
+          "    local w, total = {}, 12\n"
+          "    for i = 1, 3 do w[i] = l[i]:getContentSize().width; total = total + w[i] end\n"
+          "    local s = total > 590 and 590 / total or 1\n"
+          "    local x = 314 - total * s / 2\n"
+          "    for i = 1, 3 do\n"
+          "        l[i]:setAnchorPoint(ccp(0, 0.5)); l[i]:setScale(s); l[i]:setPosition(ccp(x, 245))\n"
+          "        x = x + (w[i] + 6) * s\n"
+          "    end\n"
+          "end\n"
+          "\n"
+          "function RoleRebirthPanel:init()\n"),
+    Patch(REBIRTH,
+          "    self.RebirthLevel:setString(g_lan:getTxt(\"h07010\",{numlevel}))\n",
+          "    self.RebirthLevel:setString(g_lan:getTxt(\"h07010\",{numlevel}))\n"
+          "    self:loaFitRebirthLine()\n"),
+    # H-16 (T-025). RoleCostStonePanel: the Ascension Stones note is one line
+    #     of about 1600 units at 24 under a 920-wide panel, cut at the
+    #     screen's right and bottom edges. Scaled to at most 900 wide, which
+    #     also brings its lower half back on screen.
+    Patch(ASCEND,
+          "    bottomLabel:setPosition(0,-300)\n",
+          "    bottomLabel:setPosition(0,-300)\n"
+          "    " + _fit("bottomLabel", "900") + "\n"),
+    # H-17 (T-026). RoleEquipGetSoulPanel side tabs: the label box is 30 x 0,
+    #     so the engine broke "Mystic Soulstone" letter by letter. A 48 x 130
+    #     box lets patch 12 turn the label sideways (like the hero side tabs)
+    #     and fit it: two lines for "Mystic Soulstone", one for "Soul Stone".
+    #     As in patch 19 the box is dropped once fitted, so the engine does
+    #     not wrap the fitted text again.
+    Patch(SOUL_TIP,
+          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k],20,ccp(-43,0), cc.size(30, 0), kCCTextAlignmentCenter);\n"
+          "        else\n"
+          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24,ccp(-43,0), cc.size(30, 0), kCCTextAlignmentCenter);\n"
+          "        end\n",
+          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k],20,ccp(-43,0), cc.size(48, 130), kCCTextAlignmentCenter);\n"
+          "        else\n"
+          "            tabTfd1= g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24,ccp(-43,0), cc.size(48, 130), kCCTextAlignmentCenter);\n"
+          "        end\n"
+          "        tabTfd1:setDimensions(CCSize(0, 0));\n"),
+    # H-18 (T-027, T-031). The soulstone tip is two panels stacked: on the
+    #     Mystic Soulstone tab RoleGetBestSoulPanel (z 100, same 420 x 648
+    #     background) covers RoleEquipGetSoulPanel. Each draws its own name
+    #     and its own "(Hero ... Upgrade Materials)" line at x 150 with no
+    #     box; in English both run past the 420-wide background, so the
+    #     covered panel's line and name showed beyond its edge ("...erials)
+    #     Materials)", the purple "(Hunter)" ghost) and the side tab covered
+    #     the visible line. In both panels the name is scaled to at most 255
+    #     (it ends by x 405) and the materials line gets a 225 x 48 box (it
+    #     ends before the tab at x 380), wrapped and shrunk by patch 12,
+    #     2 lower; so the covered panel's copy stays behind the cover.
+    Patch(SOUL_TIP,
+          "    self.nameTfd:setString(self.itemVo.name);\n"
+          "    self.nameTfd:setColor(g_colorManager:getQualityColor(self.itemVo.quality));\n"
+          "    self.nameTfd:setAnchorPoint(ccp(0, 0));\n",
+          "    self.nameTfd:setString(self.itemVo.name);\n"
+          "    self.nameTfd:setColor(g_colorManager:getQualityColor(self.itemVo.quality));\n"
+          "    self.nameTfd:setAnchorPoint(ccp(0, 0));\n"
+          "    " + _fit("self.nameTfd", "255") + "\n"),
+    Patch(SOUL_TIP,
+          "    self.nameTfd:setString(self.itemVo.name)\n",
+          "    self.nameTfd:setString(self.itemVo.name)\n"
+          "    " + _fit("self.nameTfd", "255") + "\n"),
+    Patch(SOUL_TIP,
+          "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
+          "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
+          "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
+          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+    *[Patch(BEST_SOUL,
+            "    self.nameTfd:setString(\"\");\n"
+            "    self.nameTfd:setString(self.itemVo.name);\n" + after,
+            "    self.nameTfd:setString(\"\");\n"
+            "    self.nameTfd:setString(self.itemVo.name);\n"
+            "    " + _fit("self.nameTfd", "255") + "\n" + after)
+      # updateItemVo (tab change) and init
+      for after in ("\n\n    self:removeChildByTag(6545)\n", "\n    self.soulNumTfd = ")],
+    Patch(BEST_SOUL,
+          "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
+          "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
+          "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
+          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+    # H-19 (T-029). RoleUIEquipGetPathRender: the stage name starts at x -25
+    #     of a 330-wide row whose text area ends at 155, with no box;
+    #     "Cross-Server Showdown" ran out of the row and was clipped. Scaled
+    #     to the room left on its line: 180, less the chapter text when that
+    #     shares the line (type other than 2 and 11), never below 90.
+    Patch(PATH_ROW,
+          "    if toint(data.chapterVo.type) == 2 then\n"
+          "        tempStageTfd:setPosition(ccp(155, -35));\n"
+          "    end\n",
+          "    if toint(data.chapterVo.type) == 2 then\n"
+          "        tempStageTfd:setPosition(ccp(155, -35));\n"
+          "    end\n"
+          "    -- LOA private server (H-19): the stage name fits its line.\n"
+          "    local loaRoom = 180\n"
+          "    if toint(data.chapterVo.type) ~= 2 and toint(data.chapterVo.type) ~= 11 then\n"
+          "        loaRoom = math.max(90, 180 - tempStageTfd:getContentSize().width - 8)\n"
+          "    end\n"
+          "    " + _fit("self.battleName", "loaRoom") + "\n"
+          "    self.loaStageTfd = tempStageTfd\n"),
+    # H-20 (T-030). RoleUIEquipGetPathRender: on rows whose chapter line
+    #     ("Chapter 9") is the second line, right-aligned to end at x 155, the
+    #     red "Unlocks after clearing" status was centred at x 21 on the same
+    #     line, and the two were drawn over each other. On those rows the
+    #     status now starts at x -150 (over the lower edge of the chapter
+    #     picture) and is scaled to end 8 before the chapter text.
+    Patch(PATH_ROW,
+          "            tempTfd1:setString(g_lan:getTxt(\"d00193\"));--关卡未开启\n"
+          "            tempTfd1:setColor(g_colorManager.C3_RED);\n"
+          "            if self.leftNumTfd then\n"
+          "                self.leftNumTfd:setVisible(false);\n"
+          "            end\n"
+          "        end\n",
+          "            tempTfd1:setString(g_lan:getTxt(\"d00193\"));--关卡未开启\n"
+          "            tempTfd1:setColor(g_colorManager.C3_RED);\n"
+          "            if self.leftNumTfd then\n"
+          "                self.leftNumTfd:setVisible(false);\n"
+          "            end\n"
+          "        end\n"
+          "        -- LOA private server (H-20): the status clears the chapter line.\n"
+          "        local loaSt = self.loaStageTfd\n"
+          "        if loaSt and loaSt:isVisible() and loaSt:getPositionY() < 0 then\n"
+          "            local room = 155 - loaSt:getContentSize().width - 8 + 150\n"
+          "            tempTfd1:setAnchorPoint(ccp(0, 0.5)); tempTfd1:setPosition(ccp(-150, -22))\n"
+          "            " + _fit("tempTfd1", "room") + "\n"
+          "        end\n"),
 )
