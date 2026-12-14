@@ -164,7 +164,9 @@ def test_three_lineups_saved(reg, cfg, world) -> None:
     entries = _heroes(cfg, 15)
     assert [h.entry for h in res.lineup[1].heros] == entries[5:7] + [0] * 4
     assert res.lineup[1].angel.entry == ANGELS[1]
-    assert res.lineup[1].ability == sum(h.ability for h in res.lineup[1].heros) > 0
+    # the angel's power counts too (owner ruling 14-12-2026, angel.ability; was 0)
+    assert res.lineup[1].angel.ability == 35       # level 1, star 1, three level-1 slots
+    assert res.lineup[1].ability == sum(h.ability for h in res.lineup[1].heros) + 35
     assert res.lineup[1].heros[0].level == 60
 
 

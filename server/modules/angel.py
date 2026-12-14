@@ -17,8 +17,24 @@ star-up takes the NEXT star row's activation_item_num
 ANGEL_STAR_UP_COST_{star+1} gold (AngelDiamondPanel.lua:167).
 
 The ClientAngel shape follows the real server dump in BattleUnit.lua:3762-3777:
-two spell ids, six auras with the zeros kept. `ability` has no formula in the
-client and no table (plan open question O2), so it is 0.
+two spell ids, six auras with the zeros kept.
+
+Power (`ability`): the client has no formula and no table for it (Wave 1 O2
+sent 0). Owner ruling 14-12-2026 (run 38a N-03) reverses that with an invented,
+display-only formula over what the angel has:
+
+    ability = 20 x star x level
+            + 5 x (sum of the levels of the non-empty spell/aura slots)
+            + 100 x advance_level
+
+Example: goddess 500000 at level 72, star 1, spell0/spell1/aura0 at level 1
+and no advance is 20 x 1 x 72 + 5 x 3 = 1455, next to the 1508 of a level-72
+quality-10 hero (100000) and below the ~7900 of a six-star level-72 one. It
+feeds no fight: battle units carry the angel with ability 0
+(fightreport.angel_unit), bless scores angels with its own 0
+(bless.ANGEL_ABILITY), and the arena/top-arena/tournament fights are decided
+on unit stats (bots.power); TopArenaLineUp.ability and tournament
+fightAbility only show it.
 """
 
 from __future__ import annotations
@@ -53,6 +69,34 @@ STATUS_INTERNAL = 327681             # language.db 系统内部错误
 SPELL_SLOTS = 2
 AURA_SLOTS = 6
 
+# Owner ruling 14-12-2026 (run 38a N-03): the invented power formula.
+POWER_PER_STAR_LEVEL = 20
+POWER_PER_SKILL_LEVEL = 5
+POWER_PER_ADVANCE = 100
+
+
+def _slots() -> list[str]:
+    return [f"spell{i}" for i in range(SPELL_SLOTS)] + [f"aura{i}" for i in range(AURA_SLOTS)]
+
+
+def filled_slots(cfg: Config, entry: int, star: int) -> int:
+    """How many spell/aura slots the star row of angel `entry` fills."""
+    info = cfg.angel_by_star(int(entry), int(star))
+    if info is None:
+        raise KeyError(f"angel_info has no row for angel {entry} star {star}")
+    return sum(1 for slot in _slots() if int(info[slot] or 0))
+
+
+def ability(cfg: Config, row: sqlite3.Row) -> int:
+    """The angel's power by the owner ruling of 14-12-2026 (module docstring)."""
+    entry, star, level = int(row["angel_entry"]), int(row["star"]), int(row["level"])
+    info = cfg.angel_by_star(entry, star)
+    if info is None:
+        raise KeyError(f"angel_info has no row for angel {entry} star {star}")
+    skills = sum(int(row[f"{slot}_lv"]) for slot in _slots() if int(info[slot] or 0))
+    return (POWER_PER_STAR_LEVEL * star * level + POWER_PER_SKILL_LEVEL * skills
+            + POWER_PER_ADVANCE * int(row["advance_level"]))
+
 
 def build_client_angel(registry: Registry, cfg: Config, row: sqlite3.Row):
     entry, star = int(row["angel_entry"]), int(row["star"])
@@ -64,7 +108,7 @@ def build_client_angel(registry: Registry, cfg: Config, row: sqlite3.Row):
         level=int(row["level"]),
         exp=int(row["exp"]),
         star=star,
-        ability=0,
+        ability=ability(cfg, row),
         advance_level=int(row["advance_level"]),
         # Not notify fields (notify.ANGEL_FIELDS): Res and login only.
         glory_level=int(row["glory_level"]),
@@ -293,9 +337,10 @@ def handlers(
             "angel %d of player %d: aura%d %d -> %d for %d gold",
             entry, pid, index, wanted, new_id, cost,
         )
-        # angel_ability has no formula in the client (Wave 1 O2), so 0.
+        # Owner ruling 14-12-2026: the power after the upgrade (was 0, Wave 1 O2).
         res = registry.message_class(name)(
-            status=STATUS_OK, angel_entry=entry, angel_ability=0, aura=new_id,
+            status=STATUS_OK, angel_entry=entry,
+            angel_ability=ability(cfg, _owned(pid, entry)), aura=new_id,
             aura_index=index, upgrade_aura=target,
         )
         fill_required(res)
