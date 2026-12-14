@@ -57,6 +57,37 @@ removes it, and run 6 confirmed that.
 
 Nothing is shipped and nothing is confirmed until you drive it yourself.
 
+## Leftover after the final pre-play audit (run 38b, 14-12-2026)
+
+Run 38b re-tested run 38a's 94 high rows on the `final-audit` build (0baee75) at 1280x720:
+57 fixed, 20 partly, 17 still, 0 not reached. Checks B-G (play.ps1 -FreshWorld, backups and
+logs, 127.0.0.1 bind via 10.0.2.2, tutorial loss = 1 star, support-NPC HUD card, angel display
+power, hourly ancient-arena coins, arena best-rank mail 1130) all passed; LUA ERROR 0, server
+Traceback 0. Register, frames and contact sheet: `C:/tmp/loa-run38b/` (`register.md`,
+`register-table.md`, `newproblems.txt`). Run 38a's 154 medium/low rows were not re-tested.
+None of these blocks play.
+
+- [ ] **Still (17):** T-094 Hero Trial card titles (Chinese image), T-095 Hero Trial "Opens ..." lines
+      overlap, T-118 peak "Prev/ious/Team" mid-word split, T-128 guild member menu "Dungeon Cle|Angel
+      Trial", T-140 Mercenary Camp "派出佣兵", T-143 guild mercenary name lines overlap, T-149 Academy
+      research texts split mid-word, T-154 mail subjects split mid-word, T-158 ranking headers "Alliance
+      Level"/"Status" overlap, T-162 quest text under the progress count, T-170 sign-in side tabs on one
+      line, T-174 VIP Weekly price over "Original Price:", T-175 Assistant checkboxes over the names,
+      T-186 Card Master side tabs split inside words, T-187 Card Master list rows overflow, T-203
+      profile menu "声音设置"/"推送设置"/"礼包兑换", T-208 push-settings labels under the toggles.
+- [ ] **Partly (20):** T-003 (rune window), T-017, T-027, T-049, T-111, T-132, T-134, T-136, T-137,
+      T-150, T-159, T-161, T-163, T-166, T-189, T-198, T-219 ("战士战力加成:"), T-228, T-242, T-246
+      ("我方"/"敌方" tabs, no overall result line). What is left of each: `register-table.md`.
+- [ ] **New in run 38b:** N-02 Merchant sign over the Card Master button (VIP 16 city), N-04
+      "Astral Hunter+3" cut under the window X in Breakthrough, N-07 three-line angel skill name under
+      "Lv1", N-08 arena cooldown "重置" and "Cooldow", N-09 ancient-arena cooldown line under the first
+      card (medium); N-01 summon button titles wrap, N-03 stored hero EXP above need until the next
+      grant, N-05 play.ps1 ignores a piped YES, N-06 second start of the day overwrites the console
+      log, N-10 guide replay after `pm clear` sends refused 5_2041 ids, N-11 ancient-arena best-rank
+      popup says "sent by mail" but the coins are paid at once (low).
+- [ ] Open from the audit: patch 12 measures text narrower than the engine draws it (T-141, T-154);
+      angel display power is not refreshed on xp-only level-ups.
+
 ## Next — in order
 
 - [ ] **Your own emulator pass.** `docs/dev-loop.md` section 7, "Pre-launch checklist for the next
