@@ -374,4 +374,37 @@ PATCHES: tuple[Patch, ...] = (
           "    uf_eventManager:addEventListener(g_class.MMEvent.INFO_CHANGE_NTF_ITEM, function( selfNode, target, data )\n"
           "        if self.itemVo == nil then return end -- LOA private server (H-21)\n"
           "        local hadNum = g_roleData:getItemNum(self.itemVo.entry);\n"),
+    # H-22 (T-202). EnchantingPanel: "Rune Energy:" at 28 starts at x 310
+    #     and the energy bar at 438, so the bar covered "rgy:". The label is
+    #     right-aligned to end at 428 (it grows left, toward the rune icon
+    #     that ends near 165) and scaled if it is ever wider than 250.
+    Patch(RUNE_CHARGE,
+          "    label:setPosition(ccp(310,50));\n"
+          "    label:setAnchorPoint(ccp(0,0.5));\n",
+          "    label:setPosition(ccp(428,50));\n"
+          "    label:setAnchorPoint(ccp(1,0.5));\n"
+          "    " + _fit("label", "250") + "\n"),
+    # H-23 (T-227). HeroPrayPanel: "Cost per Use:" is right-aligned to end at
+    #     x -30, between the Pray Once button (right edge about -146) and the
+    #     coin; the English label started under the button. Scaled to at
+    #     most 112 wide.
+    Patch(PRAY,
+          "\tdecLable:setPosition(ccp(-30,0))\n",
+          "\tdecLable:setPosition(ccp(-30,0))\n"
+          "\t" + _fit("decLable", "112") + "\n"),
+    # H-24 (T-228). HeroPrayPanel: the small Summon button sits at (290, 40)
+    #     of the tower row, the height of the fifth tower's name (tower at x
+    #     405, name 80 below it); the English name ("... God's Blessing",
+    #     about 325 wide) reaches x 242, under the button. The button moves
+    #     50 up, between the fourth and fifth towers, clear of the name.
+    Patch(PRAY,
+          "\tbtnPanel:setPosition(ccp(290,40))\n",
+          "\tbtnPanel:setPosition(ccp(290,90))\n"),
+    # H-25 (T-228). HeroUnEquippedSoulItem: the soul captions under the
+    #     icons have no box and ran into each other ("EXP PoolHit SoulM.DEF
+    #     Soul"); scaled to the cell width less 4.
+    Patch(SOUL_ITEM,
+          "\t\tself.soul_name:setString(name)\n",
+          "\t\tself.soul_name:setString(name)\n"
+          "\t\t" + _fit("self.soul_name", "(self.cellSize.width - 4)") + "\n"),
 )
