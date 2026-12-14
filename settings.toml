@@ -9,12 +9,15 @@ english_dir = "data/en"
 
 [net]
 # Client-side address, baked into the APK's server list by client.build_assets.
-# 10.0.2.2 is the Android emulator's alias for this PC; the server binds 0.0.0.0
-# regardless. A build for the phone needs the home Wi-Fi LAN address here instead.
+# 10.0.2.2 is the Android emulator's alias for this PC's loopback. A build for
+# the phone needs the home Wi-Fi LAN address here instead.
 host = "10.0.2.2"
 # The address the server listens on. Separate from host above, which is the
 # client-side address: 10.0.2.2 is an emulator alias this PC cannot bind.
-bind = "0.0.0.0"
+# 127.0.0.1 is enough for the emulator (10.0.2.2 lands on this PC's loopback)
+# and keeps the server, which has no login check, off the network. For a phone
+# on the LAN set bind = "0.0.0.0" (and host above to this PC's LAN address).
+bind = "127.0.0.1"
 port = 8112
 
 [account]
