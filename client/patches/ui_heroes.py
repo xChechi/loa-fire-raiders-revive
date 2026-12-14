@@ -31,6 +31,14 @@ PATH_ROW = UI + "roleUI/roleLeft/roleEquip/RoleUIEquipGetPathRender.lua"
 RUNE_CHARGE = UI + "rune/EnchantingPanel.lua"
 PRAY = UI + "heroSoul/HeroPrayPanel.lua"
 SOUL_ITEM = UI + "heroSoul/HeroUnEquippedSoulItem.lua"
+TRAIN_CELL = UI + "train/TrainCell.lua"
+
+# h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
+# word loses its final "s"; the Chinese has none, so it is unchanged.
+def _rebirths(count: str) -> str:
+    return (f'(toint({count}) == 1 and (g_lan:getTxt("h07008"):gsub("s$", "")) '
+            f'or g_lan:getTxt("h07008"))')
+
 
 # Scale a label (by its Lua expression) so it is at most `room` wide.
 def _fit(label: str, room: str) -> str:
@@ -407,4 +415,27 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tself.soul_name:setString(name)\n",
           "\t\tself.soul_name:setString(name)\n"
           "\t\t" + _fit("self.soul_name", "(self.cellSize.width - 4)") + "\n"),
+    # H-26 (T-041, T-022 "1 Rebirths"). The rebirth count is written as the
+    #     number followed by h07008 (" Rebirths"), one key for every count, so
+    #     the wording cannot give "1 Rebirth". A count of 1 now takes the word
+    #     without its final "s" in the four places that build it: the hero
+    #     info panel (RoleUIInfoPanel:194, the line patch 21 already
+    #     follows), the rebirth dialog's "after" title (RoleRebirthPanel:236)
+    #     and the training cell (TrainCell:361 and :547; a train screen, kept
+    #     here so the fix stays in one place).
+    Patch(ROLE_INFO,
+          'self.reBirthLvTfd:setString(tostring(rebirthLv) .. g_lan:getTxt("h07008"))',
+          "self.reBirthLvTfd:setString(tostring(rebirthLv) .. " + _rebirths("rebirthLv") + ")"),
+    Patch(REBIRTH,
+          '\tself.nextTitleLabel:setString((self.curRebirthLv + 1) .. g_lan:getTxt("h07008"))\n',
+          "\tself.nextTitleLabel:setString((self.curRebirthLv + 1) .. "
+          + _rebirths("self.curRebirthLv + 1") + ")\n"),
+    Patch(TRAIN_CELL,
+          '\trebirthLabel:setString(self.transmigrate_level .. g_lan:getTxt("h07008"))\n',
+          "\trebirthLabel:setString(self.transmigrate_level .. "
+          + _rebirths("self.transmigrate_level") + ")\n"),
+    Patch(TRAIN_CELL,
+          'self.rebirthLabel:setString(self.transmigrate_level .. g_lan:getTxt("h07008"))\n',
+          "self.rebirthLabel:setString(self.transmigrate_level .. "
+          + _rebirths("self.transmigrate_level") + ")\n"),
 )

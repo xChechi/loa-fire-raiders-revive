@@ -248,3 +248,25 @@ row(4)     -- chapter on the name line: stock centring kept
     status_right, chapter_left = (float(v) for v in first.split()[:2])
     assert status_right <= chapter_left - 8
     assert second.split()[0] == "142"  # centred at 21, 242 wide: stock place
+
+
+def test_h26_one_rebirth_is_singular(assets: Path) -> None:
+    expr = ui_heroes._rebirths("n")
+    out = run_lua(f"""
+local function say(word)
+    g_lan = {{getTxt = function(_, k) return k == "h07008" and word or k end}}
+    for _, n in ipairs({{0, 1, "1", 2, 11}}) do io.write(n, {expr}, "|") end
+end
+say(" Rebirths")
+say("转")  -- the stock Chinese has no plural to drop
+""")
+    assert out == ("0 Rebirths|1 Rebirth|1 Rebirth|2 Rebirths|11 Rebirths|"
+                   "0转|1转|1转|2转|11转|")
+    # all four places that write the count use it
+    for rel, count in ((ui_heroes.ROLE_INFO, "rebirthLv"),
+                       (ui_heroes.REBIRTH, "self.curRebirthLv + 1"),
+                       (ui_heroes.TRAIN_CELL, "self.transmigrate_level")):
+        text = patched(assets, rel)
+        assert 'g_lan:getTxt("h07008"))' not in text.replace(ui_heroes._rebirths(count), "")
+    assert patched(assets, ui_heroes.TRAIN_CELL).count(
+        ui_heroes._rebirths("self.transmigrate_level")) == 2
