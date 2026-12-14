@@ -117,8 +117,36 @@ def test_client_angel_has_two_spells_and_six_auras(reg, cfg, world) -> None:
     msg = angel.build_client_angel(reg, cfg, angels_of(conn, pid)[0])
     assert list(msg.spells) == [5000000, 5010000]
     assert list(msg.auras) == [5020000, 0, 0, 0, 0, 0]
-    assert msg.ability == 0 and msg.advance_level == 0
+    # owner ruling 14-12-2026: 20 x star 1 x level 1 + 5 x three level-1 slots
+    assert msg.ability == 35 and msg.advance_level == 0
     msg.SerializeToString()
+
+
+def test_angel_power_formula_owner_ruling(reg, cfg, world) -> None:
+    """Owner ruling 14-12-2026 (run 38a N-03, reversing Wave 1 O2's 0):
+    20 x star x level + 5 x the levels of the non-empty spell/aura slots
+    + 100 x advance_level. A level-72 star-1 goddess (two spells and one aura
+    at level 1) is 1455, next to the 1508 of a level-72 quality-10 hero."""
+    conn, pid, _h, _s = world
+    grant_angel(conn, pid, 500000, level=72, star=1)
+    row = lambda: angels_of(conn, pid)[0]  # noqa: E731
+    assert angel.ability(cfg, row()) == 1455
+    assert angel.build_client_angel(reg, cfg, row()).ability == 1455
+    steps = [
+        ("UPDATE angels SET level = 73", 1455 + 20),
+        ("UPDATE angels SET star = 2", 20 * 2 * 73 + 5 * angel.filled_slots(cfg, 500000, 2)),
+        ("UPDATE angels SET spell0_lv = 10", None),
+        ("UPDATE angels SET advance_level = 3", None),
+    ]
+    last = angel.ability(cfg, row())
+    for sql, want in steps:
+        conn.execute(sql)
+        now = angel.ability(cfg, row())
+        assert now > last, sql
+        if want is not None:
+            assert now == want, sql
+        last = now
+    assert last == 20 * 2 * 73 + 5 * (angel.filled_slots(cfg, 500000, 2) + 9) + 300
 
 
 def test_star_up_costs_next_star_row_and_gold(reg, world) -> None:

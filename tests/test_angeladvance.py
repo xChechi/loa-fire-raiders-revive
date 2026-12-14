@@ -10,7 +10,7 @@ import pytest
 
 from server.config import Config
 from server.db import connect, create_player, grant_angel, grant_item
-from server.modules import angeladvance
+from server.modules import angel, angeladvance
 from server.modules.notify import ANGEL_FIELDS, IDENT_ANGEL, flags_for
 from server.net.registry import Registry
 from server.net.server import Session
@@ -18,7 +18,7 @@ from server.settings import Settings
 
 STOCK = Path(".stock")
 ANGEL = 500000
-OTHER = 500001
+OTHER = 501000   # a real goddess: angel.ability reads her angel_info row
 STONE = angeladvance.STONE_ITEM
 
 
@@ -103,6 +103,12 @@ def _set_advance(conn, pid, entry, level, score=0):
     conn.commit()
 
 
+def _angel_row(conn, pid, entry):
+    return conn.execute(
+        "SELECT * FROM angels WHERE player_id = ? AND angel_entry = ?", (pid, entry)
+    ).fetchone()
+
+
 def _angel_notifies(reg, session):
     cls = reg.message_class("ClientNotification")
     out = []
@@ -138,6 +144,8 @@ def test_query_level0(reg, settings, cfg, world) -> None:
         session, reg.message_class("AngelAdvanceQueryReq")(entry=ANGEL)
     )
     assert (res.advance_level, res.advance_score) == (3, 120)
+    # owner ruling 14-12-2026: the query's 加成战力 is the advance share of the power
+    assert res.advance_fight == 3 * angel.POWER_PER_ADVANCE
     res.SerializeToString()
 
 
@@ -210,13 +218,18 @@ def test_success_at_max_score_450(reg, settings, cfg, world) -> None:
     _set_advance(conn, pid, ANGEL, 0, 448)
     # 448 + 2 = 450 = max_score: p = 1, so even roll 0.999 succeeds.
     handlers = _handlers(reg, settings, conn, cfg, FixedRng(2, 0.999))
+    before = angel.ability(cfg, _angel_row(conn, pid, ANGEL))
     res = _one(reg, handlers, session)
     assert res.state == 1
     assert (res.advance_level, res.advance_score) == (1, 0)
     assert _advance(conn, pid, ANGEL) == (1, 0)
+    # owner ruling 14-12-2026: the success panel compares the power before
+    # (advance_fight, AngelAdvance.lua:198-202) with the pushed new ability
+    after = angel.ability(cfg, _angel_row(conn, pid, ANGEL))
+    assert res.advance_fight == before and after == before + angel.POWER_PER_ADVANCE
     notes = _angel_notifies(reg, session)
     assert notes and notes[-1].refer == ANGEL
-    assert notes[-1].flags == flags_for(["advance_level"], ANGEL_FIELDS)
+    assert notes[-1].flags == flags_for(["advance_level", "ability"], ANGEL_FIELDS)
 
 
 def test_ladder_bracket_roll(reg, settings, cfg, world) -> None:
@@ -307,7 +320,8 @@ def test_inherit_high_to_low_only(reg, settings, cfg, world, caplog) -> None:
     # high -> low moves the advance and costs ANGEL_INHERITANCE_DIAMOND 1000
     _set_advance(conn, pid, ANGEL, 1, 30)
     res = _inherit(reg, handlers, session, to_entry=ANGEL, from_entry=OTHER)
-    assert res.ability == 0
+    # owner ruling 14-12-2026: the receiver's power after the move (女神战力)
+    assert res.ability == angel.ability(cfg, _angel_row(conn, pid, ANGEL)) > 0
     res.SerializeToString()
     assert _advance(conn, pid, ANGEL) == (3, 200)
     assert _advance(conn, pid, OTHER) == (0, 0)

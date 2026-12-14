@@ -113,9 +113,10 @@ Decisions (defaults, owner may overrule):
   enemy's rank (the client's rule above). A new best rank pays
   floor(TOP_ARENA_BESTRANK_MONEY_AWARD x (old best - new best) / LADDER)
   toparena_money in `coins` (the O-W5-4 rule).
-- Coins: one toparena_rank_prize(rank) per TOP_ARENA_AWARD_DURATION tick
-  inside TOP_ARENA_AWARD_TIME (ticks at 9:00 + k x 360 s up to 21:00 local),
-  counted from top_arena.coins_at. The ticks are valued at the rank held
+- Coins: one toparena_rank_prize(rank) per tick inside TOP_ARENA_AWARD_TIME,
+  counted from top_arena.coins_at. Ticks fall at 9:00 + k x 3600 s up to
+  21:00 local from HOURLY_FROM on (owner ruling 14-12-2026, reversing O-W5-9),
+  and at 9:00 + k x 360 s (TOP_ARENA_AWARD_DURATION) before it. The ticks are valued at the rank held
   when they are read (top_arena keeps no accrued amount).
 - Daily counters roll at 05:00 (db.day_key(5), O-W3-9).
 """
@@ -148,6 +149,13 @@ TEAMS = 3
 HERO_SLOTS = 6
 ENEMY_FACTORS = (0.95, 0.9, 0.8, 0.7)   # O-W5-2
 REFRESH_FLOOR = 0.7
+# Owner ruling 14-12-2026 (run 38a N-06), reversing O-W5-9's "coins every
+# TOP_ARENA_AWARD_DURATION 360 s": one toparena_rank_prize per HOUR, as the
+# client's reward panel says ("Every hour from 9:00 to 21:00",
+# HighArenaReward.lua:263 每小时). The stock 360 stays in variables.db and still
+# counts the time before HOURLY_FROM, so coins already accrued are kept.
+HOURLY_STEP = 3600
+HOURLY_FROM = int(datetime(2026, 12, 15, 0, 0).timestamp())   # local, after the ruling day
 FLAG_ANGEL = 1                  # MMTools.lua:2290-2293
 
 STATUS_OK = 0
@@ -192,9 +200,14 @@ def lineup_ranks(rank: int) -> list[int]:
 
 
 def award_ticks(cfg: Config, since: float, now: float) -> int:
-    """TOP_ARENA_AWARD_DURATION ticks in (since, now], inside the daily
-    TOP_ARENA_AWARD_TIME window; ticks fall at start + k x duration, k >= 1."""
-    step = _var_int(cfg, "TOP_ARENA_AWARD_DURATION")
+    """Coin ticks in (since, now], inside the daily TOP_ARENA_AWARD_TIME
+    window; ticks fall at start + k x step, k >= 1. The step is
+    TOP_ARENA_AWARD_DURATION (360 s) before HOURLY_FROM and HOURLY_STEP
+    after it (owner ruling 14-12-2026), so coins a save accrued before the
+    switch are kept."""
+    if since < HOURLY_FROM < now:
+        return award_ticks(cfg, since, HOURLY_FROM) + award_ticks(cfg, HOURLY_FROM, now)
+    step = HOURLY_STEP if since >= HOURLY_FROM else _var_int(cfg, "TOP_ARENA_AWARD_DURATION")
     start_s, end_s = _var(cfg, "TOP_ARENA_AWARD_TIME").split(",")
 
     def _at(day, hms: str) -> float:

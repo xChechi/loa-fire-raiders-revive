@@ -164,7 +164,9 @@ def test_three_lineups_saved(reg, cfg, world) -> None:
     entries = _heroes(cfg, 15)
     assert [h.entry for h in res.lineup[1].heros] == entries[5:7] + [0] * 4
     assert res.lineup[1].angel.entry == ANGELS[1]
-    assert res.lineup[1].ability == sum(h.ability for h in res.lineup[1].heros) > 0
+    # the angel's power counts too (owner ruling 14-12-2026, angel.ability; was 0)
+    assert res.lineup[1].angel.ability == 35       # level 1, star 1, three level-1 slots
+    assert res.lineup[1].ability == sum(h.ability for h in res.lineup[1].heros) + 35
     assert res.lineup[1].heros[0].level == 60
 
 
@@ -406,7 +408,8 @@ def test_cd_and_buy_use_top_arena_variables(reg, cfg, world) -> None:
     assert (res.daily_count, res.paid_count) == (0, 0)
 
 
-def test_coins_accrue_per_360s(reg, cfg, world) -> None:
+def test_coins_accrue_per_360s_before_the_hourly_switch(reg, cfg, world) -> None:
+    """30-11-2026 lies before toparena.HOURLY_FROM, so the stock 360 s tick holds."""
     conn, pid, handlers, session, clock = world()
     _join(reg, handlers, session)
     award = lambda: handlers[(7, 3045)](session, _req(reg, "QueryTopArenaAwardReq"))  # noqa: E731
@@ -432,6 +435,37 @@ def test_coins_accrue_per_360s(reg, cfg, world) -> None:
     assert award().toparena_money == per          # 21:00 only
     clock.t = int(datetime(2026, 12, 1, 9, 6).timestamp())
     assert award().toparena_money == 2 * per      # + 9:06
+
+
+def test_coins_accrue_per_hour_after_the_owner_ruling(reg, cfg, world) -> None:
+    """Owner ruling 14-12-2026 (run 38a N-06): the coins are paid once per
+    HOUR, as the client's reward panel says (HighArenaReward.lua:263), from
+    toparena.HOURLY_FROM on; the data's 360 s stays for the time before."""
+    conn, pid, handlers, session, clock = world()
+    clock.t = int(datetime(2026, 12, 16, 10, 0).timestamp())
+    _join(reg, handlers, session)
+    award = lambda: handlers[(7, 3045)](session, _req(reg, "QueryTopArenaAwardReq"))  # noqa: E731
+    per = cfg.toparena_rank_prize(2001)
+    clock.t += 3599
+    assert award().toparena_money == 0
+    clock.t += 1
+    assert award().toparena_money == per
+    clock.t = int(datetime(2026, 12, 16, 23, 0).timestamp())
+    assert award().toparena_money == 11 * per      # 11:00 .. 21:00
+    clock.t = int(datetime(2026, 12, 17, 23, 0).timestamp())
+    assert award().toparena_money == 23 * per      # + 12 for 10:00 .. 21:00
+
+
+def test_coins_accrued_before_the_hourly_switch_are_kept(reg, cfg, world) -> None:
+    """Owner ruling 14-12-2026: a save's coins accrued at 360 s before
+    HOURLY_FROM stay; only the time after it is counted per hour."""
+    assert toparena.HOURLY_FROM == int(datetime(2026, 12, 15, 0, 0).timestamp())
+    since = int(datetime(2026, 12, 14, 20, 0).timestamp())
+    now = int(datetime(2026, 12, 15, 11, 0).timestamp())
+    # 20:06 .. 21:00 on 14-12 is 10 ticks of 360 s; 10:00, 11:00 on 15-12 is 2.
+    assert toparena.award_ticks(cfg, since, now) == 12
+    old = int(datetime(2026, 11, 30, 11, 40, 28).timestamp())
+    assert toparena.award_ticks(cfg, old, toparena.HOURLY_FROM) == 94 + 14 * 120
 
 
 def test_rank_lists_top_50_with_the_player(reg, cfg, world) -> None:

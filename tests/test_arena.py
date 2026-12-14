@@ -468,22 +468,33 @@ def test_fight_refusals(reg, world) -> None:
     assert _arena_row(conn, pid)["daily_count"] == 1
 
 
-def test_best_rank_diamonds(reg, world) -> None:
+def test_best_rank_diamonds_come_by_mail_1130(reg, world) -> None:
+    """Owner ruling 14-12-2026 (run 38a N-05), reversing O-W5-4: the
+    best-rank diamonds go out as one mail 1130 per new best ("最高排名为|名，
+    上升了|名", body = best rank|ranks gained), so the popup's d00097 "sent by
+    mail" is true. ArenaFightRes.diamond still names the amount, because the
+    client opens that popup only when it is > 0 (ArenaCtr.lua:250-253) and
+    never adds it to the balance itself."""
+    from server.modules import item
     conn, pid, _, session, clock = world
     _join(reg, world)
+    session.outbox.clear()
     res = _fight(reg, world, 1900, STRONG_LINE)
-    # O-W5-4: floor(35000 x (2001 - 1900) / 2000)
+    # floor(35000 x (2001 - 1900) / 2000)
     assert (res.diamond, res.max_up_rank) == (1767, 101)
-    assert _diamond(conn, pid) == 10000 + 1767
-    assert _pushes(session, 1)
-    # no new best, no diamonds: back to 2001 by hand, win at 1900 again
+    assert _diamond(conn, pid) == 10000
+    assert not _pushes(session, 1), "no diamond push: nothing was paid"
+    assert _pushes(session, 7), "the new-mail push"
+    assert _mails(conn, pid) == [(1130, "1900|101", [[item.CATEGORY_DIAMOND, 0, 1767]])]
+    # no new best, no mail: back to 2001 by hand, win at 1900 again
     conn.execute("UPDATE arena SET rank = 2001 WHERE player_id = ?", (pid,))
     conn.commit()
     clock.now += 181
     again = _fight(reg, world, 1900, STRONG_LINE)
     assert again.fight_result == 1 and (again.diamond, again.max_up_rank) == (0, 0)
     assert _arena_row(conn, pid)["best_rank"] == 1900
-    assert _diamond(conn, pid) == 10000 + 1767
+    assert len(_mails(conn, pid)) == 1
+    assert _diamond(conn, pid) == 10000
 
 
 def test_records_list_the_last_5(reg, world) -> None:
@@ -675,19 +686,19 @@ def test_score_mail_not_sent_twice_after_a_crash(reg, world, monkeypatch) -> Non
     assert sorted(e for e, _, _ in _mails(conn, pid)) == [1110, 1120]
 
 
-@pytest.mark.parametrize("target", ["grant_prizes", "add_hero_xp"])
+@pytest.mark.parametrize("target", ["deliver", "add_hero_xp"])
 def test_won_fight_whose_grant_fails_changes_nothing(reg, world, monkeypatch, target) -> None:
     from server import db
-    from server.modules import item
+    from server.modules import mail
     conn, pid, _, _, _ = world
     _join(reg, world)
     best = 2001
     if target == "add_hero_xp":
-        # no best-rank diamonds, so the hero xp is the first grant that commits
+        # no best-rank mail, so the hero xp is the first grant that commits
         best = 1800
         conn.execute("UPDATE arena SET best_rank = ? WHERE player_id = ?", (best, pid))
         conn.commit()
-    monkeypatch.setattr(item if target == "grant_prizes" else db, target, _raises)
+    monkeypatch.setattr(mail if target == "deliver" else db, target, _raises)
     with pytest.raises(RuntimeError):
         _fight(reg, world, 1900, STRONG_LINE)
     conn.commit()                               # any later commit on the connection
@@ -758,11 +769,11 @@ def _then_raise(monkeypatch, module, name):
     monkeypatch.setattr(module, name, wrapped)
 
 
-@pytest.mark.parametrize("step", ["grant_prizes", "add_hero_xp", "add_angel_xp", "events.bump",
+@pytest.mark.parametrize("step", ["mail.deliver", "add_hero_xp", "add_angel_xp", "events.bump",
                                   "guild.add_arena_score"])
 def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch, step) -> None:
     from server import db
-    from server.modules import events, guild, item
+    from server.modules import events, guild, mail
     conn, pid, _, session, _ = world
     gid = conn.execute(
         "INSERT INTO guilds (owner, name, created) VALUES (?, 'Lions', ?)", (pid, int(T0))
@@ -773,12 +784,12 @@ def test_won_fight_failing_late_leaves_the_db_as_before(reg, world, monkeypatch,
     before = list(conn.iterdump())
     queued = len(session.outbox)
     module, name = {
-        "grant_prizes": (item, "grant_prizes"), "add_hero_xp": (db, "add_hero_xp"), "add_angel_xp": (db, "add_angel_xp"),
+        "mail.deliver": (mail, "deliver"), "add_hero_xp": (db, "add_hero_xp"), "add_angel_xp": (db, "add_angel_xp"),
         "events.bump": (events, "bump"), "guild.add_arena_score": (guild, "add_arena_score"),
     }[step]
     _then_raise(monkeypatch, module, name)
     with pytest.raises(RuntimeError):
-        _fight(reg, world, 1900, STRONG_LINE)       # a win from 2001: best-rank diamonds too
+        _fight(reg, world, 1900, STRONG_LINE)       # a win from 2001: the best-rank mail too
     conn.commit()                                   # any later commit on the connection
     assert list(conn.iterdump()) == before
     assert _diamond(conn, pid) == 10000

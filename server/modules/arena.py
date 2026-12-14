@@ -95,12 +95,14 @@ bots.bot(seed, r), so the bot now at the player's old rank is a new one. A
 refresh moves players.arena_seed on by one, so the same ranks field new bots
 (seed s+1 at rank r never repeats seed s, bots.py seeds Random(s x 2001 + r)).
 
-Best rank (O-W5-4): a new best pays floor(ARENA_BESTRANK_DIAMOND_AWARD x
-(old best - new best) / LADDER) diamonds straight away, in ArenaFightRes.
-diamond with max_up_rank = old best - new best; no mail 1130. The panel it
-opens says d00097 "奖励将通过邮件发放" (ArenaNewRankPanel.lua:119), so the
-stock server mailed it (1130 "最高排名为|名，上升了|名"); the owner may
-switch to that.
+Best rank: a new best is worth floor(ARENA_BESTRANK_DIAMOND_AWARD x
+(old best - new best) / LADDER) diamonds. Owner ruling 14-12-2026 (run 38a
+N-05) reverses O-W5-4's "paid straight away, no mail 1130": the diamonds go
+out as one mail 1130 "最高排名为|名，上升了|名" (body = best rank|ranks gained)
+per new best, and notify.mail_arrived is pushed, so the panel's d00097
+"奖励将通过邮件发放" (ArenaNewRankPanel.lua:119) is true. ArenaFightRes.diamond
+and max_up_rank still name the amount: the client opens that panel only when
+diamond > 0 (ArenaCtr.lua:250-253) and never adds it to the balance itself.
 
 Dailies (O-W5-5, roll_day): counts, score and prize mask start again at
 05:00; reached and unclaimed score tiers go out by mail 1120 at that roll;
@@ -224,6 +226,7 @@ RANK_MAIL_HOUR = 21                  # mail 1110 "截止至本日21:00"
 MAIL_RANK = 1110                     # 竞技场每日排名奖励, body = rank
 MAIL_TOP_RANK = 1171                 # 斗技场每日排名奖励, body = ancient-arena rank
 MAIL_SCORE = 1120                    # 竞技场每日积分奖励, body = score
+MAIL_BEST_RANK = 1130                # 竞技场最高排名奖励, body = best rank|ranks gained
 SCORE_PRIZE_KEY = "ARENA_SCORE_PRIZE"
 
 
@@ -705,14 +708,17 @@ def handlers(
             base.units.add().CopyFrom(u)
         return base
 
-    def _pay_win(session: Session, res, row, slots, angel: int, diamonds: int, rank: int) -> None:
-        """What a decided win adds: best-rank diamonds, hero/angel xp, the push.
+    def _pay_win(session: Session, res, row, slots, angel: int, diamonds: int, rank: int,
+                 up: int, now: float) -> None:
+        """What a decided win adds: the best-rank mail, hero/angel xp, the push.
         Nothing here commits; fight commits it with the rank."""
         pid, level = int(row["id"]), int(row["level"])
         if diamonds:
-            changed = item.grant_prizes(conn, cfg, pid, [(item.CATEGORY_DIAMOND, 0, diamonds)],
-                                        commit=False)
-            notify.player_changed(registry, session, {"diamond": changed["diamond"]})
+            # Owner ruling 14-12-2026 (run 38a N-05), reversing O-W5-4: the
+            # diamonds go out as mail 1130, body "best rank|ranks gained".
+            mail.deliver(conn, cfg, pid, MAIL_BEST_RANK, [(item.CATEGORY_DIAMOND, 0, diamonds)],
+                         int(now), body=f"{rank}|{up}", commit=False)
+            notify.mail_arrived(registry, session)
         hero_xp = db.add_hero_xp(
             conn, cfg, pid, [e for e in slots if e], _int("ARENA_UINT_XP") * level, commit=False)
         angel_xp = db.add_angel_xp(conn, cfg, pid, angel, _int("ARENA_ANGEL_XP") * level,
@@ -796,7 +802,7 @@ def handlers(
         queued = len(session.outbox)
         try:
             if win:
-                _pay_win(session, res, row, slots, angel, diamonds, new_rank)
+                _pay_win(session, res, row, slots, angel, diamonds, new_rank, up, now)
             events.bump(conn, cfg, registry, session, pid, events.KIND_ARENA_FIGHT, now=now,
                         commit=False)
             # O-W5-7: this fight's arena points feed the guild (0 without a guild)

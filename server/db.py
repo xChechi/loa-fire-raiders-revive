@@ -1467,8 +1467,9 @@ def add_hero_xp(
     commit: bool = True,
 ) -> list[tuple[int, int, int]]:
     """One xp grant per hero entry that fought. A hero cannot pass
-    xp_for_level(player level).hero_max_level. commit=False leaves the
-    commit to the caller."""
+    xp_for_level(player level).hero_max_level, and at that cap its xp stops
+    at need - 1, the "full" state training holds (O-W2-9; run 38a N-01 showed
+    EXP 252287/252000). commit=False leaves the commit to the caller."""
     player = conn.execute(
         "SELECT * FROM players WHERE id = ?", (int(player_id),)
     ).fetchone()
@@ -1490,6 +1491,11 @@ def add_hero_xp(
                 break
             xp -= need
             level += 1
+        if level >= cap:
+            need_row = cfg.xp_for_level(level)
+            need = int(need_row["hero_xp_for_next_level"] or 0) if need_row else 0
+            if need > 0:
+                xp = min(xp, need - 1)
         conn.execute(
             "UPDATE heroes SET level = ?, xp = ? WHERE id = ?", (level, xp, int(row["id"]))
         )

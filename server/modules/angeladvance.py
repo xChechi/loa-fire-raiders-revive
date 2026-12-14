@@ -26,8 +26,12 @@ What the client reads (the spec):
   ability the success panel compares with serverInfo.ability
   (:198-202, AngelAdvanceSucPanel.lua:37-45,192). The query's advance_fight is
   listed as h08012 "加成战力" (AngelAdvance.lua:622).
-- advance_fight: angel ability has no formula in the client (angel.py sends
-  ability 0, plan open question O2), so both meanings are 0 here.
+- advance_fight: owner ruling 14-12-2026 (run 38a N-03) gives the angel a
+  power (angel.ability; it was 0 under Wave 1 O2). The query's 加成战力 is the
+  advance share, angel.POWER_PER_ADVANCE x advance_level; an attempt answers
+  the power before it, the perAbility the success panel compares with the
+  serverInfo.ability pushed with the new advance_level. The inheritance Res
+  `ability` (女神战力) is the receiver's power after the move.
 - advance_diamond (AngelAdvanceAutoRes field 3, proto comment "进阶所需进阶石")
   is never read by the client (:564-581), and no Lua offers diamonds in place
   of stones, so auto spends no diamonds and sends 0.
@@ -76,7 +80,7 @@ import sqlite3
 
 from server import db
 from server.config import Config, parse_rate_ladder
-from server.modules import notify
+from server.modules import angel, notify
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -144,9 +148,12 @@ def handlers(
         )
         conn.commit()
 
-    def _res(name: str, row, state: int | None = None):
+    def _res(name: str, row, state: int | None = None, fight: int | None = None):
         res = registry.message_class(name)(advance_fight=0)
         if row is not None:
+            # owner ruling 14-12-2026: see the module docstring
+            res.advance_fight = (angel.POWER_PER_ADVANCE * int(row["advance_level"])
+                                 if fight is None else fight)
             res.advance_level = int(row["advance_level"])
             res.advance_score = int(row["advance_score"])
         if state is not None:
@@ -197,6 +204,7 @@ def handlers(
             _warn(name, STATUS_FUNCTION_LOCKED, f"player level {player['level']} < {unlock}")
             return _res(name, row, 0)
         start_level = int(row["advance_level"])
+        start_power = angel.ability(cfg, row)
         state, tries, gold_spent, stones_spent = 0, 0, 0, 0
         while True:
             level = int(row["advance_level"])
@@ -232,13 +240,14 @@ def handlers(
             if int(row["advance_level"]) != start_level:
                 notify.angel_changed(registry, session, int(row["angel_entry"]), {
                     "advance_level": int(row["advance_level"]),
+                    "ability": angel.ability(cfg, row),
                 })
             log.info(
                 "angel %d of player %d: %d advance tries, %d gold + %dx %d, level %d score %d%s",
                 row["angel_entry"], pid, tries, gold_spent, stones_spent, STONE_ITEM,
                 row["advance_level"], row["advance_score"], " (success)" if state else "",
             )
-        return _res(name, row, state)
+        return _res(name, row, state, fight=start_power)
 
     def query(session: Session, req):
         pid = int(_player(session)["id"])
@@ -286,8 +295,12 @@ def handlers(
         _set(receiver, level, score)
         _set(giver, 0, 0)
         notify.player_changed(registry, session, {"diamond": diamond - cost})
-        notify.angel_changed(registry, session, to_entry, {"advance_level": level})
-        notify.angel_changed(registry, session, from_entry, {"advance_level": 0})
+        receiver, giver = _angel(pid, to_entry), _angel(pid, from_entry)
+        res.ability = angel.ability(cfg, receiver)
+        notify.angel_changed(registry, session, to_entry,
+                             {"advance_level": level, "ability": res.ability})
+        notify.angel_changed(registry, session, from_entry,
+                             {"advance_level": 0, "ability": angel.ability(cfg, giver)})
         log.info("angel advance %d (score %d) moved %d -> %d for %d diamonds",
                  level, score, from_entry, to_entry, cost)
         return res

@@ -183,13 +183,14 @@ def test_angel_spell_batch_to_upgrade_spell(reg, world) -> None:
     assert session.outbox == []
 
 
-def test_aura_upgrade_returns_index_and_new_id(reg, world) -> None:
+def test_aura_upgrade_returns_index_and_new_id(reg, cfg, world) -> None:
     conn, pid, handlers, session = world
     grant_angel(conn, pid, 500000, level=3, star=2)
     res = _aura_up(reg, handlers, session, 5021000)
     assert res.status == 0
     assert res.angel_entry == 500000
-    assert res.angel_ability == 0
+    # owner ruling 14-12-2026: the angel's power after the upgrade, not 0
+    assert res.angel_ability == angel.ability(cfg, _row(conn, pid)) > 0
     assert res.aura == 5021001
     assert res.aura_index == 1
     assert res.upgrade_aura == 0
