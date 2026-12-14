@@ -1,7 +1,23 @@
-"""Patches of client/patches/ui_generic.py. Add luajit behaviour tests here."""
+"""Patches of client/patches/ui_generic.py. Add luajit behaviour tests here.
 
+The luajit tests run the patch 12 hook (ENGLISH_TEXT_HOOK) and the G-n hook
+blocks on a fake engine: a label is 10 px per character at size 20 (scaled by
+size) and its line is as high as its size, with no stroke padding, so the
+expected numbers can be worked out by hand.
+"""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from client.build_assets import ENGLISH_TEXT_HOOK, apply_patches
 from client.patch_type import Patch
 from client.patches import ui_generic
+
+STOCK_SCRIPTS = Path(".stock/assets/scripts")
+needs_luajit = pytest.mark.skipif(shutil.which("luajit") is None, reason="luajit not installed")
 
 
 def test_ui_generic_patches_are_patch_records_with_unique_anchors() -> None:
@@ -9,3 +25,272 @@ def test_ui_generic_patches_are_patch_records_with_unique_anchors() -> None:
     assert all(isinstance(p, Patch) for p in ui_generic.PATCHES)
     anchors = [(p.relpath, p.old) for p in ui_generic.PATCHES]
     assert len(anchors) == len(set(anchors))
+
+
+FAKE_ENGINE = r"""
+DEFAULT_TEXT_FONT = "msyh.ttf"; DEFAULT_TEXT_SIZE = 20
+LOA_TEXT_STROKE_PAD = 0
+local function size(w, h) return {width = w, height = h} end
+CCSize = size
+function ccp(x, y) return {x = x, y = y} end
+local Node = {}
+function Node:setRotation(r) self.rot = r end
+function Node:setScale(k) self.scale = k end
+function Node:getScaleX() return self.scale or 1 end
+function Node:setAnchorPoint(p) self.anchor = p end
+function Node:getAnchorPoint() return self.anchor or ccp(0.5, 0.5) end
+function Node:setPosition(p) self.x, self.y = p.x, p.y end
+function Node:setPositionX(x) self.x = x end
+function Node:getPositionX() return self.x or 0 end
+local function measure(text, fs)
+    local longest, lines = 0, 0
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        lines = lines + 1
+        if #line > longest then longest = #line end
+    end
+    if text == "" then lines = 0 end
+    return size(longest * fs / 2, lines * fs)
+end
+CCLabelTTF = setmetatable({}, {__index = Node})
+CCLabelTTF.__index = CCLabelTTF
+function CCLabelTTF.create(cls, text, font, fs, dims, align)
+    return setmetatable({text = text, font = font, fs = fs, dims = dims, align = align}, CCLabelTTF)
+end
+function CCLabelTTF:getContentSize()
+    local d = self.dims
+    if d and d.width > 0 then return size(d.width, d.height) end
+    return measure(self.text, self.fs)
+end
+function CCLabelTTF:getDimensions() return self.dims or size(0, 0) end
+function CCLabelTTF:setDimensions(d) self.dims = d end
+function CCLabelTTF:getFontSize() return self.fs end
+function CCLabelTTF:getFontName() return self.font end
+function CCLabelTTF:setFontSize(s) self.fs = s end
+function CCLabelTTF:setString(t) self.text = t end
+function CCLabelTTF:getString() return self.text end
+Label = setmetatable({}, {__index = Node})
+Label.__index = Label
+function Label.create(cls) return setmetatable({fs = 20}, Label) end
+function Label:setText(t) self.text = t end
+function Label:setFontSize(s) self.fs = s end
+function Label:setTextAreaSize(s) self.area = s end
+function show(l)
+    local d = l.dims or l.area
+    io.write(string.format("%s|%s|%s|%s|%s|%s",
+        (tostring(l.text):gsub("\n", "/")), tostring(l.fs), tostring(l.rot),
+        l.scale and string.format("%.4f", l.scale) or "nil",
+        d and string.format("%.1fx%.1f", d.width, d.height) or "nil",
+        l.anchor and (l.anchor.x .. "," .. l.anchor.y) or "nil"))
+end
+"""
+
+
+def hook_blocks() -> str:
+    """Every G-n hook block, in the order they sit in MMGUICreator.lua."""
+    return "".join(p.new[: -len(p.old)] for p in ui_generic.PATCHES
+                   if p.relpath == ui_generic.GUI_CREATOR)
+
+
+def run(lua: str) -> str:
+    script = FAKE_ENGINE + ENGLISH_TEXT_HOOK + hook_blocks() + lua
+    proc = subprocess.run(["luajit", "-"], input=script, capture_output=True, text=True,
+                          encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def run_patch12_only(lua: str) -> str:
+    proc = subprocess.run(["luajit", "-"], input=FAKE_ENGINE + ENGLISH_TEXT_HOOK + lua,
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+# G-1: narrow side tabs ---------------------------------------------------
+
+
+@needs_luajit
+def test_g1_angel_tab_turns_and_splits_between_words_only() -> None:
+    # AngelTab.lua:84: "Holy Gleam" at 28 in a 33 x 80 tab box. One line is
+    # 140 px: k = min(0.86 * 80 / 140, 33 / 28) = 0.491. Two lines, widest
+    # "Gleam" 70 px: k = min(0.86 * 80 / 70, 33 / 56) = 0.589, the larger.
+    out = run('local l = CCLabelTTF:create("Holy Gleam", "f", 28, CCSize(33, 80), 0)\n'
+              "show(l)")
+    assert out == "Holy/Gleam|28|90|0.5893|136.8x57.0|nil"
+
+
+@needs_luajit
+def test_g1_drawn_box_is_the_callers_box() -> None:
+    out = run('local l = CCLabelTTF:create("Holy Gleam", "f", 28, CCSize(33, 80), 0)\n'
+              'io.write(string.format("%.0f %.0f", l.dims.width * l.scale, l.dims.height * l.scale))')
+    # (80 + 1) and (33 + 1) scaled: the box drawn is the caller's, turned.
+    assert out == "81 34"
+
+
+@needs_luajit
+def test_g1_open_column_tab_gets_the_tab_length() -> None:
+    # RoleEquipGetSoulPanel.lua:157: cc.size(30, 0), size 20, centred.
+    # Length 110: one line 160 px -> k 0.591; "Mystic" / "Soulstone" 90 px
+    # -> k = min(1, 94.6 / 90, 30 / 40) = 0.75.
+    out = run('local l = CCLabelTTF:create("Mystic Soulstone", "f", 20, CCSize(30, 0), 1)\n'
+              "l:setAnchorPoint(ccp(0.5, 0.5))\n"
+              "show(l)")
+    assert out == "Mystic/Soulstone|20|90|0.7500|147.7x41.0|0.5,0.5"
+
+
+@needs_luajit
+def test_g1_anchor_refers_to_the_upright_box() -> None:
+    out = run('local l = CCLabelTTF:create("Settings", "f", 28, CCSize(40, 200), 0)\n'
+              "l:setAnchorPoint(ccp(1, 0.5))\n"
+              "show(l)")
+    # One word, one line: 112 px, k = min(1, 172 / 112, 40 / 28) = 1.
+    assert out == "Settings|28|90|1.0000|201.0x41.0|0.5,1"
+
+
+@needs_luajit
+def test_g1_trailing_space_is_dropped() -> None:
+    # f00380 "Awakening " (patch 19 trims it only for RoleUI).
+    out = run('local l = CCLabelTTF:create("Awakening ", "f", 24, CCSize(35, 100), 0)\n'
+              "io.write(l.text)")
+    assert out == "Awakening"
+
+
+@needs_luajit
+def test_g1_set_string_lays_the_new_text_out_in_the_same_box() -> None:
+    out = run('local l = CCLabelTTF:create("Equip", "f", 24, CCSize(33, 80), 0)\n'
+              'l:setString("Token Exchange")\n'
+              "show(l)")
+    # "Token" / "Exchange" 96 px: k = min(1, 68.8 / 96, 33 / 48) = 0.6875.
+    assert out == "Token/Exchange|24|90|0.6875|117.4x49.0|nil"
+
+
+@needs_luajit
+def test_g1_dropped_box_is_left_alone() -> None:
+    # Patch 19 drops the RoleUI tab's box once it is laid out; the text and
+    # the scale stay, nothing is refitted.
+    out = run('local l = CCLabelTTF:create("Breakthrough", "f", 24, CCSize(33, 96), 0)\n'
+              "l:setDimensions(CCSize(0, 0))\n"
+              "show(l)")
+    # 144 px, k = min(0.86 * 96 / 144, 33 / 24) = 0.573.
+    assert out == "Breakthrough|24|90|0.5733|0.0x0.0|nil"
+
+
+@needs_luajit
+@pytest.mark.parametrize("text, fs, w, h", [
+    ("Go", 24, 33, 80),              # fits across: patch 12 keeps it upright too
+    ("装备", 24, 33, 80),             # Chinese: untouched
+    ("Mine 99", 22, 40, 0),          # RobMineSubCell: 40 wide and open, not a tab
+    ("x2", 20, 50, 0),               # MMNodeButton1 count, 50 wide and open
+    ("Token Exchange", 22, 61, 200), # wider than 60: patch 12's own rule
+    ("Breakthrough Guide", 24, 60, 80),  # 80 < 1.5 * 60: not tall enough
+    ("Tap here to summon an Angel", 20, 120, 200),
+    ("Subject: Arena Daily Points Reward", 22, 400, 56),
+    ("", 24, 33, 80),
+])
+def test_g1_other_labels_are_exactly_what_patch_12_makes(text: str, fs: int, w: int, h: int) -> None:
+    lua = (f'local l = CCLabelTTF:create("{text}", "f", {fs}, CCSize({w}, {h}), 0)\n'
+           "l:setAnchorPoint(ccp(1, 0.5))\n"
+           'l:setString(l.text)\n'
+           "show(l)")
+    assert run(lua) == run_patch12_only(lua)
+
+
+@needs_luajit
+def test_g1_labels_without_a_box_are_untouched() -> None:
+    lua = ('local l = CCLabelTTF:create("Breakthrough", "f", 24)\n'
+           'l:setString("Awakening Breakthrough")\n'
+           "show(l)")
+    assert run(lua) == run_patch12_only(lua) == "Awakening Breakthrough|24|nil|nil|nil|nil"
+
+
+@needs_luajit
+def test_g1_label_widget_tab_turns_once_its_area_is_known() -> None:
+    # CardUI.lua:114: createLabel(x15001, 20, pos, cc.size(30, 150)), which
+    # calls setText, setFontSize, setTextAreaSize in that order.
+    out = run("local l = Label:create()\n"
+              'l:setText("Reward Exchange")\n'
+              "l:setFontSize(20)\n"
+              "l:setTextAreaSize(CCSize(30, 150))\n"
+              "l:setAnchorPoint(ccp(0.5, 0.5))\n"
+              "show(l)")
+    # One line, 150 px: k = min(1, 0.86 * 150 / 150, 30 / 20) = 0.86; two
+    # lines ("Reward" / "Exchange", 80 px) would be k = min(1, 129 / 80,
+    # 30 / 40) = 0.75, smaller, so the text stays on one line.
+    assert out == "Reward Exchange|20|90|0.8600|175.4x35.9|0.5,0.5"
+
+
+@needs_luajit
+def test_g1_label_widget_outside_a_tab_is_what_patch_12_makes() -> None:
+    lua = ("local l = Label:create()\n"
+           'l:setText("Answering the call of the Princess")\n'
+           "l:setFontSize(20)\n"
+           "l:setTextAreaSize(CCSize(160, 200))\n"
+           "show(l)")
+    assert run(lua) == run_patch12_only(lua)
+
+
+@needs_luajit
+def test_g1_label_widget_leaving_a_tab_box_turns_back() -> None:
+    out = run("local l = Label:create()\n"
+              'l:setText("Reward Exchange")\n'
+              "l:setTextAreaSize(CCSize(30, 150))\n"
+              "l:setTextAreaSize(CCSize(300, 56))\n"
+              "show(l)")
+    assert out == "Reward Exchange|20|0|1.0000|300.0x56.0|nil"
+
+
+# G-2: horizontal tab boxes -----------------------------------------------
+
+
+@pytest.fixture
+def patched(tmp_path: Path) -> Path:
+    """Every file ui_generic patches, copied from .stock and patched."""
+    root = tmp_path / "assets"
+    for rel in {p.relpath for p in ui_generic.PATCHES}:
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((STOCK_SCRIPTS / rel[len("scripts/"):]).read_bytes())
+    # The core patch list touches MMGUICreator first (patch 12); apply only
+    # the generic module here, its anchors do not overlap the core ones.
+    import client.build_assets as ba
+    saved = ba.ALL_PATCHES
+    ba.ALL_PATCHES = ui_generic.PATCHES
+    try:
+        apply_patches(root, "10.0.2.2", "u", 8112)
+    finally:
+        ba.ALL_PATCHES = saved
+    return root
+
+
+def _text(root: Path, rel: str) -> str:
+    return (root / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+@pytest.mark.parametrize("rel, x", [
+    ("scripts/app/game/view/ui/friendsChatUI/FriendsChatTabs.lua", "-180 + 30"),
+    ("scripts/app/game/view/ui/crossServerPVP/CSPVPBaseStagePanel.lua", "-205 + 20"),
+])
+def test_g2_tab_titles_get_a_one_line_box_with_the_same_top(patched: Path, rel: str, x: str) -> None:
+    text = _text(patched, rel)
+    assert "CCSize(150, 100)" not in text
+    # bottom-left anchored: the top edge stays at -56 + 100 = 44
+    assert f"ccp({x},-56 + 58), CCSize(150, 42)" in text
+
+
+@needs_luajit
+def test_g2_one_line_box_shrinks_the_title_onto_one_line() -> None:
+    out = run('local l = CCLabelTTF:create("Last Season Recap", "f", 28, CCSize(150, 42), 0)\n'
+              "show(l)")
+    # 42 < 1.8 * 28: one line, 238 px onto 129 -> floor(28 * 129 / 238) = 15
+    assert out == "Last Season Recap|15|nil|nil|150.0x42.0|nil"
+
+
+# every patched file still compiles --------------------------------------
+
+
+@needs_luajit
+def test_every_patched_file_compiles(patched: Path) -> None:
+    for rel in sorted({p.relpath for p in ui_generic.PATCHES}):
+        proc = subprocess.run(["luajit", "-bl", str(patched / rel)], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace")
+        assert proc.returncode == 0, (rel, proc.stderr)
