@@ -61,7 +61,7 @@ def test_no_growth_file_is_shipped_by_the_english_overlay() -> None:
 def test_every_growth_patch_lands_in_its_file(assets: Path) -> None:
     for p in ui_growth.PATCHES:
         raw = (assets / p.relpath).read_bytes()
-        # each file keeps the line ending it arrived with (all are CRLF)
+        # each file keeps the line ending it arrived with (all five are CRLF)
         assert b"\r\n" in raw
         assert p.new in raw.decode("utf-8").replace("\r\n", "\n"), p.new[:60]
 
@@ -237,3 +237,59 @@ local infoLabel = newLabel("Hero unlocks Star Soul at Purple quality", 22)
 local self = {bg = {getContentSize = function() return {width = 437, height = 600} end}}
 """ + _added(patch) + 'io.write(infoLabel:getContentSize().width * infoLabel.sc, "\\n")\n')
     assert abs(float(out) - (437 - 20)) < 1e-6
+
+
+SLOT_SIM = SIM + r"""
+local heroItem = {lockTxt = newLabel("", 24)}
+function heroItem:getScaleX() return 70 / 116 end
+""" + "BLOCK" + r"""
+for _, t in ipairs({"Opens at Lv.75", "Unlockable", "Lv", "解锁"}) do
+    heroItem.lockTxt:setString(t)
+    local l = heroItem.lockTxt
+    io.write(t, "|", l.sc, "|", l:getContentSize().width * l.sc * heroItem:getScaleX(), "\n")
+end
+"""
+
+
+def test_x4_slot_captions_fit_their_slot_in_the_popup() -> None:
+    patch = next(p for p in ui_growth.PATCHES if p.relpath == ui_growth.MEDAL_INFO)
+    out = run_lua(SLOT_SIM.replace("BLOCK", _added(patch)))
+    rows = {t: (float(k), float(w)) for t, k, w in (line.split("|") for line in out.splitlines())}
+    # the long English captions are drawn at most 74 wide (the slots are 80 apart)
+    assert abs(rows["Opens at Lv.75"][1] - 74) < 1e-6
+    assert abs(rows["Unlockable"][1] - 74) < 1e-6
+    # short English and Chinese keep scale 1
+    assert rows["Lv"][0] == 1 and rows["解锁"][0] == 1
+
+
+NUMBERS_SIM = SIM + r"""
+local medalTxt = newLabel(T1, 24, 20); medalTxt.ax = 0
+local self = {medalNum = newLabel("0", 24), jewelPecenNum = newLabel("0%", 24)}
+self.medalNum.x = 20 + medalTxt:getContentSize().width
+local jewelTxt = newLabel(T2, 24, 20); jewelTxt.ax = 0
+self.jewelPecenNum.x = 20 + jewelTxt:getContentSize().width
+local attriTxt = newLabel(T3, 24, 20); attriTxt.ax = 0
+""" + "BLOCK" + r"""
+for _, p in ipairs({{medalTxt, self.medalNum}, {jewelTxt, self.jewelPecenNum}, {attriTxt}}) do
+    io.write(p[1]:getString(), "|", p[2] and (p[2].x - p[1]:right()) or "", "\n")
+end
+"""
+
+
+def _numbers(t1: str, t2: str, t3: str) -> list[list[str]]:
+    patch = next(p for p in ui_growth.PATCHES if p.relpath == ui_growth.MEDAL_NUMBERS)
+    out = run_lua(f'T1, T2, T3 = "{t1}", "{t2}", "{t3}"\n'
+                  + NUMBERS_SIM.replace("BLOCK", _added(patch)))
+    return [line.split("|") for line in out.splitlines()]
+
+
+def test_x5_english_number_labels_end_in_a_plain_colon() -> None:
+    rows = _numbers("Medal Rating ：", "Crystal Bonus ：", "Attribute Bonus ：")
+    assert [r[0] for r in rows] == ["Medal Rating: ", "Crystal Bonus: ", "Attribute Bonus: "]
+    # each value starts where its shorter label now ends
+    assert rows[0][1] == "0" and rows[1][1] == "0" and rows[2][1] == ""
+
+
+def test_x5_chinese_number_labels_keep_the_full_width_colon() -> None:
+    rows = _numbers("勋章评分：", "水晶加成：", "属性加成：")
+    assert [r[0] for r in rows] == ["勋章评分：", "水晶加成：", "属性加成："]

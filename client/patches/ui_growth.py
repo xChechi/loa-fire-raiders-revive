@@ -18,6 +18,8 @@ from client.patch_type import Patch
 UI = "scripts/app/game/view/ui/"
 GROWTH_INFO = UI + "heroGrowth/HeroGrowthInfo.lua"
 STAR_LIST = UI + "heroStar/HeroStarListView.lua"
+MEDAL_INFO = UI + "protect/MedalInfoView.lua"
+MEDAL_NUMBERS = UI + "protect/NumericInfoPanel.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -94,6 +96,49 @@ _RES_ROW_NEW = _RES_ROW + (
     "    self.loaResRow()\n"
 )
 
+# X-4 (T-218). Blessing, the slot popup: the six slots are HeroItems 80
+# apart, each scaled to 70 wide (about 0.6), and a locked slot's caption
+# ("Unlockable", "Opens at Lv.75") is a 24 label under the lock with no box;
+# the English captions are wider than 80 and ran into each other
+# ("UnlockableUnlockabOpens at Lv.75"). In this popup a caption is scaled to
+# at most 74 wide as drawn, after every setString. The Details window
+# (MedalDetailInfoUI) puts the same items 240 apart and is not touched.
+_SLOT_CAPTION = r'''			-- LOA private server (X-4): slot captions fit their 80 slot, see client/patches/ui_growth.py.
+			pcall(function()
+				local item, lockTxt = heroItem, heroItem.lockTxt
+				local setString = lockTxt.setString
+				lockTxt.setString = function(label, ...)
+					local r = setString(label, ...)
+					pcall(function()
+						local t, k = label:getString(), 1
+						if type(t) == "string" and not t:find("[\227-\233]") then
+							local w = label:getContentSize().width * item:getScaleX()
+							if w > 74 then k = 74 / w end
+						end
+						label:setScale(k)
+					end)
+					return r
+				end
+			end)
+'''
+
+# X-5 (T-220, the colons). Blessing Details numbers: "Medal Rating ",
+# "Crystal Bonus " and "Attribute Bonus " get a full-width ： appended, which
+# after the key's trailing space read "Medal Rating  :". In English the
+# space and ： become ": " and the value moves to the label's new end, as
+# stock places it.
+_NUMBER_COLONS = r'''	-- LOA private server (X-5): English labels end in ": ", see client/patches/ui_growth.py.
+	pcall(function()
+		for _, p in ipairs({{medalTxt, self.medalNum}, {jewelTxt, self.jewelPecenNum}, {attriTxt}}) do
+			local s = p[1]:getString()
+			if not s:find("[\227-\233]") then
+				p[1]:setString((s:gsub("%s*：$", "")) .. ": ")
+				if p[2] then p[2]:setPositionX(p[1]:getPositionX() + p[1]:getContentSize().width) end
+			end
+		end
+	end)
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # X-1 (T-223), the radio list's items, which stock drops.
     Patch(GROWTH_INFO,
@@ -124,4 +169,15 @@ PATCHES: tuple[Patch, ...] = (
           "\tlocal loaW, loaRoom = infoLabel:getContentSize().width, self.bg:getContentSize().width - 20"
           " -- LOA private server (X-3)\n"
           "\tif loaW > loaRoom then infoLabel:setScale(loaRoom / loaW) end\n"),
+    # X-4 (T-218), _SLOT_CAPTION.
+    Patch(MEDAL_INFO,
+          "\t\t\tself.fieldItems[#self.fieldItems+1] = heroItem\n"
+          "\t\t\theroItem:setToucheEnable(false)\n",
+          "\t\t\tself.fieldItems[#self.fieldItems+1] = heroItem\n"
+          "\t\t\theroItem:setToucheEnable(false)\n" + _SLOT_CAPTION),
+    # X-5 (T-220), _NUMBER_COLONS.
+    Patch(MEDAL_NUMBERS,
+          "\tattriTxt:setPosition(ccp(jewelTxt:getPositionX(),jewelTxt:getPositionY()-40))\n",
+          "\tattriTxt:setPosition(ccp(jewelTxt:getPositionX(),jewelTxt:getPositionY()-40))\n"
+          + _NUMBER_COLONS),
 )
