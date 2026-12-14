@@ -233,6 +233,68 @@ end
 
 '''
 
+# G-4, "Owned N pcs" rows (run 38a T-019 "Owne0 pcs" / "Own50 pcs", T-060,
+# T-033 "Owned 4pcs"). The row is three labels, d00035 拥有 "Owned", the
+# count and d00036 件 "pcs", copied into every item panel with no shared
+# helper and placed at fixed x for the two-glyph 拥有: the wider English
+# word runs under the count, and "pcs" follows the count with 0-4 px. Patch
+# 14 right-anchored "Owned" in the bag only. LOA_ownedRow(owned, count, pcs)
+# places the count GAP after the end of "Owned" and "pcs" GAP after the
+# count, each by its own anchor, and keeps "Owned" where the panel put it.
+# The panels set the count again (and put "pcs" back at a fixed x) whenever
+# the item changes, so the row is laid out again after every setString of
+# the three and every setPosition of the count and "pcs". A row whose
+# "Owned" is Chinese is left where the panel put it.
+_OWNED_ROW = r'''-- LOA private server (G-4): "Owned N pcs" rows, see client/patches/ui_generic.py.
+do
+    local CJK = "[\227-\233]"
+    local GAP = 8
+    local function wide(n) return n:getContentSize().width * n:getScaleX() end
+    function LOA_ownedRow(owned, count, pcs)
+        local function flow()
+            pcall(function()
+                local t = owned:getString()
+                if type(t) ~= "string" or t:find(CJK) then return end
+                local x = owned:getPositionX() + (1 - owned:getAnchorPoint().x) * wide(owned) + GAP
+                for _, n in ipairs({count, pcs}) do
+                    local w = wide(n)
+                    n:setPositionX(x + n:getAnchorPoint().x * w)
+                    if w > 0 then x = x + w + GAP end
+                end
+            end)
+        end
+        pcall(function()
+            for _, n in ipairs({owned, count, pcs}) do
+                local setString = n.setString
+                n.setString = function(self, ...)
+                    local r = setString(self, ...)
+                    flow()
+                    return r
+                end
+            end
+            for _, n in ipairs({count, pcs}) do
+                local setPosition = n.setPosition
+                n.setPosition = function(self, ...)
+                    local r = setPosition(self, ...)
+                    flow()
+                    return r
+                end
+            end
+        end)
+        flow()
+    end
+end
+
+'''
+
+
+def _owned_row(path: str, old: str, owned: str) -> Patch:
+    return Patch(UI + path, old, old + f"    LOA_ownedRow({owned}, self.hadTfd, self.stc2)\n")
+
+
+_ADD_ROW = "    {p}:addChild({o});\n    {p}:addChild(self.stc2);\n    {p}:addChild(self.hadTfd);\n"
+_GET_PANEL_ROW = "    self.stc2:setAnchorPoint(ccp(0, 0));\n    self:addChild(self.stc2);\n"
+
 PATCHES: tuple[Patch, ...] = (
     # G-1. Narrow side tabs (_SIDE_TABS), after patch 12's hook at the top
     #      of MMGUICreator.lua, so it wraps patch 12's create.
@@ -243,6 +305,32 @@ PATCHES: tuple[Patch, ...] = (
     Patch(GUI_CREATOR,
           "function MMGUICreator:createImg(url, pos, anchor)\n",
           _LATE_BOX + "function MMGUICreator:createImg(url, pos, anchor)\n"),
+    # G-4. LOA_ownedRow (_OWNED_ROW), after G-3 in the file.
+    Patch(GUI_CREATOR,
+          "function MMGUICreator:createButton(normalUrl, pressUrl, pos, btnName, txt, txtSize, "
+          "anchor,selectedUrl,isDisableShadow)\n",
+          _OWNED_ROW + "function MMGUICreator:createButton(normalUrl, pressUrl, pos, btnName, "
+          "txt, txtSize, anchor,selectedUrl,isDisableShadow)\n"),
+    # G-5. Every panel with the "Owned N pcs" row lays it out with
+    #      LOA_ownedRow once its three labels exist and have their anchors.
+    #      BagComposePanel, EquipListCombinePanel and ArtifactInfoView already
+    #      place the count after the measured "Owned" (+30 / +10), so they
+    #      are not touched. BagLeftPanel keeps patch 14's right-anchored
+    #      "Owned"; its row now flows from there (it ships in the English
+    #      overlay, where the anchor is the same text).
+    _owned_row("bag/BagLeftPanel.lua", _ADD_ROW.format(p="self", o="self.stc1"), "self.stc1"),
+    _owned_row("bag/BagSellPanel.lua", _ADD_ROW.format(p="self", o="stc1"), "stc1"),
+    _owned_row("bag/BagResolvePanel.lua", _ADD_ROW.format(p="self", o="stc1"), "stc1"),
+    _owned_row("bag/BagUsePanel.lua", _ADD_ROW.format(p="titleNode", o="stc1"), "stc1"),
+    _owned_row("gemstone/GemstoneResolvePanel.lua", _ADD_ROW.format(p="itemNode", o="stc1"), "stc1"),
+    _owned_row("normalShop/ShopBuyPanel.lua", _ADD_ROW.format(p="rootNode", o="stc1"), "stc1"),
+    _owned_row("discountShopUI/DiscountItemInfo.lua", _ADD_ROW.format(p="self", o="stc1"), "stc1"),
+    _owned_row("roleUI/roleLeft/roleEquip/RoleUITakeEquipPanel.lua",
+               _ADD_ROW.format(p="self", o="self.stc1"), "self.stc1"),
+    _owned_row("roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua", _GET_PANEL_ROW, "stc1"),
+    _owned_row("roleUI/roleLeft/roleEquip/RoleEquipGetEquipPanel.lua", _GET_PANEL_ROW, "stc1"),
+    _owned_row("roleUI/equipListLeft/roleEquipCombine/RoleEquipGetEquipPanel.lua",
+               _GET_PANEL_ROW, "stc1"),
     # G-2. Horizontal tab titles (T-121 "Last / Season / Recap" over the
     #      header bar, T-152 "Current / Friends" hanging below the tab). The
     #      title is fitted to a 150 x 100 box anchored at its bottom left,

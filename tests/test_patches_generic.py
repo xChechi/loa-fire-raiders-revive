@@ -341,6 +341,118 @@ def test_g3_leaves_everything_else_as_patch_12_makes_it(lua: str) -> None:
     assert run(lua) == run_patch12_only(lua)
 
 
+# G-4 / G-5: "Owned N pcs" rows --------------------------------------------
+
+OWNED_ROW = r"""
+local function lbl(text, fs, x, y, anchor)
+    local l = CCLabelTTF:create(text, "f", fs)
+    l:setPosition(ccp(x, y))
+    if anchor then l:setAnchorPoint(anchor) end
+    return l
+end
+function row(o, c, p)
+    io.write(string.format("%g %g %g|", o.x, c.x, p.x))
+end
+"""
+
+
+@needs_luajit
+def test_g4_count_and_pcs_follow_the_owned_label() -> None:
+    # BagSellPanel.lua:74-92: "Owned" left-anchored at 158 (24: 60 px), the
+    # count at a fixed 218 and "pcs" after a count measured before the text.
+    out = run(OWNED_ROW +
+              'local o = lbl("Owned", 24, 158, 371, ccp(0, 0.5))\n'
+              'local c = lbl("50", 24, 218, 371, ccp(0, 0.5))\n'
+              'local p = lbl("pcs", 24, 230, 371, ccp(0, 0.5))\n'
+              "LOA_ownedRow(o, c, p)\n"
+              "row(o, c, p)\n"
+              # the panel later sets a longer count, then puts pcs back at its fixed x
+              'c:setString("1234")\n'
+              "p:setPosition(ccp(213 + 12, 371))\n"
+              "row(o, c, p)\n"
+              "io.write(p.y)")
+    # 158 + 60 + 8 = 226; 226 + 24 + 8 = 258; with 1234: 226 + 48 + 8 = 282
+    assert out == "158 226 258|158 226 282|371"
+
+
+@needs_luajit
+def test_g4_keeps_each_labels_own_anchor() -> None:
+    # RoleUITakeEquipPanel.lua:79-96: "Owned" centred on 192 (26: 65 px, so
+    # it ends at 224.5), the count left-anchored, "pcs" centred.
+    out = run(OWNED_ROW +
+              'local o = lbl("Owned", 26, 192, 548)\n'
+              'local c = lbl("0", 26, 227, 548, ccp(0, 0.5))\n'
+              'local p = lbl("pcs", 26, 240, 548)\n'
+              "LOA_ownedRow(o, c, p)\n"
+              "row(o, c, p)")
+    # count from 224.5 + 8 = 232.5 (13 px); pcs left at 253.5, centre 253.5 + 19.5
+    assert out == "192 232.5 273|"
+
+
+@needs_luajit
+def test_g4_empty_count_leaves_one_gap() -> None:
+    out = run(OWNED_ROW +
+              'local o = lbl("Owned", 24, 158, 0, ccp(0, 0.5))\n'
+              'local c = lbl("", 24, 218, 0, ccp(0, 0.5))\n'
+              'local p = lbl("pcs", 24, 230, 0, ccp(0, 0.5))\n'
+              "LOA_ownedRow(o, c, p)\n"
+              "row(o, c, p)")
+    assert out == "158 226 226|"
+
+
+@needs_luajit
+def test_g4_chinese_row_is_left_where_the_panel_put_it() -> None:
+    out = run(OWNED_ROW +
+              'local o = lbl("拥有", 24, 158, 0, ccp(0, 0.5))\n'
+              'local c = lbl("5", 24, 218, 0, ccp(0, 0.5))\n'
+              'local p = lbl("件", 24, 230, 0, ccp(0, 0.5))\n'
+              "LOA_ownedRow(o, c, p)\n"
+              'c:setString("50")\n'
+              "row(o, c, p)")
+    assert out == "158 218 230|"
+
+
+OWNED_PANELS = {
+    "bag/BagLeftPanel.lua": "self.stc1",
+    "bag/BagSellPanel.lua": "stc1",
+    "bag/BagResolvePanel.lua": "stc1",
+    "bag/BagUsePanel.lua": "stc1",
+    "gemstone/GemstoneResolvePanel.lua": "stc1",
+    "normalShop/ShopBuyPanel.lua": "stc1",
+    "discountShopUI/DiscountItemInfo.lua": "stc1",
+    "roleUI/roleLeft/roleEquip/RoleUITakeEquipPanel.lua": "self.stc1",
+    "roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua": "stc1",
+    "roleUI/roleLeft/roleEquip/RoleEquipGetEquipPanel.lua": "stc1",
+    "roleUI/equipListLeft/roleEquipCombine/RoleEquipGetEquipPanel.lua": "stc1",
+}
+
+
+@pytest.mark.parametrize("rel, owned", sorted(OWNED_PANELS.items()))
+def test_g5_every_owned_row_panel_lays_its_row_out(patched: Path, rel: str, owned: str) -> None:
+    text = _text(patched, "scripts/app/game/view/ui/" + rel)
+    call = f"LOA_ownedRow({owned}, self.hadTfd, self.stc2)"
+    assert text.count(call) == 1
+    # after all three labels exist and have their anchors
+    at = text.index(call)
+    for name in (owned, "self.hadTfd", "self.stc2"):
+        assert text.rindex(f"{name} = g_cocoGUI_creator:createMMLabel", 0, at) >= 0
+    assert text.rindex("self.hadTfd:setAnchorPoint", 0, at) >= 0
+
+
+def test_g5_bag_anchor_matches_the_english_overlay_too() -> None:
+    # BagLeftPanel.lua ships in the English overlay (localise.scripts); the
+    # patches apply on top of it. data/ is gitignored, so this skips in a
+    # worktree and runs in the main tree.
+    rel = "scripts/app/game/view/ui/bag/BagLeftPanel.lua"
+    en = Path("data/en/assets") / rel
+    if not en.is_file():
+        pytest.skip("data/en overlay absent")
+    text = en.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    for p in ui_generic.PATCHES:
+        if p.relpath == rel:
+            assert text.count(p.old) == 1
+
+
 # every patched file still compiles --------------------------------------
 
 
