@@ -4814,3 +4814,13 @@ Files (all in `C:/tmp/loa-run37b/`): `wc.db`, `db-before-wc.db`, `db-after-fund.
    server, and diff the DB before and after (only energy may move, by the 360 s regen).
 4. **Both of these must come out zero:** `grep -c Traceback data/server.log` and
    `adb logcat | grep "LUA ERROR"`.
+5. **Start a fresh world for real play** (final audit S-501). A used emulator keeps client-side flags
+   keyed by player id + district in `CCUserDefault` (merchant `isCome`/`isMeet`/`isShouldGo`, `shen*`,
+   `ENTER_NEXT_LEVEL`, `IS_HAVE_NOTICE_DEVIL_TRY_SWEEP`, `First_RedPack*`, line-up keys; run 37
+   finding 2, `docs/TODO.md:1084`), and a new `data/player.db` hands out the same player id again, so
+   the new world inherits them. With the server stopped: move `data/player.db` into `data/backups/`
+   (e.g. `player-before-fresh-world-<yyyy-mm-dd-HHMM>.db`; startup pruning never deletes that name),
+   then `adb shell pm clear bg.stefan.loa` before the first launch. `tools/play.ps1 -FreshWorld` does
+   both after a typed `YES`. The server copies `data/player.db` to `data/backups/player-<date>.db` at
+   every start and logs to `data/logs/server-<date>.log` (settings.toml `[backup]`, `[log]`);
+   `docs/PLAYING.md` is the player-facing version.

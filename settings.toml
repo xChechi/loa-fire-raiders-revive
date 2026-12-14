@@ -9,12 +9,15 @@ english_dir = "data/en"
 
 [net]
 # Client-side address, baked into the APK's server list by client.build_assets.
-# 10.0.2.2 is the Android emulator's alias for this PC; the server binds 0.0.0.0
-# regardless. A build for the phone needs the home Wi-Fi LAN address here instead.
+# 10.0.2.2 is the Android emulator's alias for this PC's loopback. A build for
+# the phone needs the home Wi-Fi LAN address here instead.
 host = "10.0.2.2"
 # The address the server listens on. Separate from host above, which is the
 # client-side address: 10.0.2.2 is an emulator alias this PC cannot bind.
-bind = "0.0.0.0"
+# 127.0.0.1 is enough for the emulator (10.0.2.2 lands on this PC's loopback)
+# and keeps the server, which has no login check, off the network. For a phone
+# on the LAN set bind = "0.0.0.0" (and host above to this PC's LAN address).
+bind = "127.0.0.1"
 port = 8112
 
 [account]
@@ -25,3 +28,18 @@ username = "stefan"
 # 14302: the highest id in res/data/split/new_player_guide_info.db with
 # is_over = 1 (191 rows, ids 10000 to 14304, verified 20-10-2026).
 guide_id = 0
+
+[backup]
+# Copies of db_path, taken at every server start (before the game opens the
+# database) and every_hours while it runs, with sqlite's online backup API.
+# Names are player-YYYY-MM-DD-HHMM.db; only the newest `keep` of those are kept.
+# Other files in the folder (a world moved aside by play.ps1 -FreshWorld) are
+# never deleted. every_hours = 0 turns the in-play copy off.
+dir = "data/backups"
+keep = 20
+every_hours = 24
+
+[log]
+# The server log goes here as well as to the console. {date} is the start day
+# (YYYY-MM-DD); the newest 30 such files are kept. file = "" for console only.
+file = "data/logs/server-{date}.log"

@@ -75,3 +75,10 @@ def test_client_log_is_read_when_present(tmp_path: Path) -> None:
     cfg.write_text(SAMPLE.replace('apk = "C:/x.apk"', 'apk = "C:/x.apk"\nclient_log = "logs/c.log"'),
                    encoding="utf-8")
     assert load(cfg).client_log == Path("logs/c.log")
+
+
+def test_shipped_settings_bind_to_loopback_only() -> None:
+    """S-404: the server has no login check, and the emulator reaches the host
+    loopback through 10.0.2.2, so the shipped file must not listen on the LAN."""
+    shipped = Path(__file__).resolve().parent.parent / "settings.toml"
+    assert load(shipped).bind == "127.0.0.1"
