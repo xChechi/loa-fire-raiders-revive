@@ -105,4 +105,94 @@ PATCHES: tuple[Patch, ...] = (
           "    txt:setPosition(ccp(self.onlyAwakeBtn:getPositionX()+20,self.onlyAwakeBtn:getPositionY()))\n"
           "    txt:setAnchorPoint(ccp(1, 0.5)); txt:setPosition(ccp(1085, -15))\n"
           "    self.onlyAwakeBtn:setPosition(ccp(1085 - txt:getContentSize().width - 20, -15))\n"),
+    # H-7 (T-013). RoleBreakthroughPanel: the "Breakthrough Lv. +N" header
+    #     (centred at x -110 of the panel) ran into the hero name box on its
+    #     right; scaled to at most 270 wide, at creation and on each refresh.
+    Patch(BREAK,
+          "\tself.subTitle = subTitle\n",
+          "\tself.subTitle = subTitle\n"
+          "\t" + _fit("subTitle", "270") + "\n"),
+    Patch(BREAK,
+          '\t\tself.subTitle:setString(g_lan:getTxt("h12001",{self.curBreakLevel}))\n',
+          '\t\tself.subTitle:setString(g_lan:getTxt("h12001",{self.curBreakLevel}))\n'
+          "\t\t" + _fit("self.subTitle", "270") + "\n"),
+    # H-8 (T-014). RoleBreakthroughPanel: "Breakthrough Points" at 32 is
+    #     about 347 wide on a 227-wide orb and reached the Growth Bonus box;
+    #     scaled to at most 230.
+    Patch(BREAK,
+          "    desLabel1:setColor(g_colorManager.C3_YELLOW)\n"
+          "    self.topLeftNode:addChild(desLabel1)\n",
+          "    desLabel1:setColor(g_colorManager.C3_YELLOW)\n"
+          "    self.topLeftNode:addChild(desLabel1)\n"
+          "    " + _fit("desLabel1", "230") + "\n"),
+    # H-9 (T-012). RoleBreakthroughPanel resource row: "Breakthrough Stone :"
+    #     was centred at x -210 for three Chinese glyphs, its count drawn at a
+    #     fixed -150 (over the "t", "S0one"), the + button at -50 and "Breakthrough
+    #     Cost:" centred at 100, running under the side tabs. The row is now
+    #     laid out left to right from -280 using the measured widths: label,
+    #     count (56 reserved), + button, cost label, stone icon, cost count
+#     (about 70 reserved);
+    #     both labels share one scale so the row ends by about x 280.
+    Patch(BREAK,
+          "    txtLabel4:setPosition(ccp(posX + 35,0))\n"
+          "    resPanel:addChild(txtLabel4)\n"
+          "    self.costLabel = txtLabel4\n",
+          "    txtLabel4:setPosition(ccp(posX + 35,0))\n"
+          "    resPanel:addChild(txtLabel4)\n"
+          "    self.costLabel = txtLabel4\n"
+          "    -- LOA private server (H-9): the row laid out from the measured widths.\n"
+          "    do\n"
+          "        local w1 = txtLabel1:getContentSize().width\n"
+          "        local w3 = txtLabel3:getContentSize().width\n"
+          "        local bw = add_btn:getContentSize().width\n"
+          "        local s = math.min(1, (560 - 200 - bw) / (w1 + w3))\n"
+          "        local x = -280\n"
+          "        txtLabel1:setAnchorPoint(ccp(0, 0.5)); txtLabel1:setScale(s); txtLabel1:setPosition(ccp(x, 0))\n"
+          "        x = x + w1 * s + 6\n"
+          "        txtLabel2:setPosition(ccp(x, 0))\n"
+          "        x = x + 56 + 6\n"
+          "        add_btn:setPosition(ccp(x + bw / 2, 0))\n"
+          "        x = x + bw + 16\n"
+          "        txtLabel3:setAnchorPoint(ccp(0, 0.5)); txtLabel3:setScale(s); txtLabel3:setPosition(ccp(x, 0))\n"
+          "        x = x + w3 * s + 10\n"
+          "        stoneImg:setPosition(ccp(x + 15, 0))\n"
+          "        txtLabel4:setPosition(ccp(x + 35, 0))\n"
+          "    end\n"),
+    # H-10 (T-016). RoleBreakthroughPanel footer: two lines with no box, the
+    #     second about 900 wide, ran over the hero card and under the side
+    #     tabs (at 720p also off the screen). Now in a 580 x 72 box, centred:
+    #     patch 12 wraps and shrinks it to three lines inside the panel, 8
+    #     higher so the extra line stays above the panel's bottom edge.
+    Patch(BREAK,
+          "\tlocal desLabel = g_cocoGUI_creator:createMMLabel(desStr,20)\n"
+          "\tdesLabel:setPosition(ccp(0,40))\n",
+          "\tlocal desLabel = g_cocoGUI_creator:createMMLabel(desStr,20,nil,cc.size(580,72),kCCTextAlignmentCenter)\n"
+          "\tdesLabel:setPosition(ccp(0,48))\n"),
+    # H-11 (T-015). RoleBreakInfoItem: the growth value is centred at the
+    #     name's width + 15, so its left half covered the name's colon
+    #     ("HP0.0%"). It is set first and then placed so its left edge starts
+    #     8 after the name (6 more to absorb one more digit later); the green
+    #     "+N%" keeps its stock offset from the value's right edge.
+    Patch(BREAK_ITEM,
+          "    attrTfd:setPosition(ccp(attrNameTfd:getContentSize().width + 15, 15))\n"
+          "    attrTfd:setString(g_tools:rateToPercent(data.value))\n",
+          "    attrTfd:setString(g_tools:rateToPercent(data.value))\n"
+          "    attrTfd:setPosition(ccp(attrNameTfd:getContentSize().width + 14 + "
+          "attrTfd:getContentSize().width / 2, 15))\n"),
+    # H-12 (T-017). RoleBreakInfoPanel: the guide sentence is one line of 8
+    #     parts at 28 starting at x -370 of an 850-wide dialog and ran off the
+    #     screen. Scaled to at most 740 wide so it ends by x 370 (patch 22's
+    #     way).
+    Patch(BREAK_GUIDE,
+          "  local tempNode = g_gameUI_Tools:createContentNode(msgTab);\n",
+          "  local tempNode, loaW = g_gameUI_Tools:createContentNode(msgTab);\n"
+          "  if loaW and loaW > 740 then tempNode:setScale(740 / loaW) end\n"),
+    # H-13 (T-018). RoleBreakInfoPanel: "You can get Breakthrough Stones from
+    #     Hero Trial. Good luck!" was placed 50 below the dialog, over the
+    #     panel footer behind it. Now inside the dialog's bottom (y -195 of a
+    #     450-high dialog) and scaled to at most 760 wide.
+    Patch(BREAK_GUIDE,
+          "    infoLabel:setPosition(ccp(0,self.winSize.height/(-2)-50))\n",
+          "    infoLabel:setPosition(ccp(0,self.winSize.height/(-2)+30))\n"
+          "    " + _fit("infoLabel", "760") + "\n"),
 )

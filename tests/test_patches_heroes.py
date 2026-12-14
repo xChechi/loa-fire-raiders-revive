@@ -97,3 +97,53 @@ row("HP:")             -- English, 30 wide: value 6 after the colon
 row("\\231\\148\\159\\229\\145\\189\\239\\188\\154")  -- 生命： (9 bytes, 90): stock -10
 """)
     assert out == "36 80 "
+
+
+def test_h9_breakthrough_resource_row_does_not_overlap(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+g_load_ui = ""
+g_lan = {{getTxt = function(_, k)
+    return ({{h12003 = "Breakthrough Stone ", h12004 = "Breakthrough Cost: "}})[k] or k
+end}}
+local function node()
+    local n = newLabel("", 20)
+    n.addWidget, n.registerBtnClickEventWithSound, n.setZOrder = noop, noop, noop
+    return n
+end
+g_class.MMCCSNormalLayer = {{new = node}}
+BTN, LABELS = nil, {{}}
+g_cocoGUI_creator = {{
+    createMMLabel = function(_, t, s) local l = newLabel(t, s); LABELS[#LABELS + 1] = l; return l end,
+    createSprite = function() local s = newLabel("", 20); s.getContentSize = function()
+        return {{width = 30, height = 30}} end; return s end,
+    createButton = function() BTN = newLabel("", 20); BTN.getContentSize = function()
+        return {{width = 47, height = 47}} end; return BTN end,
+}}
+local P = loadfile("{lua_path(assets / ui_heroes.BREAK)}")()
+local o = setmetatable({{}}, {{__index = P}})
+P.createResPanel(o, node())
+o.stoneNumLabel:setString("999")
+o.costLabel:setString("X 105")
+-- left to right: "Breakthrough Stone :", "999", + button, "Breakthrough Cost: ", "X 105"
+for _, l in ipairs({{LABELS[1], o.stoneNumLabel}}) do
+    local a, b = edges(l); io.write(a, " ", b, " ")
+end
+io.write(BTN.x - 23.5, " ", BTN.x + 23.5, " ")
+for _, l in ipairs({{LABELS[3], o.costLabel}}) do
+    local a, b = edges(l); io.write(a, " ", b, " ")
+end
+""")
+    xs = [float(v) for v in out.split()]
+    assert xs[0] >= -280
+    # every part ends before the next starts: no "S0one", nothing under the +
+    assert all(xs[i] < xs[i + 1] for i in range(len(xs) - 1)), xs
+    assert xs[-1] <= 280               # the row ends inside the panel, before the tabs
+
+
+def test_h12_guide_sentence_scales_to_the_dialog(assets: Path) -> None:
+    text = patched(assets, ui_heroes.BREAK_GUIDE)
+    assert "  local tempNode, loaW = g_gameUI_Tools:createContentNode(msgTab);\n" in text
+    assert "if loaW and loaW > 740 then tempNode:setScale(740 / loaW) end" in text
+    # createContentNode returns the width it laid out
+    tools = (STOCK / "scripts/app/game/utils/MMGameUITools.lua").read_text(encoding="utf-8")
+    assert "    return node,w;\n" in tools
