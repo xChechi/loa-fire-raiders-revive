@@ -281,6 +281,7 @@ def test_quality_up_panel_words_and_angel_badges_are_in_the_table():
 def test_first_hour_images_of_the_final_audit_are_in_the_table():
     entries = {e.path: e for e in load_table()}
     f4 = TABLE.read_text(encoding="utf-8").split("final pre-play audit F4", 1)[1]
+    f4 = f4.split("final pre-play audit FX-F", 1)[0]
     assert f4.count("[[image]]") == 49
     assert entries["ui/battle_auto_btn.png"].en == entries["ui/battle_auto_lock.png"].en == "Auto"
     assert entries["ui/fight_end_bg_lose.png"].en == "Defeat"
@@ -294,6 +295,27 @@ def test_first_hour_images_of_the_final_audit_are_in_the_table():
     # the New Year badge is the same picture as actBtn_3 and takes the same word
     assert (entries["ui/NewYearImg/NewYear_Activity_icon.png"].en
             == entries["ui/mainSceneImg/activityBtn/actBtn_3.png"].en == "Grab")
+
+
+def test_remaining_sweep_images_of_the_final_audit_are_in_the_table():
+    entries = {e.path: e for e in load_table()}
+    fx = TABLE.read_text(encoding="utf-8").split("final pre-play audit FX-F", 1)[1]
+    assert fx.count("[[image]]") == 101
+    assert [entries[f"ui/tavern_card{i}.png"].en for i in (1, 2, 3)] == [
+        "Normal Divination", "Supreme Divination", "Mystic Divination"]
+    assert [entries[f"ui/arenaTopBtn{i}.png"].en for i in range(1, 8)] == [
+        "Defense", "Shop", "Rank", "Battle Report", "Points", "Rewards", "Rules"]
+    assert entries["ui/train_type_select_helpBtn.png"].en == "Rules"
+    assert entries["ui/train_type_select_rewardBtn.png"].en == "Rewards"
+    assert entries["ui/chat_switch_guild.png"].en == entries["ui/chat_switch_guild_dark.png"].en == "Guild"
+    assert entries["ui/chat_switch_world.png"].en == entries["ui/chat_switch_world_dark.png"].en == "World"
+    assert entries["ui/group_info_set_switch1.png"].en == "On"
+    assert entries["ui/first_recharge_btn_recharge.png"].en == "Top Up"
+    assert entries["ui/img_new_god.png"].en == "You got a new Hero!"
+    # one ribbon per VIP level of SignItem.lua, the number kept
+    assert all(entries[f"ui/sign_VIP_{n}.png"].en == f"V{n} x2" for n in range(1, 24))
+    # 折 and 补 need the Lua that places them, not a picture: not in the table
+    assert "ui/img/zhe.png" not in entries and "ui/appendicon.png" not in entries
 
 
 def test_logo_entry_draws_the_lines_centred_on_the_box_in_the_same_size(tmp_path: Path):

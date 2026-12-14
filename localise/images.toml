@@ -2435,3 +2435,1003 @@ text = [2, 0, 154, 31]
 fill = ["#e8ff40", "#a0d000"]
 outline = "#1a3a00"
 stroke = 0.14
+
+# --- final pre-play audit FX-F (14-12-2026): the rest of the Chinese images ---------
+# From the run 38a sweep register (rows with an image source), less what F4 covered.
+# Terms follow Language_en.lua: 普通/至尊/神秘占卜 Normal/Supreme/Mystic Divination
+# (summon help h32030), 十连抽 10x Summon, 规则 Rules, 奖励 Rewards, 商店 Shop,
+# 排行 Rank, 战报 Battle Report, 积分 Points, 换一批 Refresh, 名称 Name,
+# 名次 Rank (as the topArena column head; Ranking does not fit 48 px),
+# 联盟等级 Alliance Level, 神之遗迹 Divine Ruins, 我的神魂 My Divine Souls,
+# 刻印 Engrave, 充值 Top Up, 钻石摇摇乐 Diamond Shake, 开服狂欢 Launch Carnival,
+# 爵位 Title (爵位提升 Title Up!), 普通 Normal.
+
+# White label with a dark rim over round icon art (arena, artifact, ranking,
+# trial screens): only the light glyphs and their rim are filled in.
+[preset.icon_label]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 200
+grow = 2
+halo = 2
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#2a1608"
+stroke = 0.16
+lines = 1
+
+# Arena top row (arena/TopButtonPanel.lua "ui/arenaTopBtn"..i); 2 and 3 also
+# serve the Guild Vault (GuildChapterSelectedUI.lua).
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn1.png"
+zh = "防守"
+en = "Defense"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn2.png"
+zh = "商店"
+en = "Shop"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn3.png"
+zh = "排行"
+en = "Rank"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn4.png"
+zh = "战报"
+en = "Battle Report"
+lines = 2
+erase = [24, 102, 126, 136]
+text = [12, 98, 138, 138]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn5.png"
+zh = "积分"
+en = "Points"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn6.png"
+zh = "奖励"
+en = "Rewards"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/arenaTopBtn7.png"
+zh = "规则"
+en = "Rules"
+erase = [30, 92, 98, 126]
+text = [14, 94, 114, 126]
+
+# Angel Trial bottom buttons (angelTry/AngelTryUI*): the same art as the arena's.
+[[image]]
+preset = "icon_label"
+path = "ui/angelTrainSceneShopBtn.png"
+zh = "商店"
+en = "Shop"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+preset = "icon_label"
+path = "ui/angelTrainSceneRankBtn.png"
+zh = "排行"
+en = "Rank"
+erase = [24, 102, 126, 136]
+text = [14, 104, 136, 136]
+
+[[image]]
+# Guild Vault chapter screen (guildGve/GuildChapterSelectedUI.lua attBtn).
+preset = "icon_label"
+path = "ui/guildAtcBtn.png"
+zh = "攻击目标"
+en = "Attack Targets"
+lines = 2
+erase = [22, 100, 126, 134]
+text = [10, 96, 140, 138]
+
+# Artifact screen (ArtifactUI.lua).
+[[image]]
+preset = "icon_label"
+path = "ui/artifact/storeIcon.png"
+zh = "商店"
+en = "Shop"
+erase = [28, 79, 86, 106]
+text = [8, 80, 108, 108]
+
+[[image]]
+preset = "icon_label"
+path = "ui/artifact/semltIcon.png"
+zh = "熔炼"
+en = "Smelt"
+erase = [30, 80, 92, 111]
+text = [8, 82, 108, 112]
+
+[[image]]
+preset = "icon_label"
+path = "ui/artifact/artifactIcon.png"
+zh = "神器"
+en = "Artifact"
+erase = [24, 79, 90, 108]
+text = [6, 80, 110, 110]
+
+[[image]]
+preset = "icon_label"
+path = "ui/artifact/challengeIcon.png"
+zh = "闯关"
+en = "Challenge"
+erase = [38, 126, 100, 161]
+text = [14, 136, 126, 163]
+
+[[image]]
+# Gold type with a dark rim, no plate: the whole picture is the label.
+preset = "screen_text"
+path = "ui/artifact/allPowerIcon.png"
+zh = "神器总战力:"
+en = "Artifact Power:"
+text = [0, 1, 151, 32]
+fill = ["#fff27a", "#ffb000"]
+outline = "#5a1a00"
+stroke = 0.14
+
+# Round Rules / Rewards badges of every trial and arena card
+# (tryTypeSelect/*, arenaTypeSelect/*, ArtifactUI.lua).
+[[image]]
+preset = "icon_label"
+path = "ui/train_type_select_helpBtn.png"
+zh = "规则"
+en = "Rules"
+erase = [20, 60, 76, 86]
+text = [10, 60, 90, 86]
+
+[[image]]
+preset = "icon_label"
+path = "ui/train_type_select_rewardBtn.png"
+zh = "奖励"
+en = "Rewards"
+erase = [20, 60, 80, 86]
+text = [8, 60, 92, 86]
+
+# Leaderboard side tabs (top/TopRight.lua), normal and highlighted.
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_group_n.png"
+zh = "联盟等级"
+en = "Alliance Level"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_group_h.png"
+zh = "联盟等级"
+en = "Alliance Level"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_area_n.png"
+zh = "竞技场战力"
+en = "Arena Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_area_h.png"
+zh = "竞技场战力"
+en = "Arena Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_only_n.png"
+zh = "个人总战力"
+en = "Player Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_only_h.png"
+zh = "个人总战力"
+en = "Player Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_amount_n.png"
+zh = "公会总战力"
+en = "Guild Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_amount_h.png"
+zh = "公会总战力"
+en = "Guild Power"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_god_pve_n.png"
+zh = "神之遗迹"
+en = "Divine Ruins"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+preset = "icon_label"
+path = "ui/top/btn_god_pve_h.png"
+zh = "神之遗迹"
+en = "Divine Ruins"
+erase = [4, 97, 129, 127]
+text = [2, 96, 130, 128]
+
+[[image]]
+# Runes, engrave button (rune/RunePanel.lua sealBtn).
+preset = "icon_label"
+path = "ui/runeSeal/seal_btn.png"
+zh = "刻印"
+en = "Engrave"
+erase = [24, 74, 80, 101]
+text = [4, 72, 98, 101]
+
+[[image]]
+# Blessing details badge (MedalDetailInfoUI.lua), white type on the teal ribbon.
+preset = "icon_label"
+path = "ui/medal/blessUpgrade.png"
+zh = "护佑突破"
+en = "Breakthrough"
+erase = [16, 52, 92, 78]
+text = [14, 54, 98, 77]
+outline = "#0a2a3a"
+
+[[image]]
+preset = "icon_label"
+path = "ui/refreshBtn1.png"
+zh = "换一批"
+en = "Refresh"
+erase = [12, 42, 104, 76]
+text = [10, 40, 106, 78]
+outline = "#0a3a3a"
+
+[[image]]
+# Divine Soul, star button (heroSoul): yellow type with a black rim.
+preset = "icon_label"
+path = "ui/heroSoul/btn_show_all.png"
+zh = "我的神魂"
+en = "My Divine Souls"
+mask = "lum"
+light = 190
+lines = 2
+erase = [6, 62, 101, 92]
+text = [0, 58, 102, 96]
+fill = ["#fff86a", "#f0c800"]
+outline = "#1a0e00"
+
+[[image]]
+# Runes / Divinity: lime type under the plus, nothing behind it.
+preset = "screen_text"
+path = "ui/rune_add_hero_btn.png"
+zh = "添加英雄"
+en = "Add Hero"
+erase = [0, 114, 115, 150]
+text = [0, 114, 115, 150]
+fill = ["#e8ff70", "#90e010"]
+outline = "#1a3a00"
+stroke = 0.1
+
+# Adventure map difficulty tabs (level/fg/LevelTab.lua): grey type on the
+# unselected tab, white on the selected one. Tab 3 is mode 13, the hardest.
+[preset.level_tab]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 150
+grow = 2
+halo = 2
+stroke = 0.14
+lines = 1
+erase = [46, 18, 126, 55]
+text = [34, 14, 140, 56]
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_com_dark.png"
+zh = "普通"
+en = "Normal"
+fill = ["#c8c8c8", "#9a9a9a"]
+outline = "#0a3010"
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_com_light.png"
+zh = "普通"
+en = "Normal"
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#0a3010"
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_ele_dark.png"
+zh = "精英"
+en = "Elite"
+fill = ["#c8c8c8", "#9a9a9a"]
+outline = "#4a0808"
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_ele_light.png"
+zh = "精英"
+en = "Elite"
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#4a0808"
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_mark_dark.png"
+zh = "王者"
+en = "Master"
+fill = ["#c8c8c8", "#9a9a9a"]
+outline = "#4a2a00"
+
+[[image]]
+preset = "level_tab"
+path = "ui/level_tab_mark_light.png"
+zh = "王者"
+en = "Master"
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#4a2a00"
+
+# Chat channel tabs (chatRoom/*), the same tab shape turned over.
+[[image]]
+preset = "level_tab"
+path = "ui/chat_switch_guild.png"
+zh = "公会"
+en = "Guild"
+erase = [50, 6, 124, 48]
+text = [30, 6, 144, 50]
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#5a0808"
+
+[[image]]
+preset = "level_tab"
+path = "ui/chat_switch_guild_dark.png"
+zh = "公会"
+en = "Guild"
+light = 110
+erase = [50, 6, 124, 48]
+text = [30, 6, 144, 50]
+fill = ["#a8a8a8", "#888888"]
+outline = "#3a0808"
+
+[[image]]
+preset = "level_tab"
+path = "ui/chat_switch_world.png"
+zh = "世界"
+en = "World"
+erase = [50, 6, 124, 48]
+text = [30, 6, 144, 50]
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#0a3010"
+
+[[image]]
+preset = "level_tab"
+path = "ui/chat_switch_world_dark.png"
+zh = "世界"
+en = "World"
+light = 110
+erase = [50, 6, 124, 48]
+text = [30, 6, 144, 50]
+fill = ["#a8a8a8", "#888888"]
+outline = "#0a2010"
+
+# Arena ranking column heads (arena/rank/ArenaRank.lua): text-only images.
+[[image]]
+preset = "screen_text"
+path = "ui/arena_rank_titleBg1.png"
+zh = "名次"
+en = "Rank"
+text = [0, 1, 48, 25]
+fill = ["#ffd8a8", "#e89050"]
+outline = "#3a1400"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/arena_rank_titleBg2.png"
+zh = "名称"
+en = "Name"
+text = [0, 1, 48, 25]
+fill = ["#ffd8a8", "#e89050"]
+outline = "#3a1400"
+stroke = 0.14
+
+[[image]]
+preset = "screen_text"
+path = "ui/arena_rank_titleBg3.png"
+zh = "战力"
+en = "Power"
+text = [0, 1, 48, 25]
+fill = ["#ffd8a8", "#e89050"]
+outline = "#3a1400"
+stroke = 0.14
+
+# Arena battle report and Ancient Arena VS stamps (BattleReportRender.lua).
+[[image]]
+preset = "screen_plate"
+path = "ui/arena_battle_lost.png"
+zh = "败"
+en = "Loss"
+mask = "all"
+erase = [70, 34, 130, 98]
+text = [36, 44, 170, 94]
+fill = ["#f4f4f4", "#8c8c8c"]
+outline = "#2a2a2a"
+stroke = 0.12
+shadow = 2
+
+[[image]]
+preset = "screen_plate"
+path = "ui/arena_battle_win.png"
+zh = "胜"
+en = "Win"
+mask = "all"
+erase = [64, 38, 128, 96]
+text = [44, 44, 150, 96]
+fill = ["#fff27a", "#ff8a00"]
+outline = "#5a1a00"
+stroke = 0.12
+shadow = 2
+
+[[image]]
+# Arena points rewards, the unreachable claim button (ArenaAwardItemPanelRender.lua).
+preset = "icon_label"
+path = "ui/arenaReward0.png"
+zh = "尚未达成"
+en = "Not Reached"
+erase = [24, 16, 126, 48]
+text = [16, 14, 132, 50]
+outline = "#7a1010"
+
+[[image]]
+# Gold Trial / guild reward rows: grey stamp. The glyphs float inside the
+# frame but its soft edge touches them, so "detached" cannot part them: thin
+# strips along the turned glyph band (none reaches the frame) are cleared.
+preset = "screen_text"
+path = "ui/coin_try_award_notget.png"
+zh = "未达成"
+en = "Not Reached"
+mask = "opaque"
+erase = [[24, 52, 28, 65], [28, 50, 32, 74], [32, 44, 36, 77], [36, 43, 40, 77], [40, 43, 44, 76], [44, 44, 48, 75], [48, 39, 52, 75], [52, 38, 56, 72], [56, 38, 60, 70], [60, 33, 64, 68], [64, 33, 68, 67], [68, 33, 72, 65], [72, 35, 76, 65], [76, 31, 80, 63], [80, 29, 84, 62], [84, 24, 88, 60], [88, 23, 92, 59], [92, 22, 96, 56], [96, 22, 100, 55], [100, 23, 104, 52], [104, 26, 108, 52], [108, 37, 112, 51]]
+text = [23, 36, 113, 60]
+rotate = 20
+fill = ["#b4b4b4", "#8c8c8c"]
+outline = "#1c1c1c"
+stroke = 0.12
+
+[[image]]
+# Push settings toggles (myGroupInfo/SystemSetPanel.lua).
+preset = "icon_label"
+path = "ui/group_info_set_switch1.png"
+zh = "开"
+en = "On"
+erase = [22, 22, 49, 46]
+text = [12, 20, 57, 48]
+outline = "#0a3a1a"
+
+[[image]]
+preset = "icon_label"
+path = "ui/group_info_set_switch2.png"
+zh = "关"
+en = "Off"
+erase = [22, 22, 49, 46]
+text = [12, 20, 57, 48]
+outline = "#4a2a10"
+
+# Angel Trial opponent difficulty seals (AngelTrainBattleSelectRender.lua):
+# coloured glyphs stacked in the disc, English across it.
+[preset.angel_seal]
+group = "on-screen"
+mode = "inpaint"
+mask = "all"
+outline = "#0a1a10"
+stroke = 0.14
+lines = 1
+erase = [52, 46, 94, 118]
+text = [38, 68, 100, 98]
+
+[[image]]
+preset = "angel_seal"
+path = "ui/angel_train_boss_select_lv1.png"
+zh = "简单"
+en = "Easy"
+fill = ["#c0ffa0", "#30e050"]
+
+[[image]]
+preset = "angel_seal"
+path = "ui/angel_train_boss_select_lv2.png"
+zh = "普通"
+en = "Normal"
+fill = ["#c0ffff", "#30d0f0"]
+
+[[image]]
+preset = "angel_seal"
+path = "ui/angel_train_boss_select_lv3.png"
+zh = "困难"
+en = "Hard"
+fill = ["#f4c8ff", "#c060ff"]
+
+# Hall of Merit tabs (sociaty/sociatyBanneret): dark type on the stone plate,
+# _1 the selected (warm) and _2 the grey one.
+[preset.stone_tab]
+group = "on-screen"
+mode = "inpaint"
+mask = "color"
+color = "#2a2018"
+tol = 90
+grow = 2
+stroke = 0
+lines = 1
+fill = ["#3a2a1c", "#2a1c10"]
+max_size = 24
+erase = [30, 34, 184, 74]
+text = [30, 30, 184, 78]
+
+[[image]]
+preset = "stone_tab"
+path = "ui/sociaty/banneret1_1.png"
+zh = "我的爵位"
+en = "My Title"
+
+[[image]]
+preset = "stone_tab"
+path = "ui/sociaty/banneret1_2.png"
+zh = "我的爵位"
+en = "My Title"
+
+[[image]]
+preset = "stone_tab"
+path = "ui/sociaty/banneret2_1.png"
+zh = "每日礼包一览"
+en = "Daily Gift Packs"
+
+[[image]]
+preset = "stone_tab"
+path = "ui/sociaty/banneret2_2.png"
+zh = "每日礼包一览"
+en = "Daily Gift Packs"
+
+# Launch Carnival day buttons (sevenActivity/*): gold "第 N 天" on the red pill.
+[preset.carnival_day]
+group = "on-screen"
+mode = "inpaint"
+mask = "lum"
+light = 160
+grow = 2
+halo = 2
+fill = ["#fff8b0", "#f0a020"]
+outline = "#4a1000"
+stroke = 0.14
+lines = 1
+erase = [14, 14, 100, 48]
+text = [12, 12, 102, 50]
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day1.png"
+zh = "第1天"
+en = "Day 1"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day2.png"
+zh = "第2天"
+en = "Day 2"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day3.png"
+zh = "第3天"
+en = "Day 3"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day4.png"
+zh = "第4天"
+en = "Day 4"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day5.png"
+zh = "第5天"
+en = "Day 5"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day6.png"
+zh = "第6天"
+en = "Day 6"
+
+[[image]]
+preset = "carnival_day"
+path = "ui/sevenAvtivity/sevenAct_day7.png"
+zh = "第7天 送3星英雄"
+en = "Day 7"
+light = 110
+erase = [[36, 12, 140, 47], [12, 46, 158, 92]]
+text = [30, 10, 144, 46]
+parts = [
+    {en = "Free 3-Star Hero", text = [14, 48, 160, 88], fill = ["#c8f0ff", "#8060ff"], outline = "#1a1050"},
+]
+
+[[image]]
+# Launch Carnival window title on the winged plate.
+preset = "screen_plate"
+path = "ui/sevenAvtivity/sevenAct_bg.png"
+zh = "开服狂欢"
+en = "Launch Carnival"
+mask = "all"
+erase = [460, 40, 668, 100]
+text = [440, 42, 688, 94]
+fill = ["#fff6a0", "#ff9a10"]
+outline = "#5a1c00"
+stroke = 0.12
+
+[[image]]
+# Lucky Wheel window title (LuckyTurntableUI.lua), same winged plate.
+preset = "screen_plate"
+path = "ui/luckTurntable/big_bg.png"
+zh = "幸运轮"
+en = "Lucky Wheel"
+mask = "all"
+erase = [590, 64, 746, 122]
+text = [560, 72, 770, 126]
+fill = ["#fff6a0", "#ff9a10"]
+outline = "#5a1c00"
+stroke = 0.12
+
+[[image]]
+# Diamond Shake window (MoneyCatUI.lua): the title on the winged plate and the
+# blue slogan beside it; the diamond after 钻石 stays.
+preset = "screen_plate"
+path = "ui/moneyCat/big_bg.png"
+zh = "钻石摇摇乐 狂送钻石 稳赚不赔！"
+en = "Diamond Shake"
+mask = "all"
+erase = [[552, 70, 796, 124], [862, 90, 1036, 150], [920, 148, 1116, 214]]
+text = [540, 68, 810, 126]
+fill = ["#fff6a0", "#ff9a10"]
+outline = "#5a1c00"
+stroke = 0.12
+parts = [
+    {en = "Free Diamonds", text = [856, 88, 1036, 150], fill = ["#c8f8ff", "#2090ff"], outline = "#0a1a40"},
+    {en = "Sure Win!", text = [916, 148, 1118, 214], fill = ["#c8f8ff", "#2090ff"], outline = "#0a1a40"},
+]
+
+[[image]]
+# Hero attributes, bio heading plate (roleUI/roleLeft/RoleAttrPanel.lua).
+preset = "screen_plate"
+path = "ui/nslm_rolePanelUI/attr/roleUIAttrBigBg.png"
+zh = "英雄介绍"
+en = "Hero Bio"
+mask = "lum"
+light = 120
+erase = [100, 380, 206, 406]
+text = [84, 378, 222, 408]
+fill = ["#ffe8a0", "#e0b060"]
+outline = "#2a1408"
+stroke = 0.1
+
+# First Top-Up window (firstRecharge/*).
+[[image]]
+preset = "screen_plate"
+path = "ui/first_recharge_bg_1.png"
+zh = "首充 送女神！钻石3倍！ 最多赠送600W钻"
+en = "First Top-Up: Free Angel! 3x Diamonds!"
+mask = "all"
+erase = [[42, 52, 552, 122], [266, 136, 604, 196]]
+text = [40, 52, 556, 122]
+fill = ["#fff6a0", "#ff9a10"]
+outline = "#5a1c00"
+stroke = 0.12
+parts = [
+    {en = "Up to 6M Diamonds", text = [262, 136, 602, 196]},
+]
+
+[[image]]
+preset = "screen_text"
+path = "ui/first_recharge_bg_3.png"
+zh = "充值必得 价值￥888大礼包"
+en = "Top Up & Get"
+text = [2, 2, 210, 48]
+fill = ["#fff6a0", "#ff9a10"]
+outline = "#4a1000"
+stroke = 0.12
+parts = [
+    {en = "¥888 Gift Pack", text = [2, 50, 210, 88], fill = ["#ffc0b0", "#e02020"], outline = "#3a0000"},
+]
+
+[[image]]
+preset = "screen_plate"
+path = "ui/first_recharge_btn_adopt.png"
+zh = "领取奖励"
+en = "Claim Rewards"
+mask = "color"
+color = "#6a4030"
+tol = 60
+grow = 1
+erase = [150, 14, 268, 52]
+text = [100, 12, 340, 52]
+fill = ["#6a3a20", "#4a2410"]
+outline = "#f0d8c0"
+stroke = 0.08
+
+[[image]]
+preset = "screen_plate"
+path = "ui/first_recharge_btn_recharge.png"
+zh = "充值"
+en = "Top Up"
+mask = "color"
+color = "#6a4030"
+tol = 60
+grow = 1
+erase = [150, 14, 268, 52]
+text = [100, 12, 340, 52]
+fill = ["#6a3a20", "#4a2410"]
+outline = "#f0d8c0"
+stroke = 0.08
+
+# Summon (tavern/fg/TavernBase.lua "tavern_card%d"): the card title on the scroll
+# and the guarantee banner, coloured like the stock pieces.
+[[image]]
+preset = "screen_plate"
+path = "ui/tavern_card1.png"
+zh = "普通占卜 十连抽 必得魂石"
+en = "Normal Divination"
+mask = "all"
+erase = [[146, 50, 300, 96], [86, 375, 362, 409]]
+text = [104, 48, 340, 98]
+fill = ["#ffffff", "#e8fff0"]
+outline = "#0a6a20"
+glow = "#30ff60"
+glow_radius = 3
+stroke = 0.12
+parts = [
+    {en = "10x Summon", text = [78, 374, 166, 410], max_size = 15, fill = ["#fff27a", "#ff9000"], outline = "#3a1a00", glow = ""},
+    {en = "Soul Stone Guaranteed", text = [170, 374, 372, 410], max_size = 15, fill = ["#fff27a", "#ff9000"], outline = "#3a1a00", glow = ""},
+]
+
+[[image]]
+preset = "screen_plate"
+path = "ui/tavern_card2.png"
+zh = "至尊占卜 十连抽 必得二星以上英雄"
+en = "Supreme Divination"
+mask = "all"
+erase = [[146, 50, 300, 96], [86, 375, 362, 409]]
+text = [104, 48, 340, 98]
+fill = ["#ffffff", "#e8f0ff"]
+outline = "#1040c0"
+glow = "#4080ff"
+glow_radius = 3
+stroke = 0.12
+parts = [
+    {en = "10x Summon", text = [78, 374, 166, 410], max_size = 15, fill = ["#fff27a", "#ff9000"], outline = "#3a1a00", glow = ""},
+    {en = "2-Star+ Hero Guaranteed", text = [168, 374, 372, 410], max_size = 15, fill = ["#e0ff60", "#20b010"], outline = "#0a2a00", glow = ""},
+]
+
+[[image]]
+preset = "screen_plate"
+path = "ui/tavern_card3.png"
+zh = "神秘占卜 必得 指定英雄或魂石"
+en = "Mystic Divination"
+mask = "all"
+erase = [[146, 50, 300, 96], [86, 375, 362, 409]]
+text = [104, 48, 340, 98]
+fill = ["#ffffff", "#f4e8ff"]
+outline = "#6020a0"
+glow = "#c060ff"
+glow_radius = 3
+stroke = 0.12
+parts = [
+    {en = "Guaranteed:", text = [78, 374, 162, 410], max_size = 15, fill = ["#fff27a", "#ff9000"], outline = "#3a1a00", glow = ""},
+    {en = "Featured Hero or Soul Stone", text = [164, 374, 374, 410], max_size = 15, fill = ["#a0f0ff", "#2080ff"], outline = "#0a1a40", glow = ""},
+]
+
+[[image]]
+# "再抽 N 次 必得..." on the flipped summon card (TavernFace2/4.lua): F4 made
+# 再抽 "Again", so the line reads "Again 9 more  Soul Stone Guaranteed".
+preset = "tavern_gold"
+path = "ui/tavern_tip_times.png"
+zh = "次"
+en = "more"
+lines = 1
+text = [0, 0, 28, 27]
+
+[[image]]
+# New hero summon banner (tavern/TavernHeroAnim.lua), the hero twin of
+# angel_new_title.png.
+preset = "title_plate"
+path = "ui/img_new_god.png"
+zh = "您获得了新的英雄！"
+en = "You got a new Hero!"
+lines = 1
+erase = [172, 6, 562, 70]
+text = [176, 10, 558, 66]
+
+# Sign-in VIP ribbons (signUI/SignItem.lua "ui/sign_VIP_"..vip): "V<n>双倍"
+# along the curved ribbon; all of it is redrawn as "V<n> x2", turned with it.
+[preset.vip_ribbon]
+group = "on-screen"
+mode = "inpaint"
+mask = "lum"
+light = 150
+grow = 2
+halo = 3
+fill = ["#fff8b0", "#f0a020"]
+outline = "#3a0800"
+stroke = 0.14
+lines = 1
+erase = [0, 0, 82, 70]
+text = [0, 26, 72, 50]
+rotate = 42
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_1.png"
+zh = "V1双倍"
+en = "V1 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_2.png"
+zh = "V2双倍"
+en = "V2 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_3.png"
+zh = "V3双倍"
+en = "V3 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_4.png"
+zh = "V4双倍"
+en = "V4 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_5.png"
+zh = "V5双倍"
+en = "V5 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_6.png"
+zh = "V6双倍"
+en = "V6 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_7.png"
+zh = "V7双倍"
+en = "V7 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_8.png"
+zh = "V8双倍"
+en = "V8 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_9.png"
+zh = "V9双倍"
+en = "V9 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_10.png"
+zh = "V10双倍"
+en = "V10 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_11.png"
+zh = "V11双倍"
+en = "V11 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_12.png"
+zh = "V12双倍"
+en = "V12 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_13.png"
+zh = "V13双倍"
+en = "V13 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_14.png"
+zh = "V14双倍"
+en = "V14 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_15.png"
+zh = "V15双倍"
+en = "V15 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_16.png"
+zh = "V16双倍"
+en = "V16 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_17.png"
+zh = "V17双倍"
+en = "V17 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_18.png"
+zh = "V18双倍"
+en = "V18 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_19.png"
+zh = "V19双倍"
+en = "V19 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_20.png"
+zh = "V20双倍"
+en = "V20 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_21.png"
+zh = "V21双倍"
+en = "V21 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_22.png"
+zh = "V22双倍"
+en = "V22 x2"
+
+[[image]]
+preset = "vip_ribbon"
+path = "ui/sign_VIP_23.png"
+zh = "V23双倍"
+en = "V23 x2"
