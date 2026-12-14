@@ -2231,3 +2231,50 @@ def test_wave20_tables_exist(tmp_path) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO gift_codes_used (player_id, code, used_at) VALUES (1, 'LOA2026', 6)")
     conn.close()
+
+
+def test_pending_fights_table_exists(tmp_path) -> None:
+    """S-403: one open fight per player and mode, kept across a reconnect and
+    a server restart."""
+    conn = connect(tmp_path / "player.db")
+    names = ["player_id", "mode", "stage", "entered_at", "data"]
+    cols = _columns(conn, "pending_fights")
+    assert list(cols) == names
+    assert [c for c in names if cols[c]["pk"]] == ["player_id", "mode"]
+    assert all(cols[c]["notnull"] == 1 for c in names)
+    conn.close()
+
+
+def test_pending_fights_reach_an_older_world(tmp_path) -> None:
+    """A player.db made before the table gets it on the next connect."""
+    path = tmp_path / "player.db"
+    conn = connect(path)
+    conn.execute("DROP TABLE pending_fights")
+    conn.commit()
+    conn.close()
+    conn = connect(path)
+    assert "pending_fights" in {
+        r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    conn.close()
+
+
+def test_a_pending_fight_is_taken_once_for_its_stage_while_fresh(tmp_path) -> None:
+    from server.db import put_pending_fight, take_pending_fight
+
+    conn = connect(tmp_path / "player.db")
+    put_pending_fight(conn, 1, "level", 10000, [(20, 10000, 2)], now=1000)
+    # the wrong stage is refused and leaves the entry for the right one
+    assert take_pending_fight(conn, 1, "level", 10010, 1800, now=1001) is None
+    assert take_pending_fight(conn, 1, "other", 10000, 1800, now=1001) is None
+    assert take_pending_fight(conn, 1, "level", 10000, 1800, now=1001) == (
+        [(20, 10000, 2)], 1000
+    )
+    assert take_pending_fight(conn, 1, "level", 10000, 1800, now=1002) is None
+    # a newer entry replaces the old one; a stale one is refused and dropped
+    put_pending_fight(conn, 1, "level", 10000, [], now=1000)
+    put_pending_fight(conn, 1, "level", 10010, [], now=2000)
+    assert take_pending_fight(conn, 1, "level", 10000, 1800, now=2001) is None
+    assert take_pending_fight(conn, 1, "level", 10010, 1800, now=3801) is None
+    assert conn.execute("SELECT COUNT(*) FROM pending_fights").fetchone()[0] == 0
+    conn.close()

@@ -82,7 +82,13 @@ CLEAN_ELITE_ITEM = 1300
 # vip_info 10100 (重置精英关卡次数): resets allowed per stage per day.
 VIP_RESET_ENTRY = 10100
 
-PENDING_KEY = "level_pending"
+PENDING_KEY = "level_pending"   # session mirror, read by team.pending_stage
+# S-403: the entered fight is kept in db.pending_fights under this mode, so a
+# 5_2203 after a reconnect or a server restart still settles it. An entry
+# older than PENDING_MAX_AGE (F2 brief: 30 min; the client has no battle
+# timeout) is refused as not entered and dropped.
+PENDING_MODE = "level"
+PENDING_MAX_AGE = 30 * 60
 
 # S-502: new_player_guide_info 10290 女神被我们解救出来, saved by the
 # BattleEndLayer burst (BattleEndLayer.lua:1035-1043) after stage 10010 is won.
@@ -334,6 +340,8 @@ def handlers(
         # One flat list for the whole entry: level_out grants it all at once.
         rolled = visible + invisible
         session.data.setdefault(PENDING_KEY, {})[lvl] = rolled
+        db.put_pending_fight(conn, int(row["id"]), PENDING_MODE, lvl,
+                             drops.as_triples(rolled))
 
         res = registry.message_class("LevelIntoRes")(flag=FLAG_OK, star=0)
         for value in roll_urandom(rng):
@@ -369,19 +377,22 @@ def handlers(
             res = registry.message_class("LevelOutRes")(status=STATUS_STAGE_LOCKED)
             fill_required(res)
             return res
-        if lvl not in pending:
+        # Taken before anything is granted: the client retries 5_2203 twice
+        # more after a 6 s timeout (BattleFactoryBase.lua:871-930).
+        player_id = int(row["id"])
+        taken = db.take_pending_fight(conn, player_id, PENDING_MODE, lvl, PENDING_MAX_AGE)
+        if taken is None:
             log.warning(
-                "5_2203 for stage %d with no matching 5_2201 on this session, "
-                "answering %d", lvl, STATUS_NOT_ENTERED,
+                "5_2203 for stage %d with no open 5_2201 entry for player %d"
+                " (or older than %d s), answering %d",
+                lvl, player_id, PENDING_MAX_AGE, STATUS_NOT_ENTERED,
             )
             res = registry.message_class("LevelOutRes")(status=STATUS_NOT_ENTERED)
             fill_required(res)
             return res
-
-        # Popped before anything is granted: the client retries 5_2203 twice
-        # more after a 6 s timeout (BattleFactoryBase.lua:871-930).
-        rolled = pending.pop(lvl)
-        player_id = int(row["id"])
+        triples, entered_at = taken
+        rolled = [drops.Drop(*t) for t in triples]
+        pending.pop(lvl, None)
         elite = chapter_type(cfg, lvl) == CHAPTER_ELITE
         master = chapter_type(cfg, lvl) == CHAPTER_SIGNET
         star = max(0, min(3, int(req.star)))
@@ -413,6 +424,8 @@ def handlers(
             try:
                 granted, mailed = _grant_stage_prizes(conn, cfg, player_id, prizes)
             except Exception:
+                db.put_pending_fight(conn, player_id, PENDING_MODE, lvl, triples,
+                                     now=entered_at)
                 pending[lvl] = rolled
                 raise
 
