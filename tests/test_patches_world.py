@@ -128,3 +128,101 @@ def test_w1_city_buttons_stay_clear_of_the_right_column(assets: Path) -> None:
     assert [(x, y) for _, x, y in layout[1520]] == (
         [(214 + 106 * i, stock_rows[1]) for i in range(4)]
         + [(108 + 106 * i, stock_rows[2]) for i in range(10)])
+
+
+# A label stand-in for the W-2 / W-7 / W-8 layouts: text width = 12 per
+# character, anchors and scale recorded.
+LABEL_SIM = r"""
+Label = {}
+Label.__index = Label
+function newLabel(text, x)
+    return setmetatable({text = text, x = x, ax = 0.5, scale = 1}, Label)
+end
+function Label:getString() return self.text end
+function Label:getContentSize() return {width = 12 * #self.text, height = 30} end
+function Label:setAnchorPoint(p) self.ax = p.x end
+function Label:setPositionX(x) self.x = x end
+function Label:setScale(k) self.scale = k end
+function Label:left() return self.x - self.ax * self:getContentSize().width * self.scale end
+function Label:right() return self:left() + self:getContentSize().width * self.scale end
+"""
+
+
+def _patched_block(patch: Patch) -> str:
+    """The Lua the patch adds after its anchor."""
+    assert patch.new.startswith(patch.old)
+    return patch.new[len(patch.old):]
+
+
+def test_w2_arena_labels_end_before_their_values() -> None:
+    patch = next(p for p in ui_world.PATCHES if p.relpath == ui_world.ARENA_INFO)
+    out = run_lua(LABEL_SIM + r"""
+local stc1, stc2, stc3 = newLabel("Rank: ", 251), newLabel("Power:", 251), newLabel("Attempts Left: ", 185)
+""" + _patched_block(patch) + r"""
+for _, l in ipairs({stc1, stc2, stc3}) do io.write(string.format("%.1f %.1f\n", l:left(), l:right())) end
+""")
+    (r1, e1), (r2, e2), (r3, e3) = [map(float, line.split()) for line in out.splitlines()]
+    # each ends 4 before its value (277, 277, 233) and starts inside its room
+    assert (e1, e2, e3) == (273.0, 273.0, 229.0)
+    assert r1 >= 214 - 0.01 and r2 >= 214 - 0.01 and r3 >= 80 - 0.01
+
+
+def test_w2_chinese_labels_keep_the_stock_layout() -> None:
+    patch = next(p for p in ui_world.PATCHES if p.relpath == ui_world.ARENA_INFO)
+    out = run_lua(LABEL_SIM + 'local stc1, stc2, stc3 = newLabel("排名：", 251), '
+                  'newLabel("战力：", 251), newLabel("剩余次数：", 185)\n'
+                  + _patched_block(patch)
+                  + 'io.write(stc1.x, " ", stc1.ax, " ", stc1.scale, " ", stc3.x, " ", '
+                  'stc3.ax, "\\n")\n')
+    assert out.split() == ["251", "0.5", "1", "185", "0.5"]
+
+
+def test_w8_angel_trial_footer_values_follow_their_labels() -> None:
+    patch = next(p for p in ui_world.PATCHES if p.relpath == ui_world.ANGEL_TRIAL_RANK)
+    out = run_lua(LABEL_SIM + r"""
+local rankStc, markStc, starStc = newLabel("My Rank:", 83), newLabel("Points: ", 295), newLabel("Stars:", 457)
+local self = {rankTfd = newLabel("1", 206), markTfd = newLabel("0", 360), starTfd = newLabel("0", 524)}
+for _, l in ipairs({rankStc, markStc, starStc, self.rankTfd, self.markTfd, self.starTfd}) do l.ax = 0 end
+""" + _patched_block(patch) + r"""
+for _, l in ipairs({rankStc, self.rankTfd, markStc, self.markTfd, starStc, self.starTfd}) do
+    io.write(l:left(), " ", l:right(), "\n")
+end
+""")
+    spans = [tuple(map(float, line.split())) for line in out.splitlines()]
+    # left to right, never overlapping, labels no further left than stock
+    assert all(a[1] < b[0] for a, b in zip(spans, spans[1:]))
+    assert spans[0][0] == 83 and spans[2][0] >= 295 and spans[4][0] >= 457
+    # the row ends before the Ranking Info button (x 681, about 150 wide)
+    assert spans[-1][1] < 681 - 75
+
+
+def test_w19_card_master_dates_read_day_month_year(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    tools = _text(assets / ui_world.MM_TOOLS)
+    start = tools.index("function MMTools:getFullTimeStr(time)")
+    body = tools[start:tools.index("\nend\n", start) + 5]
+    out = run_lua("MMTools = {}\n"
+                  "g_timeManager = {getDate2 = function(_, t) return "
+                  "{year = 2026, month = 12, day = 14, hour = 5, min = 0, sec = 0} end}\n"
+                  + body + 'io.write(MMTools:getFullTimeStr(0), "\\n")\n')
+    assert out.strip() == "14-12-2026 05:00:00"
+
+
+def test_w24_skip_button_keeps_its_stock_place_on_a_1200_wide_scene() -> None:
+    patch = next(p for p in ui_world.PATCHES if p.relpath == ui_world.GUIDE_BATTLE)
+    block = patch.new
+    out = run_lua(r"""
+g_gameManager = {sceneHeight = 720}
+local placed
+local self = {passBtn = {setPosition = function(_, pos) placed = pos end}}
+for _, width in ipairs({1200, 1280, 1520}) do
+    local battleUI = {timePanel = {getPositionX = function() return width - 220 end}}
+""" + block + r"""
+    io.write(placed.x, " ")
+end
+local battleUI = nil
+""" + block + r"""
+io.write(placed.x, "\n")
+""")
+    # stock 1140 on 1200; then the timer's right side; no battle UI: stock
+    assert out.split() == ["1140", "1220", "1460", "1140"]

@@ -79,4 +79,305 @@ PATCHES: tuple[Patch, ...] = (
           "                end\n"
           "            end\n"
           "        end\n"),
+    # W-2. Arena own panel (T-106): "Rank:", "Power:" and "Attempts Left: "
+    #      are centred on x 251 / 251 / 185 and their values start at a
+    #      fixed 277 / 277 / 233 ("Powe40419", "Attempts L5f/5"). Each label
+    #      now ends 4 left of its value and is scaled down only if it would
+    #      start left of the head frame (x 152 + 60) for the top two or of
+    #      the banner's edge (x 80) for the attempts line.
+    Patch(ARENA_INFO,
+          "    self:addChild(stc3);\n",
+          "    self:addChild(stc3);\n"
+          "    -- LOA private server (W-2): labels end before their values.\n"
+          "    for _, p in ipairs({{stc1, 277, 214}, {stc2, 277, 214}, {stc3, 239 - 6, 80}}) do\n"
+          f"        if not p[1]:getString():find({_CJK}) then\n"
+          "            local w, room = p[1]:getContentSize().width, p[2] - 4 - p[3]\n"
+          "            p[1]:setAnchorPoint(ccp(1, 0.5)); p[1]:setPositionX(p[2] - 4)\n"
+          "            if w > room then p[1]:setScale(room / w) end\n"
+          "        end\n"
+          "    end\n"),
+    # W-3. Arena Best Rank popup (T-114): the rank numbers start 151 / 215
+    #      after their labels' start, the widths of 当前排名： / 历史最高排名：
+    #      at 32; "Current Rank: " is wider ("Current R1714"). Each number
+    #      starts 10 after its label; the bracket, arrow and gain that
+    #      follow are placed from the number (:98-110) and move with it.
+    Patch(ARENA_NEW_RANK,
+          "    historyRank:setPosition(ccp(215-tempMaxSize/2, 151));\n",
+          "    historyRank:setPosition(ccp(215-tempMaxSize/2, 151));\n"
+          "    -- LOA private server (W-3): each rank starts after its label.\n"
+          f"    if not nowRankStc:getString():find({_CJK}) then\n"
+          "        nowRank:setPositionX(math.max(151, nowRankStc:getContentSize().width + 10) - tempMaxSize/2)\n"
+          "        historyRank:setPositionX(math.max(215, historyRankStc:getContentSize().width + 10) - tempMaxSize/2)\n"
+          "    end\n"),
+    # W-4. Ancient Arena own panel (T-115): "Best Ever: No." is centred on
+    #      x 199, the rank starts at a fixed 70 after that centre and "Rank"
+    #      follows it ("N1900Rank"). The three parts are laid out as one
+    #      line centred on the banner (bg x 254), 4 and 6 apart, and scaled
+    #      to at most 280 wide (the banner is about 297). updatePanelData
+    #      resets the "Rank" position after every refresh, so it runs the
+    #      same layout again (W-5).
+    Patch(HIGH_ARENA_INFO,
+          "    self.stc4:setAnchorPoint(ccp(0,0.5))\n"
+          "    self.stc4:setPosition(ccp(self.maxRankNum:getPositionX()"
+          "+self.maxRankNum:getContentSize().width,self.maxRankNum:getPositionY()))\n",
+          "    self.stc4:setAnchorPoint(ccp(0,0.5))\n"
+          "    self.stc4:setPosition(ccp(self.maxRankNum:getPositionX()"
+          "+self.maxRankNum:getContentSize().width,self.maxRankNum:getPositionY()))\n"
+          "    -- LOA private server (W-4): \"Best Ever: No. N Rank\" as one centred line.\n"
+          "    self.loaLayoutBest = function()\n"
+          f"        if stc3:getString():find({_CJK}) then return end\n"
+          "        local parts, gaps, total = {stc3, self.maxRankNum, self.stc4}, {4, 6, 0}, 0\n"
+          "        for i, l in ipairs(parts) do total = total + l:getContentSize().width + gaps[i] end\n"
+          "        local k = math.min(1, 280 / total)\n"
+          "        local x = 254 - total * k / 2\n"
+          "        for i, l in ipairs(parts) do\n"
+          "            l:setAnchorPoint(ccp(0, 0.5)); l:setScale(k); l:setPositionX(x)\n"
+          "            x = x + (l:getContentSize().width + gaps[i]) * k\n"
+          "        end\n"
+          "    end\n"
+          "    self.loaLayoutBest()\n"),
+    # W-5. The refresh half of W-4.
+    Patch(HIGH_ARENA_INFO,
+          "    self.maxRankNum:setString(self.data.max_rank)\n"
+          "    self.stc4:setPosition(ccp(self.maxRankNum:getPositionX()"
+          "+self.maxRankNum:getContentSize().width,self.maxRankNum:getPositionY()))\n",
+          "    self.maxRankNum:setString(self.data.max_rank)\n"
+          "    self.stc4:setPosition(ccp(self.maxRankNum:getPositionX()"
+          "+self.maxRankNum:getContentSize().width,self.maxRankNum:getPositionY()))\n"
+          "    if self.loaLayoutBest then self.loaLayoutBest() end -- LOA private server (W-5)\n"),
+    # W-6. Ancient Arena "Challenges Today:" (T-115) is centred on the
+    #      counter panel at 26 and about 260 wide; the first opponent card
+    #      starts about 90 right of that centre and covered "...ay:". Scaled
+    #      to at most 170 wide.
+    Patch(HIGH_ARENA_TIMES,
+          "\tself:addChild(self.challengeTxt)\n",
+          "\tself:addChild(self.challengeTxt)\n"
+          "\t-- LOA private server (W-6): clear of the first opponent card.\n"
+          "\tlocal loaW = self.challengeTxt:getContentSize().width\n"
+          f"\tif loaW > 170 and not self.challengeTxt:getString():find({_CJK}) then "
+          "self.challengeTxt:setScale(170 / loaW) end\n"),
+    # W-7. Angel Trial opponent card (T-088): "Base Points:" and "Star
+    #      Multiplier:" start at x 74 and the point / star icons sit at a
+    #      fixed 194 ("Base Poi[x]", "Star Mul[*]"). The labels end at 178,
+    #      left of the icons, and are scaled to start no further left than
+    #      50, inside the card.
+    Patch(ANGEL_TRIAL_SELECT,
+          "    starStc:setAnchorPoint(ccp(0, 0));\n",
+          "    starStc:setAnchorPoint(ccp(0, 0));\n"
+          "    -- LOA private server (W-7): labels end left of their icons.\n"
+          "    for _, l in ipairs({markStc, starStc}) do\n"
+          f"        if not l:getString():find({_CJK}) then\n"
+          "            local w = l:getContentSize().width\n"
+          "            l:setAnchorPoint(ccp(1, 0)); l:setPositionX(178)\n"
+          "            if w > 128 then l:setScale(128 / w) end\n"
+          "        end\n"
+          "    end\n"),
+    # W-8. Angel Trial ranking footer (T-084): "My Rank:", "Points: " and
+    #      "Stars:" start at 83 / 295 / 457 with their values at a fixed
+    #      206 / 360 / 524 ("Poin0:", "Stars0"). Each value starts 6 after
+    #      its label and the next label 30 after that value, never left of
+    #      its stock x; the row ends well before the Ranking Info button.
+    Patch(ANGEL_TRIAL_RANK,
+          "    self.starTfd:setString(self.angelTrainViewData.stars);\n",
+          "    self.starTfd:setString(self.angelTrainViewData.stars);\n"
+          "    -- LOA private server (W-8): each value after its label.\n"
+          f"    if not rankStc:getString():find({_CJK}) then\n"
+          "        local x = 83\n"
+          "        for _, p in ipairs({{rankStc, self.rankTfd, 83}, {markStc, self.markTfd, 295}, "
+          "{starStc, self.starTfd, 457}}) do\n"
+          "            x = math.max(x, p[3]); p[1]:setPositionX(x)\n"
+          "            x = x + p[1]:getContentSize().width + 6; p[2]:setPositionX(x)\n"
+          "            x = x + p[2]:getContentSize().width + 30\n"
+          "        end\n"
+          "    end\n"),
+    # W-9. Hero Trial stage (T-098): "Challenges:" and its count are Labels
+    #      in 500-wide left-aligned boxes centred on x 850 and 1010, so the
+    #      count starts 160 after the title starts; "Challenges:" at 30 is
+    #      wider ("Challenge3:/3"). The count box moves so it starts 10 after
+    #      the title's measured end.
+    Patch(HERO_TRIAL,
+          '            self.leftTimeLabel:setText(self.leftTry.."/"..totalTimes)\n',
+          '            self.leftTimeLabel:setText(self.leftTry.."/"..totalTimes)\n'
+          "            -- LOA private server (W-9): the count starts after the title.\n"
+          '            local loaT = g_lan:getTxt("z00215")\n'
+          f"            if not loaT:find({_CJK}) then\n"
+          "                self.leftTimeLabel:setPositionX(math.max(1010, 860 + "
+          + _W.format(s="loaT", n=30) + "))\n"
+          "            end\n"),
+    # W-10. VIP window header (T-172): "Become" starts at x 235 (a 200 box
+    #       centred on 335) and "VIP" at 285 (the record's 200 box centred on
+    #       385), 50 apart for 成为; "Become" is wider ("BecoVIP17"). The
+    #       label is kept (W-11 places it): it starts 12 after the top-up
+    #       amount (from x 126) or at 235, whichever is further left, and
+    #       "VIP n" starts 6 after it.
+    Patch(VIP_HEADER,
+          '        g_cocoGUI_creator:add_txt_node(20, g_lan:getTxt("z00603"), 185 + 150, 30, '
+          "vip_bg_2, cc.size(200, 25), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n",
+          '        local loaBecome = g_cocoGUI_creator:add_txt_node(20, g_lan:getTxt("z00603"), '
+          "185 + 150, 30, vip_bg_2, cc.size(200, 25), kCCTextAlignmentLeft, "
+          "kCCVerticalTextAlignmentCenter) -- LOA private server (W-10)\n"),
+    # W-11. The placement half of W-10.
+    Patch(VIP_HEADER,
+          "        txt_vip_value:setColor( g_colorManager.C3_VIP_YELLOW_LIGHT )--\n",
+          "        txt_vip_value:setColor( g_colorManager.C3_VIP_YELLOW_LIGHT )--\n"
+          "        -- LOA private server (W-11): \"Become\" and \"VIP n\" from measured widths.\n"
+          '        local loaB = g_lan:getTxt("z00603")\n'
+          f"        if not loaB:find({_CJK}) then\n"
+          "            local function loaW(s) s = tostring(s); return "
+          + _W.format(s="s", n=20) + " end\n"
+          "            local bs = math.min(235, 126 + loaW(self.nextVipCost - "
+          "g_roleData.player.vip_xp) + 12)\n"
+          "            loaBecome:setPositionX(bs + 100)\n"
+          "            txt_vip_value:setPositionX(bs + loaW(loaB) + 6 + 100)\n"
+          "        end\n"),
+    # W-12. Banquet Hall row (T-145): "Participants: N" is fitted to a
+    #       200-wide box, so patch 12 wrapped the number onto a second line.
+    #       Nothing else is on that line, so the box is dropped: one line.
+    Patch(BANQUET_ROW,
+          "   \ttxt_1:setAnchorPoint(ccp(0,0));\n",
+          "   \ttxt_1:setAnchorPoint(ccp(0,0));\n"
+          "\t-- LOA private server (W-12): \"Participants: N\" on one line.\n"
+          f"\tif not txt_1:getString():find({_CJK}) then\n"
+          '\t\ttxt_1:setDimensions(CCSize(0, 0)); txt_1:setString(g_lan:getTxt("c00301") .. '
+          "self.data.capacity); txt_1:setFontSize(26)\n"
+          "\tend\n"),
+    # W-13. Banquet Hall row (T-144): "Host Receives:" (y 115) and
+    #       "Participants Receive:" (y 65) hang from their bottom edge in
+    #       300-wide boxes; the second wrapped to two lines and grew up over
+    #       the first. Both are single lines, scaled to at most 200 wide so
+    #       they end before the reward icons at x 490.
+    Patch(BANQUET_ROW,
+          "   \ttxt_3:setAnchorPoint(ccp(0,0));\n",
+          "   \ttxt_3:setAnchorPoint(ccp(0,0));\n"
+          "\t-- LOA private server (W-13): one line each, clear of the reward icons.\n"
+          '\tfor _, p in ipairs({{txt_2, "c00302"}, {txt_3, "c00326"}}) do\n'
+          "\t\tlocal l, t = p[1], g_lan:getTxt(p[2])\n"
+          f"\t\tif not t:find({_CJK}) then\n"
+          "\t\t\tl:setDimensions(CCSize(0, 0)); l:setString(t); l:setFontSize(26)\n"
+          "\t\t\tlocal w = l:getContentSize().width\n"
+          "\t\t\tif w > 200 then l:setScale(200 / w) end\n"
+          "\t\tend\n"
+          "\tend\n"),
+    # W-14. Mercenary Camp footer (T-142): the hiring note fills a 680 x 100
+    #       box centred on (370, -2), three lines down to y -52, and
+    #       "Gold from today's hires: N/M" sits at y -40, right-aligned to
+    #       800, over the third line. The note now gets the panel's width
+    #       (750, x 30-780) and the 66 above that line (y -18 to 48); patch
+    #       12 refits it there.
+    Patch(MERC_CAMP,
+          "\tself.note:setColor(g_colorManager.C3_WHITE);\n",
+          "\tself.note:setColor(g_colorManager.C3_WHITE);\n"
+          "\t-- LOA private server (W-14): the note ends above the gold line.\n"
+          f'\tif not g_lan:getTxt("p00104"):find({_CJK}) then\n'
+          "\t\tself.note:setDimensions(CCSizeMake(750, 66)); self.note:setPosition(ccp(405, 15)); "
+          'self.note:setString(g_lan:getTxt("p00104"))\n'
+          "\tend\n"),
+    # W-15. Academy building panel (T-150): the white description and the
+    #       orange tips are centred on y 160 and 50 of the 280-high panel
+    #       with no height, so six English lines each ran over each other
+    #       and below the panel. Each gets its half: the description 140 to
+    #       270, the tips 7 to 137; patch 12 fits the text there.
+    Patch(ACADEMY,
+          "ccp(labelBgSize.width/2, 160), cc.size(labelBgSize.width - 16, 0)",
+          "ccp(labelBgSize.width/2, 205), cc.size(labelBgSize.width - 16, 130)"),
+    Patch(ACADEMY,
+          "ccp(labelBgSize.width/2, 50), cc.size(labelBgSize.width - 16, 0)",
+          "ccp(labelBgSize.width/2, 72), cc.size(labelBgSize.width - 16, 130)"),
+    # W-16. Leaderboard footer (T-160, T-161): "Total Power: N" / "My Stage:
+    #       ..." is centred on the middle and "My Ranking: N" 200 right of
+    #       it ("40My1Ranking"). The first now ends 90 right of the middle
+    #       and the second starts 110 right of it.
+    Patch(RANKING,
+          "\tself.bottomTopTxt:setPosition(ccp(bgSize.width/2+200,50));\n",
+          "\tself.bottomTopTxt:setPosition(ccp(bgSize.width/2+200,50));\n"
+          "\t-- LOA private server (W-16): the two footer texts meet, never overlap.\n"
+          "\tself.bottomAmountTxt:setAnchorPoint(ccp(1, 0.5)); "
+          "self.bottomAmountTxt:setPositionX(bgSize.width/2 + 90)\n"
+          "\tself.bottomTopTxt:setAnchorPoint(ccp(0, 0.5)); "
+          "self.bottomTopTxt:setPositionX(bgSize.width/2 + 110)\n"),
+    # W-17. Card Master Summon tab (T-189): each pack's description (name,
+    #       possible draws) is centred on y 10 with no height and its
+    #       "Points per attempt" on y -90; the description wrapped to six
+    #       lines and ran into the points line. The description gets y -45
+    #       to 105 (below the "Choose a card pack" title at 130) and the
+    #       points line y -125 to -55; patch 12 fits both.
+    *[Patch(CARD_MASTER, f"ccp({x},10), cc.size(200,0)", f"ccp({x},30), cc.size(200,150)")
+      for x in (-405, 225)],
+    *[Patch(CARD_MASTER, f"ccp({x},-90), cc.size(200,0)", f"ccp({x},-90), cc.size(200,70)")
+      for x in (-405, 225)],
+    # W-18. Card Master points header (T-190): "Current Points:" starts at
+    #       x -490 and the points bar from -340 covered its end. Scaled to
+    #       at most 140 wide (当前积分： is 120).
+    Patch(CARD_MASTER,
+          "\ttitleLabel:setColor(g_colorManager.C3_YELLOW)\n",
+          "\ttitleLabel:setColor(g_colorManager.C3_YELLOW)\n"
+          "\tlocal loaW = titleLabel:getContentSize().width -- LOA private server (W-18)\n"
+          "\tif loaW > 140 then titleLabel:setScale(140 / loaW) end\n"),
+    # W-19. Card Master event dates (T-188): getFullTimeStr, used only by
+    #       CardExchangePanel:125-126, wrote "2026-12-14 5:00:00"; the
+    #       owner's rule is dd-mm-yyyy HH:MM:SS.
+    Patch(MM_TOOLS,
+          '    return string.format("%d-%d-%d %d:%02d:%02d",date.year,date.month,date.day,'
+          "date.hour,date.min,date.sec);\n",
+          '    return string.format("%02d-%02d-%04d %02d:%02d:%02d",date.day,date.month,date.year,'
+          "date.hour,date.min,date.sec);\n"),
+    # W-20. Angel Card Flip countdown (T-195): "Countdown" starts at x 90 and
+    #       the time at a fixed 165 ("Count19\\Hour"). The time starts 8 after
+    #       the title and gets a one-line box up to the title plate (x 495),
+    #       which patch 12's Label hook shrinks the time into.
+    Patch(CARD_FLIP,
+          "\tself.cdTime:setPosition(ccp(165,size.height-145))\n",
+          "\tself.cdTime:setPosition(ccp(165,size.height-145))\n"
+          "\t-- LOA private server (W-20): the time starts after \"Countdown\".\n"
+          '\tlocal loaT = g_lan:getTxt("ad2_rightBottom_timedown")\n'
+          f"\tif not loaT:find({_CJK}) then\n"
+          "\t\tlocal x = math.max(165, 90 + " + _W.format(s="loaT", n=22) + " + 8)\n"
+          "\t\tself.cdTime:setPositionX(x); self.cdTime:setTextAreaSize(cc.size(495 - x, 30))\n"
+          "\tend\n"),
+    # W-21. Angel Card Flip bonus plate (T-196): "Next reward doubled" from
+    #       x 180 ran past the gift plate (to about 345) into "Prize
+    #       Preview". Scaled to at most 165 wide.
+    Patch(CARD_FLIP,
+          "\ttitle1:setPosition(ccp(180,105))\n",
+          "\ttitle1:setPosition(ccp(180,105))\n"
+          "\tlocal loaW = title1:getContentSize().width -- LOA private server (W-21)\n"
+          f"\tif loaW > 165 and not title1:getString():find({_CJK}) then title1:setScale(165 / loaW) end\n"),
+    # W-22. Angel Card Flip cost row (T-196): "Card Flip Tickets:" from x 230
+    #       ran under the ticket icon at a fixed 380 ("Card Flip T[icon]:0").
+    #       Scaled to at most 130 wide, so it ends where the icon starts.
+    Patch(CARD_FLIP,
+          "\ttitle2:setPosition(ccp(230,55))\n",
+          "\ttitle2:setPosition(ccp(230,55))\n"
+          "\tlocal loaW = title2:getContentSize().width -- LOA private server (W-22)\n"
+          f"\tif loaW > 130 and not title2:getString():find({_CJK}) then title2:setScale(130 / loaW) end\n"),
+    # W-23. Angel Card Flip prize row (T-196): "Prize Preview:" starts at the
+    #       row's x 0 and the first prize icon about 102 right of it covered
+    #       "...view:". The label wraps into 100 wide (two lines, hanging from
+    #       its top as stock).
+    Patch(CARD_FLIP_BOTTOM,
+          "\ttitle5:setPosition(ccp(0,60))\n",
+          "\ttitle5:setPosition(ccp(0,60))\n"
+          f"\tif not title5:getString():find({_CJK}) then -- LOA private server (W-23)\n"
+          '\t\ttitle5:setDimensions(CCSize(100, 0)); title5:setString(g_lan:getTxt("h20051"))\n'
+          "\tend\n"),
+    # W-24. Tutorial battle "Skip>>" (T-235) sits at a fixed x 1140, right of
+    #       the timer panel only on a 1200-wide scene (timer at sceneWidth -
+    #       220, BattleUI.lua:183-187); on wider scenes the timer moved under
+    #       it ("Skip>02:25"). It keeps the stock distance to the timer (160).
+    Patch(GUIDE_BATTLE,
+          "    self.passBtn:setPosition(ccp(1140,g_gameManager.sceneHeight-40));\n",
+          "    -- LOA private server (W-24): right of the timer at any scene width.\n"
+          "    local loaX = (battleUI and battleUI.timePanel) and "
+          "battleUI.timePanel:getPositionX() + 160 or 1140\n"
+          "    self.passBtn:setPosition(ccp(loaX,g_gameManager.sceneHeight-40));\n"),
+    # W-25. Guild map notice board (T-123): the bubble shows the notice 300
+    #       wide at 26 and grows upwards from the board; the English default
+    #       notice (x04021, 97 characters) took six lines and ran off the
+    #       top of the screen. Notices longer than 60 bytes use 20.
+    Patch(GUILD_NOTICE,
+          "\tlist[1]={ type = \"text\",  text = anouncement,width=300, fontSize = 26, "
+          "color = g_colorManager.C3_WHITE }\n",
+          "\tlist[1]={ type = \"text\",  text = anouncement,width=300, "
+          "fontSize = (#anouncement > 60 and 20 or 26), "
+          "color = g_colorManager.C3_WHITE } -- LOA private server (W-25)\n"),
 )
