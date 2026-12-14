@@ -49,6 +49,7 @@ TOUCHED = (
     "scripts/app/game/view/ui/recharge/RechargePage.lua",
     "scripts/app/game/view/ui/OpenFundUI.lua",
     "scripts/app/game/framework/components/button/MMSButton.lua",
+    "scripts/app/game/view/scenes/battleScene/BattleHeroItem.lua",
 )
 
 
@@ -1329,5 +1330,107 @@ for _, sec in ipairs({{1796619600, 1800905400, 1772323500}}) do io.write(t:getTi
     assert out == "07-12 05:00; 25-01 19:30; 01-03 00:05; "
 
 
-def test_patch_count_is_63() -> None:
-    assert len(PATCHES) == 63
+HERO_ITEM = "scripts/app/game/view/scenes/battleScene/BattleHeroItem.lua"
+SUPPORT_CARD = (
+    "    elseif data:getIntValue(BattleDefine.serverType)==3 and\n"
+    "        g_dataManager:getHeroPrototypeByHeroAndQuality(\n"
+    "            data:getValue(BattleDefine.entry),data:getValue(BattleDefine.quality))==nil then\n"
+)
+
+
+def test_patch53_support_unit_card_branch_sits_after_the_stock_npc_branch(
+    assets: Path,
+) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    raw = (assets / HERO_ITEM).read_bytes()
+    # the stock file is CRLF and stays CRLF
+    assert raw.count(b"\n") == raw.count(b"\r\n")
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    assert text.count(SUPPORT_CARD) == 1
+    branch = text.index(SUPPORT_CARD)
+    assert text.index("    if data.isNpc==true then\n") < branch
+    assert branch < text.index("    self.item=MMHeroItem.new(heroInfo)\n")
+    assert "heroInfo=tostring(data:getValue(BattleDefine.hero_entry))\n" in text[branch:]
+    # every name the branch reads exists in stock
+    define = (STOCK_SCRIPTS / "app/game/view/scenes/battleScene/logic/BattleDefine.lua").read_text(
+        encoding="utf-8")
+    assert 'BattleDefine.serverType                   ="serverType"' in define
+    assert 'BattleDefine.hero_entry                   ="base_entry"' in define
+    dm = (STOCK_SCRIPTS / "app/game/manager/DataManager.lua").read_text(encoding="utf-8")
+    assert "function DataManager:getHeroPrototypeByHeroAndQuality(hero,quality)" in dm
+
+
+def test_patch53_support_unit_gets_its_npc_card_and_taps_cast(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+g_require_scene, g_require_components, g_require_type = "scene.", "components.", "type."
+g_load_assets, kCCTouchesAllAtOnce = "", 0
+function handler(o, f) return function(...) return f(o, ...) end end
+local function obj() return setmetatable({{}}, {{__index = function() return noop end}}) end
+display = {{newNode = function()
+    local n = obj()
+    n.mmAddTouchEventListener = function(self, f) self.touch = f end
+    return n
+end}}
+CCSprite = {{create = function() return obj() end}}
+local bar = {{new = function()
+    local b = obj(); b.getContentSize = function() return {{width = 100, height = 10}} end; return b
+end}}
+CARDS = {{}}
+LOADED["MMHeroItem"] = {{new = function(info)
+    CARDS[#CARDS + 1] = info
+    local i = obj(); i.getContentSize = function() return {{width = 120, height = 120}} end; return i
+end}}
+LOADED["MMProcessBar2"] = bar
+LOADED["MMPropertyNode"] = setmetatable({{}}, {{__index = function() return noop end}})
+LOADED["BattleDefine"] = {{entry = "entry", star = "star", quality = "quality", model = "model",
+    hire = "hire", serverType = "serverType", hero_entry = "base_entry",
+    UNIT_ATTR_ENERGY = "energy"}}
+-- hero_quality: hero 100000 at quality 10 has a prototype; npc 1103009 is no hero's
+g_dataManager = {{getHeroPrototypeByHeroAndQuality = function(_, hero, quality)
+    if toint(hero) == 100000 and toint(quality) == 10 then return 1100000 end
+    return nil
+end}}
+CASTS = {{}}
+local scene = {{isFighting = true,
+    typeFactory = {{canManual = function() return true end}},
+    battleEngine = {{battle = {{done = false,
+        manualSi = function(_, unit, si) CASTS[#CASTS + 1] = unit.name .. ":" .. si.entry end}}}}}}
+local function unit(name, vals, isNpc)
+    local u = {{name = name, isNpc = isNpc, keyValueList = vals,
+        spells = {{{{entry = vals.spell, energy = 1000}}}}}}
+    u.getValue = function(self, k) return self.keyValueList[k] end
+    u.getIntValue = function(self, k) return toint(self.keyValueList[k]) end
+    u.getValueByType = function(self, k) return self.keyValueList[k] end
+    u.died = function() return false end
+    u.IsControlled = function() return false end
+    u.IsConfused = function() return false end
+    return u
+end
+local Item = loadfile("{lua_path(assets / HERO_ITEM)}")()
+-- patch 11's support unit: type 3, refer and entry 1103009, star/quality from the server
+local support = Item.new(unit("support", {{serverType = 3, entry = 1103009, base_entry = 1103009,
+    star = 1, quality = 10, model = 0, energy = 1000, spell = 3110001}}), scene)
+-- a line-up hero (server type 0) and a type-3 unit stock already draws
+Item.new(unit("knight", {{serverType = 0, entry = 100000, base_entry = 1100000,
+    star = 1, quality = 10, model = 0, energy = 1000, spell = 1000001}}), scene)
+Item.new(unit("drawn3", {{serverType = 3, entry = 100000, base_entry = 1100000,
+    star = 2, quality = 10, model = 0, energy = 0, spell = 1000001}}), scene)
+-- stock's own npc branch
+Item.new(unit("npc", {{entry = 2000001, base_entry = 2000001, energy = 0, spell = 1}}, true), scene)
+for _, c in ipairs(CARDS) do
+    if type(c) == "table" then io.write("{{", c.entry, ",", c.star, ",", c.quality, "}} ")
+    else io.write(type(c), ":", c, " ") end
+end
+-- tapping the support card queues its own ultimate, like a line-up card
+support.container.touch("ended")
+io.write(table.concat(CASTS, ","))
+""")
+    # stock built {1103009,1,10} for the support unit, which MMHeroItem cannot
+    # find in hero_quality, so it drew nothing
+    assert out == ("string:1103009 {100000,1,10} {100000,2,10} string:2000001 "
+                   "support:3110001")
+
+
+def test_patch_count_is_64() -> None:
+    assert len(PATCHES) == 64

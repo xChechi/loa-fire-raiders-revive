@@ -1097,6 +1097,27 @@ PATCHES: tuple[Patch, ...] = (
           'g_lan:getTxt("c00174") .. tempHour .. ":" .. tempMin;\n',
           '    local reMsg = string.format("%02d-%02d", toint(tempDay), toint(tempMonth)) .. " " .. '
           'tempHour .. ":" .. tempMin;\n'),
+    # 53. BattleHeroItem:initDisplay (:183-194) hands MMHeroItem
+    #     {entry, star, quality, model}, and MMHeroItem:init draws a card only
+    #     when hero_quality has a prototype for (entry, quality)
+    #     (MMHeroItem.lua:97-102). Patch 11's support unit is npc_info 1103009,
+    #     which no hero_quality row names, so initByServerFightHero leaves
+    #     entry = refer (BattleUnit.lua:3951-3956) and the HUD showed its bars
+    #     over an empty card. Such a type-3 unit now gets the card by its
+    #     npc_info id, the branch stock already uses for isNpc units, so the
+    #     head icon, quality and star come from that row. The tap listener on
+    #     the card's container (:201-204) is stock and sized to the drawn
+    #     card. Every unit stock could draw keeps its card.
+    Patch("scripts/app/game/view/scenes/battleScene/BattleHeroItem.lua",
+          "    if data.isNpc==true then\n"
+          "        heroInfo=tostring(data:getValue(BattleDefine.entry))\n",
+          "    if data.isNpc==true then\n"
+          "        heroInfo=tostring(data:getValue(BattleDefine.entry))\n"
+          "    elseif data:getIntValue(BattleDefine.serverType)==3 and\n"
+          "        g_dataManager:getHeroPrototypeByHeroAndQuality(\n"
+          "            data:getValue(BattleDefine.entry),data:getValue(BattleDefine.quality))==nil then\n"
+          "        -- LOA private server (patch 53): the newbie support hero's card.\n"
+          "        heroInfo=tostring(data:getValue(BattleDefine.hero_entry))\n"),
 )
 
 COPY_DIRS = ("res", "scripts", "fonts")
