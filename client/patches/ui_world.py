@@ -561,4 +561,18 @@ PATCHES: tuple[Patch, ...] = (
     *[_cap(UI + f"{f}.lua", "  bg:addNode(self.FinishTip);\n",
            "self.FinishTip", "self.bg_rect:getContentSize().width - 40", "W-41", indent="  ")
       for f in ("DigUI", "StrengthUI")],
+    # W-42. Hall of Merit hint (T-137): f00137 is centred on its tip plate
+    #       at 22 and ran past both plate edges over "Commoner" / "Knight
+    #       1-Star". At most the plate less 30.
+    _cap(UI + "sociaty/SociatyBanneretUI.lua",
+         "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
+         "self.tipBg:getContentSize().height/2))\n",
+         "self.tipTxt", "self.tipBg:getContentSize().width - 30", "W-42"),
+    # W-43. Event exchange rows (T-181): "Exchanges Left\nN/M" is centred
+    #       on the red box at 22, sized for the four-glyph Chinese (88
+    #       wide). At most 110; both wonderful-activity versions.
+    *[_cap(UI + f"{d}/WonderfulActRewardRender.lua",
+           "\tself.progressTfd:setAnchorPoint(ccp(0.5, 0.5));\n", "self.progressTfd", "110",
+           "W-43", indent="\t")
+      for d in ("wonderfulactivity2", "wonderfulactivity3")],
 )
