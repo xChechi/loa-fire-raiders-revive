@@ -7,7 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
-from server import db
+from server import db, safety
 from server.config import Config
 from server.modules import (
     activity, angel, angeladvance, angelglory, angeltrial, arena, artifact, awaken,
@@ -167,6 +167,31 @@ def build_handlers(registry: Registry, settings) -> dict:
     return handlers
 
 
+def start_safety(path: Path, settings) -> tuple[safety.Options, logging.Handler | None]:
+    """S-401: open the log file, then copy player.db before build_handlers
+    opens it for play (no copy when there is no database yet)."""
+    opts = safety.load_options(path)
+    handler = safety.add_file_log(opts.log_file) if opts.log_file else None
+    if handler is not None:
+        log.info("logging to %s as well as stderr", opts.log_file)
+    if safety.backup_db(settings.db_path, opts.backup_dir, opts.keep) is None:
+        log.info("no %s yet, nothing to back up", settings.db_path)
+    return opts, handler
+
+
+async def serve_with_backups(server: Server, settings, opts: safety.Options) -> None:
+    """serve_and_announce plus a backup every opts.every_hours (0 = none)."""
+    task = None
+    if opts.every_hours > 0:
+        task = asyncio.create_task(safety.periodic_backups(
+            settings.db_path, opts.backup_dir, opts.keep, opts.every_hours * 3600))
+    try:
+        await serve_and_announce(server, settings)
+    finally:
+        if task is not None:
+            task.cancel()
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -174,12 +199,13 @@ def main(argv: list[str] | None = None) -> int:
         datefmt="%d-%m-%Y %H:%M:%S",
     )
     settings = load(Path("settings.toml"))
+    opts, _ = start_safety(Path("settings.toml"), settings)
     registry = Registry.load(settings.stock_dir)
     server = Server(
         registry, settings, build_handlers(registry, settings), bind_host=settings.bind
     )
     try:
-        asyncio.run(serve_and_announce(server, settings))
+        asyncio.run(serve_with_backups(server, settings, opts))
     except KeyboardInterrupt:
         pass
     return 0

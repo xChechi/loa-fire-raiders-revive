@@ -25,3 +25,18 @@ username = "stefan"
 # 14302: the highest id in res/data/split/new_player_guide_info.db with
 # is_over = 1 (191 rows, ids 10000 to 14304, verified 20-10-2026).
 guide_id = 0
+
+[backup]
+# Copies of db_path, taken at every server start (before the game opens the
+# database) and every_hours while it runs, with sqlite's online backup API.
+# Names are player-YYYY-MM-DD-HHMM.db; only the newest `keep` of those are kept.
+# Other files in the folder (a world moved aside by play.ps1 -FreshWorld) are
+# never deleted. every_hours = 0 turns the in-play copy off.
+dir = "data/backups"
+keep = 20
+every_hours = 24
+
+[log]
+# The server log goes here as well as to the console. {date} is the start day
+# (YYYY-MM-DD); the newest 30 such files are kept. file = "" for console only.
+file = "data/logs/server-{date}.log"
