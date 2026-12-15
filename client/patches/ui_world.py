@@ -577,16 +577,26 @@ PATCHES: tuple[Patch, ...] = (
     #       with the outline). The box is the plate's own height, 56
     #       (ui/sociaty/tipBg.png is 728 x 56), above the one-line limit at
     #       22, so each tip wraps on spaces at its best size.
+    #       Run 40 (W3-2, N40-05, frame `g-merit-tip3`): the plate's visible
+    #       cyan strip is only about 40 high (y 205-245 of the frame), and
+    #       f00137 took three lines at 13, the third below the strip. The
+    #       box is now the strip, 40 high, and as wide as the room between
+    #       the names allows (text centred on x 600, "Commoner" ends at 293,
+    #       "Knight 1-Star" starts at 851: at most 480), with a base size of
+    #       14 so patch 12 wraps (40 is over 1.8 lines at 14) and shrinks
+    #       until the block fits 40: f00137 on two lines at 12-13, the
+    #       shorter tips on one or two.
     Patch(UI + "sociaty/SociatyBanneretUI.lua",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n"
           f'    if not g_lan:getTxt("f00137"):find({_CJK}) then -- LOA private server (W-42)\n'
-          "        self.tipTxt:setDimensions(CCSize(math.max(200, "
-          "self.tipBg:getContentSize().width - 340), 56))\n"
+          "        self.tipTxt:setDimensions(CCSize(math.max(200, math.min(480, "
+          "self.tipBg:getContentSize().width - 248)), 40))\n"
           "        self.tipTxt:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
           "        self.tipTxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "        self.tipTxt:setFontSize(14)\n"
           '        self.tipTxt:setString(g_lan:getTxt("f00137"))\n'
           "    end\n"),
     # W-43. Event exchange rows (T-181): "Exchanges Left\nN/M" is centred
@@ -992,4 +1002,42 @@ PATCHES: tuple[Patch, ...] = (
           "kCCTextAlignmentLeft)\n",
           '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,34), '
           "kCCTextAlignmentLeft) -- LOA private server (W-77)\n"),
+    # W-78. Guild Vault Chapter Chest (run 40 N40-01, frame `g-vchest`):
+    #       the countdown ends at centerX - 75 with x10011 "until reset"
+    #       after it, and the chest status (x10014 "Claimable after
+    #       clearing", 22) is centred on centerX + 110; in English the
+    #       title ran to x 685 of the frame and the status started at 605.
+    #       The countdown now ends where "until reset" plus a 16 gap still
+    #       ends before the widest status starts: centerX + 110 - (status
+    #       width / 2) - 16 - (title width), measured the way patches 12 and
+    #       51 measure (about centerX - 181, so the line reads 347-584 and
+    #       the status 600-900). Chinese keeps centerX - 75.
+    Patch(UI + "GVEChapterAwardUI.lua",
+          '    self.cdLabel=g_cocoGUI_creator:add_txt(24, "00:00:00", centerX-75, centerY+205, \n',
+          '    local loaCdX = centerX-75 -- LOA private server (W-78)\n'
+          '    local loaT, loaS = g_lan:getTxt("x10011"), g_lan:getTxt("x10014")\n'
+          f"    if not loaT:find({_CJK}) then\n"
+          "        loaCdX = math.min(loaCdX, centerX + 110 - ("
+          + _W.format(s="loaS", n=22) + ") / 2 - 16 - (" + _W.format(s="loaT", n=24) + "))\n"
+          "    end\n"
+          '    self.cdLabel=g_cocoGUI_creator:add_txt(24, "00:00:00", loaCdX, centerY+205, \n'),
+    # W-79. Peak finals / group stage function buttons (run 40 N40-09,
+    #       frame `peak-recap`): the captions are one line at 28 under
+    #       buttons 155 apart, so "Chest Preview" (773-1000 of the frame)
+    #       nearly met "Shop" (1015-1085). A caption wider than 146 wraps
+    #       on spaces in a 146-wide box hanging from 36 under the button
+    #       (fitted to 70 high, drawn in 84), its first line where the
+    #       one-line captions sit; the others are unchanged.
+    *[Patch(UI + f"crossServerPVP/{d}.lua",
+            "\t\ttempLabel:setPosition(ccp(pos.x,pos.y - 55))\n",
+            "\t\ttempLabel:setPosition(ccp(pos.x,pos.y - 55))\n"
+            f"\t\tif not showName:find({_CJK}) and tempLabel:getContentSize().width > 146 then "
+            "-- LOA private server (W-79)\n"
+            "\t\t\ttempLabel:setDimensions(CCSize(146, 70))\n"
+            "\t\t\ttempLabel:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
+            "\t\t\ttempLabel:setString(showName)\n"
+            "\t\t\ttempLabel:setDimensions(CCSize(146, 84))\n"
+            "\t\t\ttempLabel:setAnchorPoint(ccp(0.5, 1)); tempLabel:setPositionY(pos.y - 36)\n"
+            "\t\tend\n")
+      for d in ("panelFinals/CSPVPFinals", "panelFalfMatch/CSPVPFalfMatch")],
 )
