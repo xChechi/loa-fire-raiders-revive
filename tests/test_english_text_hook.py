@@ -233,3 +233,29 @@ def test_a_one_line_box_that_fits_at_a_smaller_size_stays_one_line():
     )
     # 180 at 40 onto 172 -> floor(40 * 172 / 180) = 38, one line
     assert out == "38 aaaa bbbb"
+
+
+def test_a_label_given_a_new_font_size_is_drawn_at_it():
+    # run 39 `story10`: G-20 lowers the speaker name's size with setFontSize
+    # after setText; the engine kept drawing the old size.
+    out = run(
+        "local l = Label:create()\n"
+        'l:setText("Princess")\n'
+        "l:setFontSize(32)\n"
+        "l:setTextAreaSize({width = 320, height = 56})\n"
+        "l:setFontSize(26)\n"
+        "io.write(l.drawn.fs, ' ', l.drawn.text)",
+        LAZY_ENGINE,
+    )
+    assert out == "26 Princess"
+
+
+def test_a_label_without_an_area_is_drawn_at_its_new_size_too():
+    out = run(
+        "local l = Label:create()\n"
+        'l:setText("Princess")\n'
+        "l:setFontSize(26)\n"
+        "io.write(l.drawn.fs, ' ', l.drawn.text)",
+        LAZY_ENGINE,
+    )
+    assert out == "26 Princess"

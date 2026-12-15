@@ -322,9 +322,15 @@ do
         end
         Label.setFontSize = function(self, size)
             local i = get(self)
-            i.size, i.cur = size, size
+            i.size = size
+            -- As in apply: a size change alone is not drawn (run 39 story10,
+            -- the guide speaker name), so the text is drawn again.
+            if type(i.text) == "string" and i.w then i.cur = nil; return apply(self) end
+            i.cur = size
             rawSetFS(self, size)
-            if type(i.text) == "string" and i.w then apply(self) end
+            if type(i.text) == "string" and i.text ~= "" then
+                rawSetText(self, ""); rawSetText(self, i.text)
+            end
         end
     end
 end
