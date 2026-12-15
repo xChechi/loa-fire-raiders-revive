@@ -417,3 +417,23 @@ def test_h16_ascension_note_wraps_and_fits_above_the_screen_edge(assets: Path) -
     assert (fs, lines) == (20, 2) and widest <= 0.86 * 900
     scale = min(1, 44 / (lines * fs * 1.375))
     assert scale * fs >= 15       # about 16 as drawn
+
+
+def test_h24_h25_divine_soul_button_and_captions(assets: Path) -> None:
+    assert "\tbtnPanel:setPosition(ccp(290,105))\n" in patched(assets, ui_heroes.PRAY)
+    fit = ("local loaW = self.soul_name:getContentSize().width + 2 * #name; "
+           "self.soul_name:setScale(loaW > self.cellSize.width - 12 and "
+           "(self.cellSize.width - 12) / loaW or 1)")
+    assert fit in patched(assets, ui_heroes.SOUL_ITEM)
+    out = run_lua(LABEL + """
+local self = {cellSize = {width = 115, height = 115}}
+for _, name in ipairs({"EXP Pool", "M.DEF Soul", "Hit"}) do
+    self.soul_name = newLabel(name, 24)
+""" + fit + """
+    local a, b = edges(self.soul_name)
+    io.write(string.format("%.2f ", (b - a) + 2 * #name * self.soul_name.sc))
+end
+""")
+    widths = [float(v) for v in out.split()]
+    # drawn widths, stroke included: 6 free on each side of the 115 cell
+    assert widths[0] <= 103.01 and widths[1] <= 103.01 and widths[2] < 103

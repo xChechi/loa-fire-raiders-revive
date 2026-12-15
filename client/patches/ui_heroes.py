@@ -408,17 +408,23 @@ PATCHES: tuple[Patch, ...] = (
     #     of the tower row, the height of the fifth tower's name (tower at x
     #     405, name 80 below it); the English name ("... God's Blessing",
     #     about 325 wide) reaches x 242, under the button. The button moves
-    #     50 up, between the fourth and fifth towers, clear of the name.
+    #     50 up, between the fourth and fifth towers, clear of the name. Run
+    #     38b still showed the button's corner touching the start of the red
+    #     name; it goes 15 higher (y 105), a 30-unit gap above the name.
     Patch(PRAY,
           "\tbtnPanel:setPosition(ccp(290,40))\n",
-          "\tbtnPanel:setPosition(ccp(290,90))\n"),
+          "\tbtnPanel:setPosition(ccp(290,105))\n"),
     # H-25 (T-228). HeroUnEquippedSoulItem: the soul captions under the
     #     icons have no box and ran into each other ("EXP PoolHit SoulM.DEF
-    #     Soul"); scaled to the cell width less 4.
+    #     Soul"). Scaled to the 115 cell less 12, counting the stroke (2 per
+    #     glyph, which the label's own width leaves out): at "cell less 4"
+    #     without it, run 38b still showed "EXP Pool" and "Hit Soul" glued.
     Patch(SOUL_ITEM,
           "\t\tself.soul_name:setString(name)\n",
           "\t\tself.soul_name:setString(name)\n"
-          "\t\t" + _fit("self.soul_name", "(self.cellSize.width - 4)") + "\n"),
+          "\t\tlocal loaW = self.soul_name:getContentSize().width + 2 * #name; "
+          "self.soul_name:setScale(loaW > self.cellSize.width - 12 and "
+          "(self.cellSize.width - 12) / loaW or 1) -- LOA private server (H-25)\n"),
     # H-26 (T-041, T-022 "1 Rebirths"). The rebirth count is written as the
     #     number followed by h07008 (" Rebirths"), one key for every count, so
     #     the wording cannot give "1 Rebirth". A count of 1 now takes the word
