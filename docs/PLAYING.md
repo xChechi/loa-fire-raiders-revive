@@ -38,7 +38,7 @@ The counts and folders are in `settings.toml` under `[backup]` and `[log]`.
 powershell -ExecutionPolicy Bypass -File tools\play.ps1 -FreshWorld
 ```
 
-It asks you to type `YES`, moves `data\player.db` to
+It asks you to type `YES` (a piped `YES` works too; `-Yes` skips the question for scripts), moves `data\player.db` to
 `data\backups\player-before-fresh-world-<date>.db` (never deleted automatically) and clears the
 game's data on the emulator. The clear matters: the game remembers things on the device per
 player id (merchant visits, first-time notices, line-ups), and a new world reuses the same id.
