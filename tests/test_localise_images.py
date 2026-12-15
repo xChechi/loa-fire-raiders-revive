@@ -462,7 +462,7 @@ def test_real_name_images_use_the_translated_game_names():
 def test_images_still_chinese_in_run_38b_are_in_the_table():
     entries = {e.path: e for e in load_table()}
     fz = TABLE.read_text(encoding="utf-8").split("final fix wave (fz-text", 1)[1]
-    assert fz.count("[[image]]") == 37
+    assert fz.count("[[image]]") == 39
     # T-039: TrainPanel.lua draws train_speed_up_bg (the _btn_bg entry is unused)
     assert entries["ui/train_speed_up_bg.png"].en == entries["ui/train_speed_up_bg2.png"].en == "Speed Up"
     # T-094: the three Hero Trial cards, names as the cache has them
@@ -484,6 +484,9 @@ def test_images_still_chinese_in_run_38b_are_in_the_table():
     assert entries["ui/groupinfo/icon/10400.png"].en == "Gift Code"
     # T-169: the Top-Up Item plaque
     assert entries["img/icon/item/30000160.png"].en == "LoA"
+    # leftovers found in the topArena folder
+    assert entries["ui/topArena/quxiao.png"].en == entries["ui/btn_cancel.png"].en == "Cancel"
+    assert entries["ui/topArena/averageIcon.png"].en == "Avg. Power:"
 
 
 def test_city_activity_captions_share_one_size_cap():

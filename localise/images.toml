@@ -3832,3 +3832,32 @@ outline = "#6a3000"
 stroke = 0.1
 max_size = 17
 rotate = -8
+
+[[image]]
+# Line-up "cancel team change" button (highArena/ClashPanel.lua:586,
+# crossServerArena/CrossServerDefendPanel.lua:213, CrossServerStandToPanel.lua:314):
+# white type on the red pill.
+preset = "screen_plate"
+path = "ui/topArena/quxiao.png"
+zh = "取消"
+en = "Cancel"
+grow = 3
+halo = 4
+erase = [46, 22, 104, 54]
+text = [36, 22, 114, 54]
+fill = ["#ffffff", "#f4e8e8"]
+outline = "#4a0a10"
+stroke = 0.14
+max_size = 24
+
+[[image]]
+# Average team power label (topArena; its only Lua use, CrossServerDefendPanel.lua:103,
+# is commented out in the stock), gold type alone on the canvas.
+preset = "screen_text"
+path = "ui/topArena/averageIcon.png"
+zh = "平均战力:"
+en = "Avg. Power:"
+text = [0, 1, 200, 31]
+fill = ["#fff27a", "#ffc020"]
+outline = "#7a1a00"
+stroke = 0.14
