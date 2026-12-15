@@ -3,6 +3,7 @@
 The table checks against .stock skip when the stock client is not extracted.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from localise.images import (
     _block,
     _stroke,
     build,
+    draw_text,
     inpaint,
     layout,
     load_table,
@@ -557,3 +559,44 @@ def test_round_two_images_of_run_39_are_in_the_table():
     assert sign.text[2] <= 102
     # N39-11: on one line the space vanished at 16 px ("NotReached")
     assert entries["ui/coin_try_award_notget.png"].en.split("\n") == ["Not", "Reached"]
+
+
+# --- round 3 (run 40, 15-12-2026) -------------------------------------------------------
+
+
+def _widest_inner_gap(img: Image.Image) -> int:
+    """Widest run of empty columns between the first and the last inked column."""
+    ink = (np.asarray(img)[..., 3] > 0).any(axis=0)
+    cols = np.nonzero(ink)[0]
+    run = best = 0
+    for c in range(cols[0], cols[-1] + 1):
+        run = 0 if ink[c] else run + 1
+        best = max(best, run)
+    return best
+
+
+def test_supersample_keeps_small_words_evenly_spaced():
+    # N40-10: at 17 px the hinted advances left "Merchan t" with a hole before
+    # the t; drawn 4x larger and scaled down, no gap is wider than one column.
+    e = Entry(path="x.png", zh="字", en="Merchant", group="g", mode="clear", mask="all",
+              lines=1, max_size=17, stroke=0, fill=["#ffffff", "#ffffff"], outline="#000000")
+    blank = Image.new("RGBA", (120, 30))
+    plain = draw_text(blank, e, {}, (0, 0, 120, 30))
+    fine = draw_text(blank, replace(e, supersample=4), {}, (0, 0, 120, 30))
+    assert _widest_inner_gap(plain) >= 2
+    assert _widest_inner_gap(fine) <= 1
+
+
+def test_mystic_merchant_sign_is_drawn_supersampled():
+    e = {x.path: x for x in load_table()}["ui/mysteryisComeIcon.png"]
+    assert e.supersample == 4
+
+
+@pytest.mark.skipif(not (STOCK / STOCK_ASSETS).is_dir(), reason=".stock not extracted")
+def test_mystic_merchant_sign_keeps_the_area_outside_the_plank_transparent():
+    # N40-10: erase boxes over the rim pulled the transparent outside into the
+    # plank; every pixel that is transparent in the stock stays transparent.
+    e = {x.path: x for x in load_table()}["ui/mysteryisComeIcon.png"]
+    a = np.asarray(Image.open(STOCK / STOCK_ASSETS / e.path).convert("RGBA"))
+    m = text_mask(a, e)
+    assert not (m & (a[..., 3] < 250)).any()

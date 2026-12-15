@@ -95,6 +95,9 @@ class Entry:
     rotate: int = 0  # degrees counter-clockwise (vertical labels)
     smooth: int = 40  # smoothing passes of the inpaint fill
     logo: list[int] | None = None  # font size per line: draw a logo, not a label
+    # Draw the text this many times larger and scale it down: small sizes keep
+    # even letter gaps (hinted advances left "Merchan t" at 17 px, run 40).
+    supersample: int = 1
     # More English pieces in other places of the same image, each a table
     # with `en` and `text` and optionally its own fill/outline/glow/...
     parts: list[dict] = field(default_factory=list)
@@ -398,10 +401,11 @@ def draw_text(img: Image.Image, e: Entry, style: dict, box) -> Image.Image:
     if e.rotate in (90, 270):
         bw, bh = bh, bw
     lines, size = layout(e.en, e, bw, bh)
-    stroke = _stroke(e, size)
-    f = _font(size)
-    w, h, step = _block(lines, size, stroke)
-    pad = stroke + e.glow_radius * 2 + e.shadow + 4
+    k = max(1, e.supersample)
+    stroke = _stroke(e, size) * k
+    f = _font(size * k)
+    w, h, step = _block(lines, size * k, stroke)
+    pad = stroke + (e.glow_radius * 2 + e.shadow + 4) * k
     cw, ch = w + 2 * pad, h + 2 * pad
     fill_m = Image.new("L", (cw, ch))
     stroke_m = Image.new("L", (cw, ch))
@@ -423,14 +427,14 @@ def draw_text(img: Image.Image, e: Entry, style: dict, box) -> Image.Image:
     layer = Image.new("RGBA", (cw, ch))
     if e.glow:
         gc = _hex(style["glow"] if e.glow == "auto" else e.glow)
-        r = max(1, e.glow_radius or max(2, size // 6))
-        g = stroke_m.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(r))
+        r = max(1, e.glow_radius or max(2, size // 6)) * k
+        g = stroke_m.filter(ImageFilter.MaxFilter(2 * k + 1)).filter(ImageFilter.GaussianBlur(r))
         g = g.point(lambda v: min(255, int(v * 1.6)))
         layer.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (cw, ch), c) for c in gc], g)))
     outline = _hex(e.outline or style["outline"])
     if e.shadow:
         sh = Image.new("L", (cw, ch))
-        sh.paste(stroke_m, (e.shadow, e.shadow))
+        sh.paste(stroke_m, (e.shadow * k, e.shadow * k))
         dark = tuple(int(c * 0.5) for c in outline)
         layer.alpha_composite(Image.merge("RGBA", (*[Image.new("L", (cw, ch), c) for c in dark], sh)))
     if stroke:
@@ -438,6 +442,8 @@ def draw_text(img: Image.Image, e: Entry, style: dict, box) -> Image.Image:
             Image.merge("RGBA", (*[Image.new("L", (cw, ch), c) for c in outline], stroke_m)))
     rgb = Image.fromarray(np.ascontiguousarray(grad).astype(np.uint8), "RGB")
     layer.alpha_composite(Image.merge("RGBA", (*rgb.split(), fill_m)))
+    if k > 1:
+        layer = layer.resize((-(-cw // k), -(-ch // k)), Image.LANCZOS)
     if e.rotate:
         layer = layer.rotate(e.rotate, expand=True, resample=Image.BICUBIC)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2

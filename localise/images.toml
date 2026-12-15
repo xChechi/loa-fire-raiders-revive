@@ -2337,9 +2337,13 @@ mask = "color"
 color = "#301408"
 tol = 65
 grow = 2
-erase = [[20, 48, 70, 90], [55, 30, 95, 72], [85, 22, 125, 60]]
+# The colour mask takes most of the dark plank, so the boxes stay inside its
+# rim: boxes over the rim filled it from the transparent outside (green
+# smudges right of the text, run 40 N40-10).
+erase = [[20, 50, 44, 82], [40, 38, 68, 76], [66, 28, 98, 58], [92, 16, 122, 50]]
 text = [22, 40, 102, 76]
 rotate = 27
+supersample = 4
 fill = ["#ffeab8", "#f0b060"]
 outline = "#3a1404"
 stroke = 0.14
