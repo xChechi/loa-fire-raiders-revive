@@ -446,4 +446,175 @@ PATCHES: tuple[Patch, ...] = (
           "    local VIPtxt = g_cocoGUI_creator:createMMLabel(VIPstr, 24, ccp(VIPtxtPosX,-40), "
           "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)\n"
           "    VIPtxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"),
+    # G-12. VIP weekly pack price row (T-174 "X50[Original Price:]00"): the
+    #       "Now:" group ends where its price text ends, and the "Original
+    #       Price:" label is right-aligned to end at a fixed x -160, so the
+    #       wider English label began left of the end of the new price. The
+    #       two price Labels and "Original Price:" drop their 320 box so
+    #       they measure their own text (both keep their anchor and
+    #       alignment side), and whenever the prices are set the whole
+    #       old-price group (label, icon, price, strike line) moves right by
+    #       what it takes to start 24 after the new price, never left of
+    #       the stock place.
+    Patch(UI + "VIPGiftUI.lua",
+          '    g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
+          "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n",
+          '    local loaDelLine = g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
+          "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n"
+          "    -- LOA private server (G-12): the old-price group follows the new price.\n"
+          "    oldPrice:setTextAreaSize(CCSize(0, 0)); self.newPrice:setTextAreaSize(CCSize(0, 0)); "
+          "self.oldPrice:setTextAreaSize(CCSize(0, 0))\n"
+          "    self.loaOldGroup = {nodes = {oldPrice, oldPriceIcon, self.oldPrice, loaDelLine}, xs = {}}\n"
+          "    for i, n in ipairs(self.loaOldGroup.nodes) do self.loaOldGroup.xs[i] = n:getPositionX() end\n"),
+    Patch(UI + "VIPGiftUI.lua",
+          '\t\tself.oldPrice:setText("X"..priceDes)\n',
+          '\t\tself.oldPrice:setText("X"..priceDes)\n'
+          "\t\tif self.loaOldGroup then\n"
+          "\t\t\tlocal g = self.loaOldGroup\n"
+          "\t\t\tlocal start = g.xs[1] - g.nodes[1]:getContentSize().width\n"
+          "\t\t\tlocal dx = math.max(0, self.newPrice:getPositionX() + "
+          "self.newPrice:getContentSize().width + 24 - start)\n"
+          "\t\t\tfor i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end\n"
+          "\t\tend\n"),
+    # G-13. Angel Assistant gold-trial log (T-177): the last line
+    #       "Obtained (incl. cumulative damage rewards):" and the "You
+    #       challenged today's Gold BOSS N times" line are content nodes
+    #       about 520 wide from x 5 of a 530 cell, cut by the list's edge.
+    #       Each is scaled to at most 515.
+    Patch(UI + "assistant/GoldTryDataCell.lua",
+          "    local node = g_gameUI_Tools:createContentNode(msgTab);\n"
+          "    node:setAnchorPoint(ccp(0, 0));\n",
+          "    local node, loaW = g_gameUI_Tools:createContentNode(msgTab);\n"
+          "    if loaW and loaW > 515 then node:setScale(515 / loaW) end\n"
+          "    node:setAnchorPoint(ccp(0, 0));\n"),
+    Patch(UI + "assistant/GoldTryDataCell.lua",
+          "    posY = node:getPositionY();\n"
+          "    node = g_gameUI_Tools:createContentNode(msgTab);\n",
+          "    posY = node:getPositionY();\n"
+          "    local loaW\n"
+          "    node, loaW = g_gameUI_Tools:createContentNode(msgTab);\n"
+          "    if loaW and loaW > 515 then node:setScale(515 / loaW) end\n"),
+    # G-14. Permanent Privilege Card banner (T-179): the two "Top up ..."
+    #       lines are unbounded labels centred on the banner, about 860
+    #       wide at 24, past both banner ends. For this page (activity
+    #       99999) each is scaled to at most 780; every update starts from
+    #       scale 1, so the other events' pages are as stock.
+    Patch(UI + "wonderfulactivity2/WonderActInfoPanel.lua",
+          "function WonderActInfoPanel:updatePanelData(d)\n",
+          "function WonderActInfoPanel:updatePanelData(d)\n"
+          "\tself.timeTfd:setScale(1); self.infoTfd:setScale(1)\n"),
+    Patch(UI + "wonderfulactivity2/WonderActInfoPanel.lua",
+          "\t\tself.infoTfd:setString(strList[2])\n",
+          "\t\tself.infoTfd:setString(strList[2])\n"
+          "\t\tfor _, t in ipairs({self.timeTfd, self.infoTfd}) do\n"
+          "\t\t\tlocal w = t:getContentSize().width\n"
+          "\t\t\tif w > 780 then t:setScale(780 / w) end\n"
+          "\t\tend\n"),
+    # G-15. Lucky Wheel points chests (T-194): the column has six chest
+    #       buttons; the server sends five boxes (O-W20-4,
+    #       server/modules/turntable.py BOXES), so the sixth showed a chest
+    #       with no points and no box behind it. A chest without a box is
+    #       hidden with its label.
+    Patch(UI + "luckTurntable/LuckyBoxPanel.lua",
+          '\t\t__LogR("luckTurntable no box info>>")\n'
+          "\t\treturn \n"
+          "\tend\n",
+          '\t\t__LogR("luckTurntable no box info>>")\n'
+          "\t\treturn \n"
+          "\tend\n"
+          "\tfor i = 1, #self.btnAry do\n"
+          "\t\tself.btnAry[i]:setVisible(data.boxes[i] ~= nil)\n"
+          "\t\tself.boxScoreAry[i]:setVisible(data.boxes[i] ~= nil)\n"
+          "\tend\n"),
+    # G-16. Push settings rows (T-208 "Claim Stamin[On]", "Stamina fully
+    #       [On]ore[Tutorial]"): each name is one unbounded label from x 0
+    #       and its switch is centred at x 200 (from about 170), the next
+    #       column 276 on. The name gets a 165 x 62 box, centred on the
+    #       switch's line, so patch 12 wraps a long one onto two lines.
+    Patch(UI + "myGroupInfo/GroupInfoSettingRender.lua",
+          '    local stc1 = g_cocoGUI_creator:createMMLabel("", 24, ccp(0, 33), nil, nil, nil, '
+          "ccp(0, 0.5));\n",
+          '    local stc1 = g_cocoGUI_creator:createMMLabel("", 24, ccp(0, 33), CCSize(165, 62), nil, '
+          "nil, ccp(0, 0.5));\n"
+          "    stc1:setVerticalAlignment(kCCVerticalTextAlignmentCenter);\n"),
+    # G-17. Gift Exchange prompt (T-209): d00137 was fitted into 240 x 32,
+    #       which squeezed "Enter redemption code:" to about 18. 320 wide
+    #       (inside the panel, which ends about 315 right of x 200) keeps
+    #       it at 24.
+    Patch(UI + "myGroupInfo/ExchangePanel.lua",
+          'local nameTfd = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00137"), 24, '
+          "ccp(200, inputBg:getPositionY() + 55), CCSizeMake(240, 32), nil, nil, ccp(0, 0));",
+          'local nameTfd = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00137"), 24, '
+          "ccp(200, inputBg:getPositionY() + 55), CCSizeMake(320, 32), nil, nil, ccp(0, 0));"),
+    # G-18. Change Avatar headings and note (T-211). The heading's line
+    #       image is added after the heading and drew over its lower half;
+    #       the heading now draws on top. The hero note is three labels
+    #       ("( When Hero evolves to", " Purple ", "quality or higher to
+    #       unlock )") strung from x 190, about 940 wide on a 795 panel; the
+    #       three are centred on the heading and scaled to at most 740.
+    Patch(UI + "myGroupInfo/GroupInfoHeadRenderPanel.lua",
+          "    bigBg:addChild(title);\n"
+          "    title:setColor(g_colorManager.C3_WHITE);\n",
+          "    bigBg:addChild(title, 1);\n"
+          "    title:setColor(g_colorManager.C3_WHITE);\n"),
+    Patch(UI + "myGroupInfo/GroupInfoHeadRenderPanel.lua",
+          "        bigBg:addChild(title4);\n"
+          "        title4:setColor(g_colorManager.C3_YELLOW);\n",
+          "        bigBg:addChild(title4);\n"
+          "        title4:setColor(g_colorManager.C3_YELLOW);\n"
+          "        local loaParts, loaTotal = {title2, title3, title4}, 0\n"
+          "        for _, t in ipairs(loaParts) do loaTotal = loaTotal + t:getContentSize().width end\n"
+          "        local loaK = math.min(1, 740 / math.max(loaTotal, 1))\n"
+          "        local loaX = title:getPositionX() - loaTotal * loaK / 2\n"
+          "        for _, t in ipairs(loaParts) do\n"
+          "            t:setScale(loaK); t:setPositionX(loaX); loaX = loaX + t:getContentSize().width * loaK\n"
+          "        end\n"),
+    # G-19. Rename prompt (T-212): d00134 was fitted into 240 x 62, three
+    #       lines at about 15. 255 x 90 (the panel ends about 260 right of x
+    #       180; the box grows up from the same bottom) gives about 19.
+    Patch(UI + "myGroupInfo/ChangeNamePanel.lua",
+          'local nameTfd = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00134"), 23, '
+          "ccp(180, inputBg:getPositionY() + 50), CCSizeMake(240, 62), nil, nil, ccp(0, 0));",
+          'local nameTfd = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("d00134"), 23, '
+          "ccp(180, inputBg:getPositionY() + 50), CCSizeMake(255, 90), nil, nil, ccp(0, 0));"),
+    # G-20. Guide speaker name (T-236 "Princess" onto the first hero card):
+    #       the name is left-aligned in a 320 box, starting about 125 left
+    #       of the hero cards. A name wider than 118 at 32 (plain probe plus
+    #       patch 12's 2 per glyph of outline) gets a smaller size.
+    Patch("scripts/app/game/manager/guide/NewGuideTalkPanel.lua",
+          "\tself.tf_name:setText(name);\n",
+          "\tself.tf_name:setText(name);\n"
+          '\tif type(name) == "string" and name ~= "" then\n'
+          "\t\tlocal w = CCLabelTTF:create(name, DEFAULT_TEXT_FONT, 32):getContentSize().width "
+          "+ 2 * #name\n"
+          "\t\tself.tf_name:setFontSize(w > 118 and math.max(16, math.floor(32 * 118 / w)) or 32)\n"
+          "\tend\n"),
+    # G-21. Hall of Merit next title (T-138 "Knight 1-Star" at the banner's
+    #       right edge): the name is centred on the icon's right edge, close
+    #       to the banner's end. It is anchored at three quarters of its
+    #       width, a quarter further left.
+    Patch(UI + "sociaty/SociatyBanneretUI.lua",
+          "\t\tself.nextName:setPosition(ccp(self.nextBannerIcon:getBoundingBox().size.width,-10))\n",
+          "\t\tself.nextName:setPosition(ccp(self.nextBannerIcon:getBoundingBox().size.width,-10))\n"
+          "\t\tself.nextName:setAnchorPoint(ccp(0.75, 0.5))\n"),
+    # G-22. Friends "No friends yet. Go add some!" bubble (T-153): the
+    #       bubble is the label's width + 40, centred with it, and ran past
+    #       the panel's right edge. The label is scaled to at most 310 and
+    #       the bubble sized from the scaled width.
+    Patch(UI + "friendsChatUI/FriendsChatPanel.lua",
+          "\tlocal tempSize = self.infoLabel:getContentSize()\n"
+          "\ttempSize.width =  tempSize.width + 40\n",
+          "\tlocal tempSize = self.infoLabel:getContentSize()\n"
+          "\tlocal loaK = math.min(1, 310 / math.max(tempSize.width, 1))\n"
+          "\tself.infoLabel:setScale(loaK)\n"
+          "\ttempSize.width =  tempSize.width * loaK + 40\n"),
+    # G-23. The mystery merchant's "Merchant" sign (run 38b N-02) is a
+    #       button at a fixed (725, 565), inside the city's activity button
+    #       rows: with many events open (VIP 16) it covered Card Master. It
+    #       moves to the free stairs right of the princess.
+    Patch("scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua",
+          '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
+          'ccp(725, 565), "SECREATE_CLICK")\n',
+          '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
+          'ccp(950, 420), "SECREATE_CLICK")\n'),
 )

@@ -496,9 +496,63 @@ UI_DIR = "scripts/app/game/view/ui/"
     ("newtask/NewTaskUI.lua", "28, ccp(-43, -52), CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "24, ccp(-24, -99), CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)"),
+    # G-12: the old-price group follows the new price
+    ("VIPGiftUI.lua", "for i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end"),
+    # G-13, G-14: long log lines and the privilege-card lines are scaled
+    ("assistant/GoldTryDataCell.lua", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"),
+    ("wonderfulactivity2/WonderActInfoPanel.lua", "if w > 780 then t:setScale(780 / w) end"),
+    # G-15: a chest without a box is hidden
+    ("luckTurntable/LuckyBoxPanel.lua", "self.btnAry[i]:setVisible(data.boxes[i] ~= nil)"),
+    # G-16 .. G-19: boxes for the profile screens' texts
+    ("myGroupInfo/GroupInfoSettingRender.lua", "ccp(0, 33), CCSize(165, 62), nil, nil, ccp(0, 0.5));"),
+    ("myGroupInfo/ExchangePanel.lua", "CCSizeMake(320, 32)"),
+    ("myGroupInfo/GroupInfoHeadRenderPanel.lua", "    bigBg:addChild(title, 1);\n"),
+    ("myGroupInfo/GroupInfoHeadRenderPanel.lua", "local loaK = math.min(1, 740 / math.max(loaTotal, 1))"),
+    ("myGroupInfo/ChangeNamePanel.lua", "CCSizeMake(255, 90)"),
+    # G-21, G-22
+    ("sociaty/SociatyBanneretUI.lua", "self.nextName:setAnchorPoint(ccp(0.75, 0.5))"),
+    ("friendsChatUI/FriendsChatPanel.lua", "tempSize.width =  tempSize.width * loaK + 40"),
 ])
 def test_final_wave_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
     # the titles are laid out at creation and on every tab change; two log lines are scaled
     twice = {"\tself:loaLayoutTitles();\n", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"}
     assert _text(patched, UI_DIR + rel).count(needle) == (2 if needle in twice else 1)
 
+
+def test_g20_guide_speaker_name_size_follows_its_width(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/manager/guide/NewGuideTalkPanel.lua")
+    at = text.index("\tself.tf_name:setText(name);\n")
+    fit = "self.tf_name:setFontSize(w > 118 and math.max(16, math.floor(32 * 118 / w)) or 32)"
+    assert text.index(fit) > at
+
+
+def test_g23_merchant_sign_leaves_the_activity_rows(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua")
+    assert "ccp(725, 565)" not in text
+    assert 'ccp(950, 420), "SECREATE_CLICK")' in text
+
+
+@needs_luajit
+def test_g12_old_price_group_starts_after_the_new_price() -> None:
+    # the update branch of G-12 on stand-ins: "Now" price ends at x 100,
+    # "Original Price:" (170 wide) ends at a stock x 200 -> starts 30, so
+    # the group moves 100 + 24 - 30 = 94; a short price leaves it in place
+    (patch,) = [p for p in ui_generic.PATCHES
+                if p.relpath.endswith("VIPGiftUI.lua") and "priceDes" in p.old]
+    body = patch.new.replace('\t\tself.oldPrice:setText("X"..priceDes)\n', "")
+    lua = r"""
+local function node(x, w) return {x = x, w = w,
+    getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
+    getContentSize = function(n) return {width = n.w} end} end
+local function run(newW)
+    local self = {newPrice = node(0, newW)}
+    local nodes = {node(200, 170), node(220, 40), node(240, 60), node(230, 50)}
+    self.loaOldGroup = {nodes = nodes, xs = {200, 220, 240, 230}}
+""" + body + r"""
+    return nodes[1].x .. "," .. nodes[3].x
+end
+io.write(run(100), " ", run(5))
+"""
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "294,334 200,240"
