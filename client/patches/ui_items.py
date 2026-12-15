@@ -518,4 +518,24 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(desc,22, ccp(0,3),nil,nil,true,ccp(0.5,0.5))\n",
           "\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(desc,22, ccp(0,14),cc.size(200, 0),"
           "kCCTextAlignmentCenter,true,ccp(0.5,1)) -- LOA private server (I-25)\n"),
+    # I-26 (H3-3, N40-07). Angel > Advance, the cost row: "Advance Cost:",
+    #     the stone, "X N" and the green "(Owned: N)" are laid end to end
+    #     from x -210 of a 560-wide panel (-280 to 280); run 40 angel-adv:
+    #     the row drew 493 (552 to 1045 on the panel's 485 to 1033), so the
+    #     "(Owned: 0)" crossed the inner edge, and a larger count runs
+    #     further. After each update the row's drawn width W (to the end of
+    #     "(Owned: N)", its stroke counted) is measured: the row keeps x -210
+    #     while it ends by x 262, else it moves left to end there (not past
+    #     x -262), and a row wider than 524 is also scaled to 524.
+    Patch(ANGEL_ADVANCE,
+          "\t\tself.totalLabel:setPositionX(posX)\n",
+          "\t\tself.totalLabel:setPositionX(posX)\n"
+          "\t\t-- LOA private server (I-26): the cost row stays inside the panel.\n"
+          "\t\tpcall(function()\n"
+          "\t\t\tlocal row, t = self.totalLabel:getParent(), self.totalLabel\n"
+          "\t\t\tlocal w = posX + t:getContentSize().width + 2 * #t:getString()\n"
+          "\t\t\tlocal k = w > 524 and 524 / w or 1\n"
+          "\t\t\trow:setScale(k)\n"
+          "\t\t\trow:setPositionX(math.max(-262, math.min(-210, 262 - w * k)))\n"
+          "\t\tend)\n"),
 )
