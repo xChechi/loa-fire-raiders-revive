@@ -440,3 +440,17 @@ for _, t in ipairs({{"Advance Lv.$", "进阶$级"}}) do
 end
 """)
     assert out == "Advance|1;进阶|1;"
+
+
+def test_i24_train_nobility_requirement_reads_knight_1_star(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+g_dataManager = {{getWholeTable = function() return {{{{level = 3, name = "Knight", star = 1}}}} end}}
+g_lan = {{getTxt = function(_, k, a)
+    if k == "m00501" then return "-Star" end
+    if k == "m00343" then return (string.gsub("Requires %s", "%%s", a[1])) end
+    return k end}}
+local Cell = loadfile("{lua_path(assets / ui_items.TRAIN_CELL)}")()
+io.write(g_lan:getTxt("m00343", {{Cell.getNobilityByLevel({{}}, 3)}}))
+""")
+    assert out == "Requires Knight 1-Star"

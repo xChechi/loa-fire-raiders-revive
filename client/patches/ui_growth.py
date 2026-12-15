@@ -28,6 +28,9 @@ ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
 ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
 RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
 ASSIST_CELL = UI + "assistant/FunctionCell.lua"
+ACADEMY_BOX = UI + "sociaty/sociatyResearch/SociatyResearchBox.lua"
+ASSIST_PANEL = UI + "assistant/AssistantPanel.lua"
+RESEARCH_PANEL = UI + "sociaty/sociatyResearch/SociatyResearchPanel.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -174,29 +177,52 @@ end
 
 '''
 
-# X-7 (T-150 remainder). Guild > Academy, the building panel (labelBg, 260 x
-# 280, origin bottom-left): W-15 (ui_world) gave the white description and
-# the orange tips each a 244 x 130 box, but in run 38b both were cut by
-# their box (the engine's lines are taller than patch 12's measure, and a
-# box clips what overflows it) and the description's top lines sat under
-# the building's name banner, which covers the panel down to about y 238.
-# In English each text loses its box height (244 wide, no height), so patch
-# 12 wraps it on spaces at the stock 22 and nothing is clipped, loses the
-# description's leading indent, and the block as drawn is scaled to its
-# room and centred there: the description 128 to 232, the tips 6 to 122.
+# X-7 (T-150 remainder, H2-3). Guild > Academy, the building panel (labelBg,
+# 260 x 280, origin bottom-left): W-15 (ui_world) gave the white description
+# and the orange tips each a 244 x 130 box, but in run 38b both were cut by
+# their box and the description's top lines sat under the building's name
+# banner, which covers the panel down to about y 238. The first fix reset
+# the box height and set the text again on the same labels; run 39 showed
+# it wrapped for 22 but drew at the size the earlier fit had shrunk the
+# label to (Docks: about 8 px, lines a third of the width, g-docks).
+# In English the two stock labels are now hidden and two new labels are
+# created with the text (CCLabelTTF directly, as MMLabel never goes below
+# 20; the create hook wraps on spaces, 244 wide, no height), white and
+# orange with the panel's dark stroke, one font size for both: 22, or one
+# point smaller at a time (14 at least) until, stacked from y 234 down with
+# 8 between, they end by y 14; a pair still too tall at 14 is scaled to fit.
+# Re-wrapping at the smaller size uses the width, where scaling would not
+# (Docks, the longest pair: about 18, as large as the tip was in run 39).
 _ACADEMY_TEXTS = r'''    -- LOA private server (X-7): the two texts fit their room, see client/patches/ui_growth.py.
     pcall(function()
         local key = "ad0_"..techs[1].building
-        for _, p in ipairs({{self.labelDesc, key.."_desc", 128, 232}, {self.labelTip, key.."_tips", 6, 122}}) do
-            local l, t = p[1], g_lan:getTxt(p[2])
-            if type(t) == "string" and t ~= "" and not t:find("[\227-\233]") then
-                l:setDimensions(cc.size(244, 0))
-                l:setString((t:gsub("^%s+", "")))
-                local h, room = l:getContentSize().height, p[4] - p[3]
-                l:setScale(h > room and room / h or 1)
-                l:setPositionY((p[3] + p[4]) / 2)
+        local desc, tips = g_lan:getTxt(key.."_desc"), g_lan:getTxt(key.."_tips")
+        if type(desc) ~= "string" or type(tips) ~= "string" then return end
+        if (desc .. tips):find("[\227-\233]") then return end
+        for _, l in ipairs(self.loaAcademy or {}) do l:removeFromParent() end
+        self.loaAcademy = nil
+        self.labelDesc:setVisible(false)
+        self.labelTip:setVisible(false)
+        local parent, specs = self.labelDesc:getParent(),
+            {{(desc:gsub("^%s+", "")), g_colorManager.C3_WHITE}, {(tips:gsub("^%s+", "")), ccc3(0xff, 0xa8, 0x05)}}
+        local made, h1, h2
+        for size = 22, 14, -1 do
+            made = {}
+            for i, spec in ipairs(specs) do
+                local l = CCLabelTTF:create(spec[1], DEFAULT_TEXT_FONT, size, cc.size(244, 0), ui.TEXT_ALIGN_LEFT)
+                l:enableStrokeEx(ccc3(0x34, 0x20, 0x12), 2)
+                l:setColor(spec[2])
+                l:setAnchorPoint(ccp(0.5, 1))
+                made[i] = l
             end
+            h1, h2 = made[1]:getContentSize().height, made[2]:getContentSize().height
+            if h1 + h2 <= 234 - 14 - 8 then break end
         end
+        parent:addChild(made[1]); parent:addChild(made[2])
+        local k = math.min(1, (234 - 14 - 8) / (h1 + h2))
+        made[1]:setScale(k); made[1]:setPosition(ccp(130, 234))
+        made[2]:setScale(k); made[2]:setPosition(ccp(130, 234 - h1 * k - 8))
+        self.loaAcademy = made
     end)
 '''
 
@@ -424,4 +450,114 @@ PATCHES: tuple[Patch, ...] = (
            '        {type = "text", text = g_lan:getTxt("ass000068", {chapterName})'),
           ("GodTombDataCell.lua",
            '        {type = "text", text = g_lan:getTxt("ass000068", {g_lan:getTxt("ass000007")})'))],
+    # X-11 (H2-4, N39-16). Guild > Academy, the building boxes
+    #     (SociatyResearchBox, also the big box on each building's panel):
+    #     the name is an unbounded 30-point line centred on the purple ribbon
+    #     (research_labelBg, 267 wide with its tails). Run 39 g-acad: the
+    #     ribbon draws about 252 px wide, its flat face about 196 (Lobby:
+    #     272 to 468), and "Training Grounds" drew 275 (513 to 788), touching
+    #     "Mercenary Camp". The name is scaled, stroke included (2 per glyph
+    #     of its longest line), to at most 200 ribbon units (about 189 px),
+    #     on creation and after every later setString (setItemId, setData,
+    #     the locked text); a name that fits keeps scale 1.
+    Patch(ACADEMY_BOX,
+          "    self.labelTitle = label\n"
+          "    table.insert(grayCtrls, label)\n",
+          "    self.labelTitle = label\n"
+          "    table.insert(grayCtrls, label)\n"
+          "    -- LOA private server (X-11): the name fits the ribbon's face.\n"
+          "    pcall(function()\n"
+          "        local function loaFit(l)\n"
+          "            local longest = 0\n"
+          "            for line in (tostring(l:getString()) .. \"\\n\"):gmatch(\"(.-)\\n\") do\n"
+          "                longest = math.max(longest, #line)\n"
+          "            end\n"
+          "            local w = l:getContentSize().width + 2 * longest\n"
+          "            l:setScale(w > 200 and 200 / w or 1)\n"
+          "        end\n"
+          "        local loaRaw = label.setString\n"
+          "        label.setString = function(l, ...)\n"
+          "            local r = loaRaw(l, ...)\n"
+          "            pcall(loaFit, l)\n"
+          "            return r\n"
+          "        end\n"
+          "        loaFit(label)\n"
+          "    end)\n"),
+    # X-12 (H2-5, N39-17). Angel Assistant side tabs (AssistantPanel): each
+    #     title is a 28-point label in a 40 x 200 box hung off the tab at
+    #     (-21, -65), a box taller than the 125-high tab, where Chinese
+    #     stacks its two glyphs at the box's top. In English the side-tab
+    #     hook (G-1) turns the title and fills that box, so on screen (run 39
+    #     assist) "Settings" ran from y 70 to 190 above the selected tab
+    #     (145 to 258) and "Log" hid behind the first tab, its "g" showing.
+    #     In English the stock label is hidden and the title is a plain
+    #     label (no box, so neither patch 12 nor G-1 touches it) turned 90
+    #     degrees, added to the tab group in the same space as the tabs
+    #     themselves, centred on the tab's body: the tab is anchored at its
+    #     right-middle at (0, 390 - k * 150) and its body is the right 65 of
+    #     the image, so the centre is (-32, 390 - k * 150). Scaled, stroke
+    #     included, to at most 100 long (the body is about 113 high).
+    Patch(ASSIST_PANEL,
+          "        tepmTab:addNode(tabTfd1, 200);\n",
+          "        tepmTab:addNode(tabTfd1, 200);\n"
+          "        -- LOA private server (X-12): an English title sits on its tab.\n"
+          "        pcall(function()\n"
+          "            local t = tempTabTxtAry[k]\n"
+          "            if type(t) ~= \"string\" or t:find(\"[\\227-\\233]\") then return end\n"
+          "            tabTfd1:setVisible(false)\n"
+          "            local l = CCLabelTTF:create(t, DEFAULT_TEXT_FONT, 28)\n"
+          "            l:enableStrokeEx(g_colorManager.C3_BLACK2, 2)\n"
+          "            l:setColor(g_colorManager.C3_WHITE)\n"
+          "            l:setAnchorPoint(ccp(0.5, 0.5))\n"
+          "            l:setRotation(90)\n"
+          "            local w = l:getContentSize().width + 2 * #t\n"
+          "            l:setScale(w > 100 and 100 / w or 1)\n"
+          "            l:setPosition(ccp(-32, 390 - k * 150))\n"
+          "            self.tabGroup:addChild(l, 1000)\n"
+          "        end)\n"),
+    # X-13 (N39-02, REQ2-server-1). Guild > Academy, SociatyResearchPanel:
+    #     onReceive (the 5_2462 listener of the building grid): run 39
+    #     uploaded "sociaty/socia...:67: bad argument #1 to 'insert' (table
+    #     expected, got nil)" after a gold donation, and the card stayed 0/60
+    #     even after reopening, since the error stops the dispatcher's pass
+    #     before the open donate panel gets the answer. Checked: line 67 is
+    #     this function's `table.insert(techs[key], v)` both in stock and as
+    #     our patches ship it (no patch of ours touches this file, `techs` or
+    #     the 5_2462 listeners' code, and no other sociaty file has an insert
+    #     on line 67 by Lua's line count); the server's answer has the shape
+    #     the listener reads (fz-server). By Lua rules techs[key] cannot be
+    #     nil right after `techs[key] = techs[key] or {}`, so the likely cause
+    #     is the device's old LuaJIT compiling that hot loop wrongly. The loop
+    #     now keeps the list in a local (no "t[k] or {}" + insert), takes a
+    #     missing rs.techs as empty, skips a building without a card, and the
+    #     JIT is switched off for this one listener.
+    Patch(RESEARCH_PANEL,
+          "    for _, v in ipairs(rs.techs) do\n"
+          "        local key = tostring(v.building)\n"
+          "        techs[key] = techs[key] or {}\n"
+          "        table.insert(techs[key], v)\n"
+          "    end\n"
+          "    for _, v in ipairs(itemsId) do\n"
+          "        self.items[v]:setData(techs[v], rs.gold_donate_times,\n"
+          "            rs.diamond_donate_times, rs.donate_cooldown)\n"
+          "    end\n"
+          "end\n",
+          "    -- LOA private server (X-13): see client/patches/ui_growth.py.\n"
+          "    for _, v in ipairs(rs.techs or {}) do\n"
+          "        local key = tostring(v.building)\n"
+          "        local list = techs[key]\n"
+          "        if list == nil then\n"
+          "            list = {}\n"
+          "            techs[key] = list\n"
+          "        end\n"
+          "        list[#list + 1] = v\n"
+          "    end\n"
+          "    for _, v in ipairs(itemsId) do\n"
+          "        if self.items[v] then\n"
+          "            self.items[v]:setData(techs[v], rs.gold_donate_times,\n"
+          "                rs.diamond_donate_times, rs.donate_cooldown)\n"
+          "        end\n"
+          "    end\n"
+          "end\n"
+          "if jit and jit.off then jit.off(SociatyResearchPanel.onReceive) end -- LOA private server (X-13)\n"),
 )

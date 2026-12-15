@@ -349,26 +349,50 @@ vardump = noop
 
 def test_x7_academy_texts_fit_their_room_below_the_banner(assets: Path) -> None:
     out = run_lua(ACADEMY_LABEL + f"""
-g_lan = {{getTxt = function(_, k) return ({{
-    ad0_11000_desc = "    At the Training Grounds, members can speed up each other's training.",
-    ad0_11000_tips = "Upgrading tech improves training efficiency and the rewards for helping others.",
-}})[k] or k end}}
+g_colorManager = {{C3_WHITE = "white"}}
+function ccc3(r, g, b) return r == 0xff and "orange" or "stroke" end
+function ccp(x, y) return {{x = x, y = y}} end
+MADE, PARENT = {{}}, {{addChild = noop}}
+function LBL:setVisible(v) self.visible = v end
+function LBL:getParent() return PARENT end
+function LBL:removeFromParent() self.removed = true end
+function LBL:setPosition(p) self.y = p.y; self.x = p.x end
+ui = {{TEXT_ALIGN_LEFT = 0}}
+DEFAULT_TEXT_FONT = "msyh.ttf"
+CCLabelTTF = {{create = function(_, t, font, s, box)
+    local l = newLabel(s); l.w = box.width; l.text = t; MADE[#MADE + 1] = l; return l end}}
+function LBL:enableStrokeEx() end
+function LBL:setColor(c) self.color = c end
+function LBL:setAnchorPoint(a) self.ay = a.y end
 local P = loadfile("{lua_path(assets / ui_growth.ACADEMY)}")()
-local item = {{setData = noop}}
-local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
-    research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
-    items = {{item}}}}, {{__index = P}})
-o:setData({{techs = {{{{building = 11000, effect_type = 1}}}}}})
-for _, l in ipairs({{o.labelDesc, o.labelTip}}) do
-    local h = l:getContentSize().height * l.sc
-    io.write(string.format("%.1f %.1f %s|", l.y - h / 2, l.y + h / 2, l.text:sub(1, 3)))
+local function open(key, desc, tips)
+    g_lan = {{getTxt = function(_, k) return ({{[key .. "_desc"] = desc, [key .. "_tips"] = tips}})[k] or k end}}
+    local item = {{setData = noop}}
+    local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
+        research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
+        items = {{item}}}}, {{__index = P}})
+    o:setData({{techs = {{{{building = tonumber(key:sub(5)), effect_type = 1}}}}}})
+    local d, t = o.loaAcademy[1], o.loaAcademy[2]
+    io.write(string.format("%s %s %.1f %.1f %.1f %.1f %.3f %.3f %s %s %s %d %d|", d.color, t.color,
+        d.y, d.y - d:getContentSize().height * d.sc, t.y, t.y - t:getContentSize().height * t.sc,
+        d.sc, t.sc, d.text:sub(1, 3), tostring(o.labelDesc.visible), tostring(o.labelTip.visible),
+        d.size, t.size))
 end
+open("ad0_11000", "    At the Training Grounds, members can speed up each other's training.",
+     "Upgrading tech improves training efficiency and the rewards for helping others.")
+open("ad0_12000", "Members can set sail from the Docks aboard warships, enter embattled waters, "
+     .. "and fight warriors from other Guilds.", "Upgrading tech effectively boosts your stats in sea battles.")
 """)
-    desc, tips = (c.split() for c in out.split("|")[:2])
-    assert float(desc[0]) >= 128 - 0.01 and float(desc[1]) <= 232 + 0.01 and desc[2] == "At"
-    assert float(tips[0]) >= 6 - 0.01 and float(tips[1]) <= 122 + 0.01
-    # the description sits clear of the banner (y 238) and above the tips
-    assert float(tips[1]) < float(desc[0])
+    for case in out.split("|")[:2]:
+        dc, tc, d_top, d_bot, t_top, t_bot, dk, tk, first, dv, tv, ds, ts_ = case.split()
+        assert (dc, tc, dv, tv) == ("white", "orange", "false", "false")
+        # one size for both, the description first and clear of the banner
+        assert dk == tk and ds == ts_ and float(d_top) == 234 and first != "   "
+        assert float(t_top) <= float(d_bot) - 8 + 0.01 and float(t_bot) >= 14 - 0.01
+    sizes = [int(c.split()[11]) * float(c.split()[6]) for c in out.split("|")[:2]]
+    # Training Grounds at 22 or close; the Docks pair (the harness counts 11 per
+    # byte at 22 and lines of 1.375 x size, wider than the game) still at 15 or more
+    assert sizes[0] >= 19 and sizes[1] >= 15
 
 
 # The research card with fake engine classes: labels 0.5 x size per byte
@@ -522,3 +546,125 @@ for _, name in ipairs({{"", "Hard"}}) do io.write({expr}, ";") end
 """)
     assert out == "Warrior Arena;Warrior Arena-Hard;"
     assert all(expr.split(" .. ", 1)[1] in p.new for p in patches)
+
+
+def test_x11_academy_building_names_fit_the_ribbon(assets: Path) -> None:
+    text = _text(assets / ui_growth.ACADEMY_BOX)
+    patch = [p for p in ui_growth.PATCHES if p.relpath == ui_growth.ACADEMY_BOX][0]
+    assert patch.new in text
+    body = patch.new.split("table.insert(grayCtrls, label)\n", 1)[1]
+    out = run_lua("""
+local function newLabel(t)
+    local l = {text = t, sc = 1}
+    function l:getString() return self.text end
+    function l:setString(s) self.text = s end
+    -- 15 per byte of the longest line; drawn with 2 of stroke per glyph: 17
+    function l:getContentSize()
+        local w = 0
+        for line in (self.text .. "\\n"):gmatch("(.-)\\n") do w = math.max(w, #line * 15) end
+        return {width = w}
+    end
+    function l:setScale(k) self.sc = k end
+    return l
+end
+local label = newLabel("Training Grounds")
+""" + body + """
+local function drawn(l)
+    local w, n = 0, 0
+    for line in (l.text .. "\\n"):gmatch("(.-)\\n") do
+        if #line * 17 > w then w, n = #line * 17, #line end
+    end
+    return w * l.sc
+end
+io.write(string.format("%.2f;", drawn(label)))
+label:setString("Lobby")
+io.write(string.format("%.2f %.2f;", drawn(label), label.sc))
+label:setString("3 Tech unlocks\\nat Guild Lv.12")
+io.write(string.format("%.2f;", drawn(label)))
+""")
+    grounds, lobby, locked = out.strip(";").split(";")
+    # run 39: "Training Grounds" drew 275 px on a ribbon whose face is ~196 px
+    assert float(grounds) == 200.0
+    assert lobby.split() == ["85.00", "1.00"]       # a name that fits keeps its size
+    assert float(locked) <= 200.0                    # longest line of the locked text
+
+
+def test_x12_assistant_side_titles_sit_on_their_tab(assets: Path) -> None:
+    out = run_lua(f"""
+function noop() end
+g_require_components, g_require_utils, g_require_ui = "components.", "utils.", "ui."
+DEFAULT_TEXT_FONT = "msyh.ttf"
+g_load_assets = ""
+ui = {{TEXT_ALIGN_LEFT = 0}}
+function CCSize(w, h) return {{width = w, height = h}} end
+g_colorManager = {{C3_WHITE = "white", C3_BLACK2 = "black2"}}
+g_lan = {{getTxt = function(_, k) return ({{ass000002 = "Settings", ass000003 = "Log"}})[k] end}}
+local function node()
+    local n = {{sc = 1, visible = true}}
+    function n:setAnchorPoint(a) self.a = a end
+    function n:setPosition(p) self.x, self.y = p.x, p.y end
+    function n:setColor() end
+    function n:setVisible(v) self.visible = v end
+    function n:addNode() end
+    return n
+end
+TITLES, STOCK = {{}}, {{}}
+CCLabelTTF = {{create = function(_, t, font, s)
+    local l = node(); l.text = t
+    function l:getContentSize() return {{width = #self.text * 14}} end
+    function l:enableStrokeEx() end
+    function l:setRotation(r) self.rot = r end
+    function l:setScale(k) self.sc = k end
+    TITLES[#TITLES + 1] = l; return l end}}
+g_cocoGUI_creator = {{createMMLabel = function() local l = node(); STOCK[#STOCK + 1] = l; return l end}}
+LOADED["MMSTabGroup"] = {{new = function()
+    local g = node(); g.kids = {{}}
+    function g:addWidgetTab(tab, name, x, y) tab.x, tab.y = x, y end
+    function g:addChild(c, z) self.kids[#self.kids + 1] = {{c, z}} end
+    g.setSelectIndex = noop
+    return g end}}
+LOADED["MMSBtnWithNum"] = {{new = function() return node() end}}
+local P = loadfile("{lua_path(assets / ui_growth.ASSIST_PANEL)}")()
+local o = setmetatable({{bg = {{addChild = noop}}}}, {{__index = P}})
+P.initTabGroup(o)
+for i, l in ipairs(TITLES) do
+    io.write(string.format("%s %.0f %.0f %d %.2f %s %s;", l.text, l.x, l.y, l.rot,
+        (#l.text * 14 + 2 * #l.text) * l.sc, tostring(STOCK[i].visible), tostring(o.tabGroup.kids[i][2])))
+end
+""")
+    rows = [c.split() for c in out.strip(";").split(";")]
+    # centred on each tab's body (right-middle anchor at (0, 390 - k * 150))
+    assert [r[:4] for r in rows] == [["Settings", "-32", "240", "90"], ["Log", "-32", "90", "90"]]
+    assert all(float(r[4]) <= 100.01 for r in rows) and float(rows[0][4]) == 100.0
+    assert all(r[5] == "false" and r[6] == "1000" for r in rows)
+
+
+def test_x13_research_grid_listener_takes_the_answer_without_the_insert_idiom(assets: Path) -> None:
+    text = _text(assets / ui_growth.RESEARCH_PANEL)
+    listener = text.split("function SociatyResearchPanel:onReceive(evt, rs)")[1].split("\nend\n")[0]
+    assert "table.insert" not in listener and "or {}\n" not in listener.replace("rs.techs or {}", "")
+    assert "if jit and jit.off then jit.off(SociatyResearchPanel.onReceive) end" in text
+    out = run_lua(f"""
+g_class.MMEventNode = nil
+local P = loadfile("{lua_path(assets / ui_growth.RESEARCH_PANEL)}")()
+local got = {{}}
+local function card(id)
+    return {{setData = function(_, techs, gold, diamond, cd)
+        got[id] = (techs and #techs or 0) .. "/" .. tostring(gold) end}}
+end
+-- the grid's cards, keyed by building as the constructor keys them; 15000 has no card
+local o = setmetatable({{itemsId = {{"11000", "12000", "13000"}},
+    items = {{["11000"] = card("11000"), ["12000"] = card("12000")}}}}, {{__index = P}})
+-- the answer after a gold donation to (11000, 3): every unlocked line, 200 times (hot)
+local rs = {{gold_donate_times = 1, diamond_donate_times = 0, donate_cooldown = 0, techs = {{
+    {{building = 11000, effect_type = 1, level = 0, exp = 0}},
+    {{building = 11000, effect_type = 3, level = 1, exp = 3}},
+    {{building = 12000, effect_type = 1, level = 0, exp = 0}},
+    {{building = 15000, effect_type = 1, level = 0, exp = 0}}}}}}
+for _ = 1, 200 do o:onReceive("5_2462", rs) end
+io.write(got["11000"], " ", got["12000"], " ", tostring(got["13000"]), ";")
+-- no techs at all, and a building listed with no card: no error
+o:onReceive("5_2462", {{gold_donate_times = 2}})
+io.write(got["11000"], " ", got["12000"])
+""")
+    assert out == "2/1 1/1 nil;0/2 0/2"

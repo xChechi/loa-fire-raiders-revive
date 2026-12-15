@@ -521,51 +521,76 @@ PATCHES: tuple[Patch, ...] = (
           "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
           "    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
           "name:setScale(loaW > 136 and 136 / loaW or 1) -- LOA private server (H-31)\n"),
-    # H-32 (N-04). RoleBreakthroughPanel: the hero name is centred on the
-    #     name plate at 28 with no box; "Astral Hunter+3" (about 245 wide)
-    #     ran past the plate's right end under the window's X (run 38b
-    #     hero-brk: plate about 223 wide, the X from 100 right of the
-    #     centre). It gets a smaller font, at most 190 wide; a font size, not
-    #     a scale, because the level-up bounce sets the label's scale.
+    # H-32 (N-04, H2-1). RoleBreakthroughPanel: the hero name is centred on
+    #     the name plate at 28 with no box; "Astral Hunter+3" ran past the
+    #     plate's right end under the window's X. Run 39 (hero-brk,
+    #     hero-brk-after) showed the first fix, a smaller font size, changed
+    #     nothing on screen: this engine's labels do not redraw on
+    #     setFontSize, and the measure left out the stroke. Measured there,
+    #     the plate runs from x 845 to the X button at about 1052 with the
+    #     name centred at 957, so the name may be 190 wide as drawn; the
+    #     drawn "Astral Hunter+3" is 243 (837 to 1080), its label width
+    #     plus 2 per glyph of stroke. The name is now scaled to 190 as
+    #     drawn, and the level-up bounce, which scales it up to 1.5 and back
+    #     to 1, goes to 1.5 times that scale and back to it.
     Patch(BREAK,
           "\t\tself.heroName:setString(tempHeroName)\t\t\t\n",
           "\t\tself.heroName:setString(tempHeroName)\t\t\t\n"
           "\t\t-- LOA private server (H-32): the name fits its plate.\n"
-          "\t\tself.heroName:setFontSize(28)\n"
-          "\t\tlocal loaW = self.heroName:getContentSize().width\n"
-          "\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, math.floor(28 * 190 / loaW))) end\n"),
-    # H-33 (N-04). RoleBreakInfoItem (the Growth Bonus rows, 220-wide cells
-    #     from x 5): name, value and the green "+10%" ran to about x 217, the
-    #     "%" on the panel's edge ("Agility: 0.0% +10%"). Laid out in a row
-    #     (value 8 after the name, "+N%" 5 after the value) and, when the row
-    #     is wider than 205, all three get a smaller font; again after each
-    #     update, and the two positions the update animation moves between
-    #     follow. The font size again, since the animations set the scale.
+          "\t\tlocal loaW = self.heroName:getContentSize().width + 2 * #tempHeroName\n"
+          "\t\tself.loaNameScale = loaW > 190 and 190 / loaW or 1\n"
+          "\t\tself.heroName:setScale(self.loaNameScale)\n"),
+    Patch(BREAK,
+          "\t\t\tself.heroName:runAction(tempSquece)\n",
+          "\t\t\tlocal loaK = self.loaNameScale or 1 -- LOA private server (H-32)\n"
+          "\t\t\ttempSquece = transition.sequence({CCScaleTo:create(0.2, loaK * 1.5), "
+          "CCScaleTo:create(0.05, loaK)})\n"
+          "\t\t\tself.heroName:runAction(tempSquece)\n"),
+    # H-33 (N-04, H2-2). RoleBreakInfoItem (the Growth Bonus rows, 220-wide
+    #     cells from x 5, clipped by the list): name, value and the green
+    #     "+10%" ran past the panel's inner edge, and the list cut the "%"
+    #     on the longer rows. The first fix shrank the font when the row
+    #     passed 205 by the labels' own widths; run 39 still lost the "%" on
+    #     M.DEF and Agility: the stroke (2 per glyph) was not counted, so the
+    #     Agility row measured about 185 while it drew 217 (x 855 to 1072,
+    #     the panel's inner edge at about 1060), and setFontSize does not
+    #     redraw these labels anyway. The row (value 8 after the name, "+N%"
+    #     5 after the value) is now scaled as a whole to at most 205 as
+    #     drawn, stroke counted, at creation and after each update; the two
+    #     positions the update animation moves between follow, and the
+    #     bounce of the value and of "+N%" ends at the row's scale.
     Patch(BREAK_ITEM,
           "function RoleBreakInfoItem:ctor(data, size)\n",
           "-- LOA private server (H-33): the row fits its cell, see client/patches/ui_heroes.py.\n"
           "local function loaFitBreakRow(self)\n"
           "    pcall(function()\n"
           "        local n, v, a = self.attrNameTfd, self.attrTfd, self.attrTfd1\n"
-          "        local base = self.loaSize or 20\n"
-          "        local function setSize(s) n:setFontSize(s); v:setFontSize(s); a:setFontSize(s) end\n"
-          "        setSize(base)\n"
-          "        local total = n:getContentSize().width + 8 + v:getContentSize().width + 5\n"
-          "            + a:getContentSize().width\n"
-          "        if total > 205 then setSize(math.max(12, math.floor(base * 205 / total))) end\n"
-          "        local vw, aw = v:getContentSize().width, a:getContentSize().width\n"
-          "        v:setPositionX(n:getContentSize().width + 8 + vw / 2)\n"
-          "        a:setPositionX(v:getPositionX() + vw / 2 + 5 + aw / 2)\n"
+          "        local function drawn(l) return l:getContentSize().width + 2 * #l:getString() end\n"
+          "        local total = drawn(n) + 8 + drawn(v) + 5 + drawn(a)\n"
+          "        local k = total > 205 and 205 / total or 1\n"
+          "        self.loaK = k\n"
+          "        n:setScale(k); v:setScale(k); a:setScale(k)\n"
+          "        local nw, vw, aw = n:getContentSize().width * k, v:getContentSize().width * k,\n"
+          "            a:getContentSize().width * k\n"
+          "        v:setPositionX(nw + 8 * k + vw / 2)\n"
+          "        a:setPositionX(v:getPositionX() + vw / 2 + 5 * k + aw / 2)\n"
           "        self.attrPos1 = ccp(v:getPosition())\n"
           "        self.attrPos2 = ccp(a:getPosition())\n"
           "    end)\n"
+          "end\n"
+          "\n"
+          "-- a bounce from the row's scale k up to 1.25 k and back, ending at the\n"
+          "-- scale the row has when it ends\n"
+          "local function loaBounce(self, label)\n"
+          "    local k = self.loaK or 1\n"
+          "    return transition.sequence({CCScaleTo:create(0.2, k * 1.25), CCScaleTo:create(0.05, k),\n"
+          "        CCCallFunc:create(function() label:setScale(self.loaK or 1) end)})\n"
           "end\n"
           "\n"
           "function RoleBreakInfoItem:ctor(data, size)\n"),
     Patch(BREAK_ITEM,
           "    self:ignoreContentAdaptWithSize(false);\n"
           "    self:setSize(cc.size(100, 30));\n",
-          "    self.loaSize = size\n"
           "    loaFitBreakRow(self) -- LOA private server (H-33)\n"
           "    self:ignoreContentAdaptWithSize(false);\n"
           "    self:setSize(cc.size(100, 30));\n"),
@@ -575,6 +600,11 @@ PATCHES: tuple[Patch, ...] = (
           "            self.attrTfd1:setString(\"\")\n"
           "        end\n"
           "        loaFitBreakRow(self) -- LOA private server (H-33)\n"),
+    *[Patch(BREAK_ITEM,
+            f"            self.{lbl}:runAction(tempSquece)\n",
+            f"            tempSquece = loaBounce(self, self.{lbl}) -- LOA private server (H-33)\n"
+            f"            self.{lbl}:runAction(tempSquece)\n")
+      for lbl in ("attrTfd", "attrTfd1")],
     # H-34 (T-017 remainder). RoleBreakInfoPanel: the guide sentence and each
     #     player record are runs laid end to end, a run's offsetPos.x being
     #     the gap after it; the hero name and h12013 had none, so English
