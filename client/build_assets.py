@@ -712,6 +712,9 @@ PATCHES: tuple[Patch, ...] = (
     #     the price plate ends near y -79, the next row's slot starts near
     #     -131 and the scroll view clips the bottom row near -122. The name
     #     moves up to -100 and is scaled so its lines take at most 40.
+    #     Their height is measured on a probe of the same lines plus 4 of
+    #     outline (T-059: 1.37 of the size per line under-counted the
+    #     engine's line spacing and the bottom row's second line was cut).
     Patch("scripts/app/game/view/ui/normalShop/NormalShopRender.lua",
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -105));',
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -100), '
@@ -724,7 +727,8 @@ PATCHES: tuple[Patch, ...] = (
           'for line in (self.nameTfd:getString() .. "\\n"):gmatch("(.-)\\n") do '
           "lines = lines + 1; widest = math.max(widest, CCLabelTTF:create(line, "
           "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
-          "local h = lines * self.nameTfd:getFontSize() * 1.37; "
+          "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
+          "self.nameTfd:getFontSize()):getContentSize().height + 4; "
           "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))\n"),
     # 28. MMAwardDropItem: the reward popup puts the items 200 apart, each
     #     name one unbounded line under its icon ("Soul Stone (Rose Knight)"

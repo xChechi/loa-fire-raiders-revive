@@ -578,7 +578,8 @@ def test_patch_27_wraps_shop_slot_names_to_the_slot_width(assets: Path) -> None:
     scale = ('for line in (self.nameTfd:getString() .. "\\n"):gmatch("(.-)\\n") do '
              "lines = lines + 1; widest = math.max(widest, CCLabelTTF:create(line, "
              "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
-             "local h = lines * self.nameTfd:getFontSize() * 1.37; "
+             "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
+             "self.nameTfd:getFontSize()):getContentSize().height + 4; "
              "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))")
     assert render.count(scale) == 1
     assert render.index("self.nameTfd:setString(itemData.itemVo.name);") < render.index(scale)
