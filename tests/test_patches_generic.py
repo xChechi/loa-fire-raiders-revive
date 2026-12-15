@@ -607,3 +607,26 @@ def test_g26_guide_talk_panel_is_drawn_30_higher(patched: Path) -> None:
     text = _text(patched, "scripts/app/game/manager/guide/NewGuideTalkPanel.lua")
     head = "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n"
     assert head + "\tty = (tonumber(ty) or 0) + 30 -- LOA private server (G-26)\n" in text
+
+
+@needs_luajit
+@pytest.mark.parametrize("rel", ["mystery/MysteryItem.lua", "legendsUI/LegendsItem.lua"])
+def test_g28_mystic_shop_names_are_scaled_to_184_drawn(rel: str) -> None:
+    # run 39 `mystic-shop`: "Flamespirit Spell Ring" drew 267 wide (about
+    # 223 of label plus 2 per glyph of outline, 22 glyphs); a short name stays
+    (patch,) = [p for p in ui_generic.PATCHES if p.relpath == UI_DIR + rel]
+    body = patch.new.replace(patch.old, "")
+    lua = r"""
+local function run(name, w)
+    local self = {nameTfd = {s = name,
+        getContentSize = function(n) return {width = w} end,
+        getString = function(n) return n.s end,
+        setScale = function(n, k) n.k = k end}}
+""" + body + r"""
+    return string.format("%.3f", self.nameTfd.k)
+end
+io.write(run("Flamespirit Spell Ring", 223), " ", run("Doom Bell", 100))
+"""
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "0.689 1.000"

@@ -699,4 +699,27 @@ PATCHES: tuple[Patch, ...] = (
           "\tif self.titleTxt:getDimensions().width > 0 then -- LOA private server (G-27)\n"
           "\t\tself.titleTxt:setDimensions(CCSize(176, 40)); self.titleTxt:setString(self.data.name)\n"
           "\tend\n"),
+    # G-28. Mystic Merchant shop names (run 39 N39-03, high; `mystic-shop`,
+    #       `low-merch`): each name is one unbounded 22-point label centred
+    #       over its item frame, and the frames are 188 wide, 245 apart
+    #       (measured on the 1280 frame: 297-485, 542-730), so "Azure Shade
+    #       Robe Scroll" (about 280 drawn) and "Flamespirit Spell Ring"
+    #       (748-1015, 267) ran into the next names. Every name is scaled to
+    #       at most 184 drawn, measured as the engine draws it: the label's
+    #       width plus 2 per glyph of outline. One line stays: the frame's
+    #       top band holds no second line above the icon.
+    Patch(UI + "mystery/MysteryItem.lua",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #self.nameTfd:getString() "
+          "-- LOA private server (G-28)\n"
+          "    self.nameTfd:setScale(loaW > 184 and 184 / loaW or 1)\n"),
+    #       The celestial merchant's shop (LegendsItem) is the same cell: the
+    #       same 196 x 204 frame art and the same name label.
+    Patch(UI + "legendsUI/LegendsItem.lua",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #self.nameTfd:getString() "
+          "-- LOA private server (G-28)\n"
+          "    self.nameTfd:setScale(loaW > 184 and 184 / loaW or 1)\n"),
 )
