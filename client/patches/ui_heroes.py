@@ -492,4 +492,58 @@ PATCHES: tuple[Patch, ...] = (
           "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
           "    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
           "name:setScale(loaW > 136 and 136 / loaW or 1) -- LOA private server (H-31)\n"),
+    # H-32 (N-04). RoleBreakthroughPanel: the hero name is centred on the
+    #     name plate at 28 with no box; "Astral Hunter+3" (about 245 wide)
+    #     ran past the plate's right end under the window's X (run 38b
+    #     hero-brk: plate about 223 wide, the X from 100 right of the
+    #     centre). It gets a smaller font, at most 190 wide; a font size, not
+    #     a scale, because the level-up bounce sets the label's scale.
+    Patch(BREAK,
+          "\t\tself.heroName:setString(tempHeroName)\t\t\t\n",
+          "\t\tself.heroName:setString(tempHeroName)\t\t\t\n"
+          "\t\t-- LOA private server (H-32): the name fits its plate.\n"
+          "\t\tself.heroName:setFontSize(28)\n"
+          "\t\tlocal loaW = self.heroName:getContentSize().width\n"
+          "\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, math.floor(28 * 190 / loaW))) end\n"),
+    # H-33 (N-04). RoleBreakInfoItem (the Growth Bonus rows, 220-wide cells
+    #     from x 5): name, value and the green "+10%" ran to about x 217, the
+    #     "%" on the panel's edge ("Agility: 0.0% +10%"). Laid out in a row
+    #     (value 8 after the name, "+N%" 5 after the value) and, when the row
+    #     is wider than 205, all three get a smaller font; again after each
+    #     update, and the two positions the update animation moves between
+    #     follow. The font size again, since the animations set the scale.
+    Patch(BREAK_ITEM,
+          "function RoleBreakInfoItem:ctor(data, size)\n",
+          "-- LOA private server (H-33): the row fits its cell, see client/patches/ui_heroes.py.\n"
+          "local function loaFitBreakRow(self)\n"
+          "    pcall(function()\n"
+          "        local n, v, a = self.attrNameTfd, self.attrTfd, self.attrTfd1\n"
+          "        local base = self.loaSize or 20\n"
+          "        local function setSize(s) n:setFontSize(s); v:setFontSize(s); a:setFontSize(s) end\n"
+          "        setSize(base)\n"
+          "        local total = n:getContentSize().width + 8 + v:getContentSize().width + 5\n"
+          "            + a:getContentSize().width\n"
+          "        if total > 205 then setSize(math.max(12, math.floor(base * 205 / total))) end\n"
+          "        local vw, aw = v:getContentSize().width, a:getContentSize().width\n"
+          "        v:setPositionX(n:getContentSize().width + 8 + vw / 2)\n"
+          "        a:setPositionX(v:getPositionX() + vw / 2 + 5 + aw / 2)\n"
+          "        self.attrPos1 = ccp(v:getPosition())\n"
+          "        self.attrPos2 = ccp(a:getPosition())\n"
+          "    end)\n"
+          "end\n"
+          "\n"
+          "function RoleBreakInfoItem:ctor(data, size)\n"),
+    Patch(BREAK_ITEM,
+          "    self:ignoreContentAdaptWithSize(false);\n"
+          "    self:setSize(cc.size(100, 30));\n",
+          "    self.loaSize = size\n"
+          "    loaFitBreakRow(self) -- LOA private server (H-33)\n"
+          "    self:ignoreContentAdaptWithSize(false);\n"
+          "    self:setSize(cc.size(100, 30));\n"),
+    Patch(BREAK_ITEM,
+          "            self.attrTfd1:setString(\"\")\n"
+          "        end\n",
+          "            self.attrTfd1:setString(\"\")\n"
+          "        end\n"
+          "        loaFitBreakRow(self) -- LOA private server (H-33)\n"),
 )

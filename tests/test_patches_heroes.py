@@ -329,3 +329,44 @@ end
     assert short[0] < 136                 # a short name keeps its size
     assert abs(long[0] - 136) < 1e-6      # drawn width, stroke included
     assert long[1] >= 30 - 68             # starts 5 after the badge (73 left of centre)
+
+
+def test_h32_breakthrough_hero_name_fits_its_plate(assets: Path) -> None:
+    text = patched(assets, ui_heroes.BREAK)
+    assert ("\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, "
+            "math.floor(28 * 190 / loaW))) end\n") in text
+    # after the name is set, before the bounce animation can run
+    assert (text.index("\t\tself.heroName:setString(tempHeroName)")
+            < text.index("\t\tself.heroName:setFontSize(28)\n")
+            < text.index("\t\tif isShowAni then"))
+
+
+def test_h33_growth_bonus_rows_end_inside_the_cell(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+function LBL:setFontSize(s) self.size = s end
+g_tools = {{rateToPercent = function(_, v) return string.format("%.1f%%", v * 100) end}}
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s, pos)
+    local l = newLabel(t, s); if pos then l:setPosition(pos) end; return l end}}
+local Item = loadfile("{lua_path(assets / ui_heroes.BREAK_ITEM)}")()
+local function row(name, value, add, later)
+    local o = setmetatable({{addNode = noop, ignoreContentAdaptWithSize = noop, setSize = noop}},
+                           {{__index = Item}})
+    o:init({{attrName = name, value = value, addValue = add}})
+    if later then o:updateValue(later) end
+    local nl, nr = edges(o.attrNameTfd)
+    local vl, vr = edges(o.attrTfd)
+    local al, ar = edges(o.attrTfd1)
+    io.write(string.format("%.1f %.1f %.1f %.1f %.1f %d %s; ", nr, vl, vr, al, ar, o.attrNameTfd.size,
+        tostring(o.attrPos2.x == o.attrTfd1.x and o.attrPos1.x == o.attrTfd.x)))
+end
+row("HP:", 0, 0.1)                       -- short: stock size 20
+row("Resistance:", 0, 0.1)               -- 11 + 4 + 4 bytes at 20 = 190 + 13 > 205
+row("Agility:", 0, 0.1, {{attrName = "Agility:", value = 0.3, addValue = 0.1}})
+""")
+    for case in out.split("; ")[:3]:
+        nr, vl, vr, al, ar, _size, pos = case.split()
+        assert float(nr) + 8 == float(vl) and float(vr) + 5 == float(al)
+        assert float(ar) <= 205
+        assert pos == "true"
+    sizes = [int(c.split()[5]) for c in out.split("; ")[:3]]
+    assert sizes[0] == 20 and sizes[1] < 20
