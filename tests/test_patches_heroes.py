@@ -192,7 +192,7 @@ def test_h18_both_soulstone_panels_keep_their_lines_inside_the_background(assets
     for rel, key in ((ui_heroes.SOUL_TIP, "f00411"), (ui_heroes.BEST_SOUL, "f00410")):
         text = patched(assets, rel)
         assert (f'createMMLabel(g_lan:getTxt("{key}"), 22, '
-                "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));") in text
+                "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));") in text
         assert text.count("self.nameTfd:setScale(w > 255 and 255 / w or 1)") == 2
 
 
@@ -393,3 +393,14 @@ P.showInfoDes(o, {{max_stone = 105, hero_name = "Astral Hunter", break_level = 1
     record, guide = out.split("|")[:2]
     assert "Astral Hunter Break Through To + 1" in record
     assert "Astral Hunter Break Through To + 1" in guide
+
+
+@pytest.mark.parametrize("text", ["(Hero 6-Star Upgrade Materials)",
+                                  "(Hero 1-Star to 5-Star Upgrade Materials)"])
+def test_h18_materials_line_wraps_on_spaces_in_its_box(text: str) -> None:
+    from tests.test_patches_items import fit_case
+    fs, lines, widest = fit_case(text, 22, 225, 56)
+    # a two-line box: patch 12 breaks on spaces within 0.86 of the width,
+    # so the engine has nothing left to break mid-word
+    assert lines == 2 and widest <= 0.86 * 225 + 1 and fs >= 13
+    assert lines * fs * 1.375 <= 56 + 1

@@ -284,9 +284,12 @@ PATCHES: tuple[Patch, ...] = (
     #     covered panel's line and name showed beyond its edge ("...erials)
     #     Materials)", the purple "(Hunter)" ghost) and the side tab covered
     #     the visible line. In both panels the name is scaled to at most 255
-    #     (it ends by x 405) and the materials line gets a 225 x 48 box (it
-    #     ends before the tab at x 380), wrapped and shrunk by patch 12,
-    #     2 lower; so the covered panel's copy stays behind the cover.
+    #     (it ends by x 405) and the materials line gets a 225 x 56 box (it
+    #     ends before the tab at x 380), wrapped and shrunk by patch 12, its
+    #     top 10 under the count line; so the covered panel's copy stays
+    #     behind the cover. 56 is above 1.8 lines at 22, so patch 12 wraps
+    #     on spaces: a 48-high box was a one-line box, which shrank the line
+    #     to size 12 and the engine still broke it ("Mater|ials", run 38b).
     Patch(SOUL_TIP,
           "    self.nameTfd:setString(self.itemVo.name);\n"
           "    self.nameTfd:setColor(g_colorManager:getQualityColor(self.itemVo.quality));\n"
@@ -303,7 +306,7 @@ PATCHES: tuple[Patch, ...] = (
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
           "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
-          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+          "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));\n"),
     *[Patch(BEST_SOUL,
             "    self.nameTfd:setString(\"\");\n"
             "    self.nameTfd:setString(self.itemVo.name);\n" + after,
@@ -316,7 +319,7 @@ PATCHES: tuple[Patch, ...] = (
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
           "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
-          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+          "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));\n"),
     # H-19 (T-029). RoleUIEquipGetPathRender: the stage name starts at x -25
     #     of a 330-wide row whose text area ends at 155, with no box;
     #     "Cross-Server Showdown" ran out of the row and was clipped. Scaled
