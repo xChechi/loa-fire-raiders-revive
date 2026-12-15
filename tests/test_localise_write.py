@@ -498,3 +498,13 @@ def test_final_wave_requests_of_world_and_generic():
     assert all(K[k] == " times" for k in ("ass000062", "ass000066", "ass000069"))
     # T-017: the times sign of 消耗突破石* reads as "x" before the count
     assert zh["h12011"] == "消耗突破石*" and K["h12011"] == "Costs Breakthrough Stones x"
+
+
+def test_nobility_star_suffix_reads_n_star(tmp_path: Path):
+    # Run 39 N39-10: MyGroupInfoUI.lua:455 builds name .. star .. m00501;
+    # "1 Star" became "1-Star" (f00142 "%s %d-Star"), with no space glued in.
+    src = tmp_path / "Language_cn.lua"
+    src.write_bytes('Language = {\n    m00501 = [[星]],\n};\n'.encode("utf-8"))
+    dst = tmp_path / "Language_en.lua"
+    write_lua(src, dst, Renderer({"星": "Star"}, set()), (set(), {"m00501"}))
+    assert 'm00501 = "-Star",' in dst.read_text(encoding="utf-8")

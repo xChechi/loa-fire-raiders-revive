@@ -347,13 +347,18 @@ KEY_OVERRIDES = {
     # 消耗突破石*: the * is the times sign before the stone count, a separate
     # node (RoleBreakInfoPanel.lua:185, 260); "Breakthrough Stone* 105" (T-017).
     "h12011": "Costs Breakthrough Stones x",
+    # 星 after the nobility star count on the profile (MyGroupInfoUI.lua:455
+    # name .. star .. m00501): "Knight1 Star" -> "1-Star" as in f00142
+    # "%s %d-Star"; written as is (CONCAT_EXACT), the space before the count
+    # is a Lua request (run 39 N39-10).
+    "m00501": "-Star",
 }
 
 # Keys written exactly as KEY_OVERRIDES gives them, without the separating
 # space of space_for_concat: every key glued before c00165 前 ("ago") already
 # ends in a space (c00162 " Days ", c00171 " Hours ", c00254 " min "), so the
 # added one read "14 Days  ago" with a double gap (run 38b T-111).
-CONCAT_EXACT = {"c00165"}
+CONCAT_EXACT = {"c00165", "m00501"}
 
 # Rule texts: a list number glued to its text ("1.Unlocks at Lv.64.", T-077),
 # and "Lv. 20" that the label wrapped at the space ("Lv." / "20.", T-086);
