@@ -482,12 +482,18 @@ PATCHES: tuple[Patch, ...] = (
           "\t\t\tlocal dx = x[3] + w(3) + 16 - (x[4] - w(4))\n"
           "\t\t\tfor i = 4, 7 do x[i] = x[i] + dx end\n"
           "\t\t\tlocal left = x[1] - w(1)\n"
-          "\t\t\tlocal right = math.max(x[6] + w(6), x[7] + w(7) / 2)\n"
+          "\t\t\tlocal right = x[6] + w(6)\n"
           "\t\t\tlocal k = math.min(1, (R - L) / (right - left))\n"
           "\t\t\tlocal mid = (left + right) / 2\n"
           "\t\t\tfor i, n in ipairs(r.nodes) do\n"
           "\t\t\t\tn:setScale(r.sc[i] * k); n:setPositionX((L + R) / 2 + (x[i] - mid) * k)\n"
           "\t\t\tend\n"
+          # Run 40 (N40-11): the strike line kept its stock place and length
+          # (about 702-907 of the frame) and crossed "ce:" and the icon; it
+          # covers the old price number only, 4 past each end.
+          "\t\t\tlocal line, num = r.nodes[7], r.nodes[6]\n"
+          "\t\t\tline:setScaleX((w(6) + 8) / math.max(line:getContentSize().width, 1) * k)\n"
+          "\t\t\tline:setPositionX(num:getPositionX() + w(6) * k / 2)\n"
           "\t\tend\n"),
     # G-13. Angel Assistant gold-trial log (T-177): the last line
     #       "Obtained (incl. cumulative damage rewards):" and the "You

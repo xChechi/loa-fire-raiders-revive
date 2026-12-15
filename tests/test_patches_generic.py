@@ -546,7 +546,8 @@ def test_g12_price_row_fits_the_panel() -> None:
     lua = r"""
 local function node(x, w) return {x = x, w = w, s = 1,
     getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
-    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v end,
+    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v; n.sx = v end,
+    setScaleX = function(n, v) n.sx = v end,
     getContentSize = function(n) return {width = n.w} end} end
 local function run(newW)
     local nodes = {node(-430, 71), node(-407, 47), node(-383, newW), node(-160, 187),
@@ -555,15 +556,19 @@ local function run(newW)
     for i, n in ipairs(nodes) do self.loaRow.xs[i] = n.x; self.loaRow.sc[i] = 1 end
 """ + body + r"""
     local left = nodes[1].x - nodes[1].w * nodes[1].s
-    local right = math.max(nodes[6].x + nodes[6].w * nodes[6].s, nodes[7].x + nodes[7].w * nodes[7].s / 2)
+    local right = nodes[6].x + nodes[6].w * nodes[6].s
+    local line = nodes[7]
+    local over = string.format("%.1f,%.1f", (line.x - line.w * line.sx / 2) - nodes[6].x,
+        (line.x + line.w * line.sx / 2) - right)
     local gap = (nodes[4].x - nodes[4].w * nodes[4].s) - (nodes[3].x + nodes[3].w * nodes[3].s)
-    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap)
+    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap) .. "," .. over
 end
 io.write(run(121), " ", run(75))
 """
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == "-550,30,0.963,15.4 -538,18,1.000,16.0"
+    # run 40 N40-11: the strike line covers the old price number only, 4 past each end
+    assert proc.stdout == "-550,30,0.963,15.4,-3.9,3.9 -538,18,1.000,16.0,-4.0,4.0"
 
 
 # G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --
