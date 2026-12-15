@@ -637,3 +637,34 @@ end
     assert [r[:4] for r in rows] == [["Settings", "-32", "240", "90"], ["Log", "-32", "90", "90"]]
     assert all(float(r[4]) <= 100.01 for r in rows) and float(rows[0][4]) == 100.0
     assert all(r[5] == "false" and r[6] == "1000" for r in rows)
+
+
+def test_x13_research_grid_listener_takes_the_answer_without_the_insert_idiom(assets: Path) -> None:
+    text = _text(assets / ui_growth.RESEARCH_PANEL)
+    listener = text.split("function SociatyResearchPanel:onReceive(evt, rs)")[1].split("\nend\n")[0]
+    assert "table.insert" not in listener and "or {}\n" not in listener.replace("rs.techs or {}", "")
+    assert "if jit and jit.off then jit.off(SociatyResearchPanel.onReceive) end" in text
+    out = run_lua(f"""
+g_class.MMEventNode = nil
+local P = loadfile("{lua_path(assets / ui_growth.RESEARCH_PANEL)}")()
+local got = {{}}
+local function card(id)
+    return {{setData = function(_, techs, gold, diamond, cd)
+        got[id] = (techs and #techs or 0) .. "/" .. tostring(gold) end}}
+end
+-- the grid's cards, keyed by building as the constructor keys them; 15000 has no card
+local o = setmetatable({{itemsId = {{"11000", "12000", "13000"}},
+    items = {{["11000"] = card("11000"), ["12000"] = card("12000")}}}}, {{__index = P}})
+-- the answer after a gold donation to (11000, 3): every unlocked line, 200 times (hot)
+local rs = {{gold_donate_times = 1, diamond_donate_times = 0, donate_cooldown = 0, techs = {{
+    {{building = 11000, effect_type = 1, level = 0, exp = 0}},
+    {{building = 11000, effect_type = 3, level = 1, exp = 3}},
+    {{building = 12000, effect_type = 1, level = 0, exp = 0}},
+    {{building = 15000, effect_type = 1, level = 0, exp = 0}}}}}}
+for _ = 1, 200 do o:onReceive("5_2462", rs) end
+io.write(got["11000"], " ", got["12000"], " ", tostring(got["13000"]), ";")
+-- no techs at all, and a building listed with no card: no error
+o:onReceive("5_2462", {{gold_donate_times = 2}})
+io.write(got["11000"], " ", got["12000"])
+""")
+    assert out == "2/1 1/1 nil;0/2 0/2"

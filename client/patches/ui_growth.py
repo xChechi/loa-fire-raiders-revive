@@ -30,6 +30,7 @@ RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
 ASSIST_CELL = UI + "assistant/FunctionCell.lua"
 ACADEMY_BOX = UI + "sociaty/sociatyResearch/SociatyResearchBox.lua"
 ASSIST_PANEL = UI + "assistant/AssistantPanel.lua"
+RESEARCH_PANEL = UI + "sociaty/sociatyResearch/SociatyResearchPanel.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -514,4 +515,49 @@ PATCHES: tuple[Patch, ...] = (
           "            l:setPosition(ccp(-32, 390 - k * 150))\n"
           "            self.tabGroup:addChild(l, 1000)\n"
           "        end)\n"),
+    # X-13 (N39-02, REQ2-server-1). Guild > Academy, SociatyResearchPanel:
+    #     onReceive (the 5_2462 listener of the building grid): run 39
+    #     uploaded "sociaty/socia...:67: bad argument #1 to 'insert' (table
+    #     expected, got nil)" after a gold donation, and the card stayed 0/60
+    #     even after reopening, since the error stops the dispatcher's pass
+    #     before the open donate panel gets the answer. Checked: line 67 is
+    #     this function's `table.insert(techs[key], v)` both in stock and as
+    #     our patches ship it (no patch of ours touches this file, `techs` or
+    #     the 5_2462 listeners' code, and no other sociaty file has an insert
+    #     on line 67 by Lua's line count); the server's answer has the shape
+    #     the listener reads (fz-server). By Lua rules techs[key] cannot be
+    #     nil right after `techs[key] = techs[key] or {}`, so the likely cause
+    #     is the device's old LuaJIT compiling that hot loop wrongly. The loop
+    #     now keeps the list in a local (no "t[k] or {}" + insert), takes a
+    #     missing rs.techs as empty, skips a building without a card, and the
+    #     JIT is switched off for this one listener.
+    Patch(RESEARCH_PANEL,
+          "    for _, v in ipairs(rs.techs) do\n"
+          "        local key = tostring(v.building)\n"
+          "        techs[key] = techs[key] or {}\n"
+          "        table.insert(techs[key], v)\n"
+          "    end\n"
+          "    for _, v in ipairs(itemsId) do\n"
+          "        self.items[v]:setData(techs[v], rs.gold_donate_times,\n"
+          "            rs.diamond_donate_times, rs.donate_cooldown)\n"
+          "    end\n"
+          "end\n",
+          "    -- LOA private server (X-13): see client/patches/ui_growth.py.\n"
+          "    for _, v in ipairs(rs.techs or {}) do\n"
+          "        local key = tostring(v.building)\n"
+          "        local list = techs[key]\n"
+          "        if list == nil then\n"
+          "            list = {}\n"
+          "            techs[key] = list\n"
+          "        end\n"
+          "        list[#list + 1] = v\n"
+          "    end\n"
+          "    for _, v in ipairs(itemsId) do\n"
+          "        if self.items[v] then\n"
+          "            self.items[v]:setData(techs[v], rs.gold_donate_times,\n"
+          "                rs.diamond_donate_times, rs.donate_cooldown)\n"
+          "        end\n"
+          "    end\n"
+          "end\n"
+          "if jit and jit.off then jit.off(SociatyResearchPanel.onReceive) end -- LOA private server (X-13)\n"),
 )
