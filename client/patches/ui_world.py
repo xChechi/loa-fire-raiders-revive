@@ -1002,4 +1002,23 @@ PATCHES: tuple[Patch, ...] = (
           "kCCTextAlignmentLeft)\n",
           '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,34), '
           "kCCTextAlignmentLeft) -- LOA private server (W-77)\n"),
+    # W-78. Guild Vault Chapter Chest (run 40 N40-01, frame `g-vchest`):
+    #       the countdown ends at centerX - 75 with x10011 "until reset"
+    #       after it, and the chest status (x10014 "Claimable after
+    #       clearing", 22) is centred on centerX + 110; in English the
+    #       title ran to x 685 of the frame and the status started at 605.
+    #       The countdown now ends where "until reset" plus a 16 gap still
+    #       ends before the widest status starts: centerX + 110 - (status
+    #       width / 2) - 16 - (title width), measured the way patches 12 and
+    #       51 measure (about centerX - 181, so the line reads 347-584 and
+    #       the status 600-900). Chinese keeps centerX - 75.
+    Patch(UI + "GVEChapterAwardUI.lua",
+          '    self.cdLabel=g_cocoGUI_creator:add_txt(24, "00:00:00", centerX-75, centerY+205, \n',
+          '    local loaCdX = centerX-75 -- LOA private server (W-78)\n'
+          '    local loaT, loaS = g_lan:getTxt("x10011"), g_lan:getTxt("x10014")\n'
+          f"    if not loaT:find({_CJK}) then\n"
+          "        loaCdX = math.min(loaCdX, centerX + 110 - ("
+          + _W.format(s="loaS", n=22) + ") / 2 - 16 - (" + _W.format(s="loaT", n=24) + "))\n"
+          "    end\n"
+          '    self.cdLabel=g_cocoGUI_creator:add_txt(24, "00:00:00", loaCdX, centerY+205, \n'),
 )

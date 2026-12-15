@@ -537,3 +537,28 @@ def test_w42_every_merit_tip_fits_the_strip_through_patch_12() -> None:
         assert proc.returncode == 0, proc.stderr
         w, h, size = map(float, proc.stdout.split())
         assert w <= 480 and h <= 40 and size >= 12, (tip, w, h, size)
+
+
+@pytest.mark.parametrize(("title", "status", "chinese"), [
+    ("until reset", "Claimable after clearing", False),
+    ("后重置", "通关后可领取", True),
+])
+def test_w78_vault_chest_countdown_ends_before_the_status(title: str, status: str, chinese: bool) -> None:
+    patch = _patch("GVEChapterAwardUI.lua", "W-78")
+    block = patch.new.split("    self.cdLabel=")[0]
+    out = run_lua(
+        "DEFAULT_TEXT_FONT = 'f'\n"
+        "CCLabelTTF = {create = function(_, s, f, n) return {getContentSize = function()\n"
+        "    return {width = #s * n / 2} end} end}\n"
+        f'local T = {{x10011 = "{title}", x10014 = "{status}"}}\n'
+        "g_lan = {getTxt = function(_, k) return T[k] end}\n"
+        "local centerX = 640\n" + block
+        + "io.write(loaCdX)\n")
+    x = float(out)
+    if chinese:
+        assert x == 640 - 75
+    else:
+        title_w = len(title) * 12 + 2 * len(title)
+        status_w = len(status) * 11 + 2 * len(status)
+        # time ends at x, "until reset" follows, the status (centred on 750) starts 16 later
+        assert x + title_w + 16 <= 640 + 110 - status_w / 2 + 0.01
