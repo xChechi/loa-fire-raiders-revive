@@ -334,7 +334,10 @@ MMS_BUTTON = "scripts/app/game/framework/components/button/MMSButton.lua"
 # 12 does (a bare probe label plus 2 px of stroke per glyph) and, when it is
 # wider than 0.85 of the button, lowers the font size: on one line, or on two
 # lines split at the space that balances them when that gives the larger size
-# and both lines fit 0.9 of the button's height. Below patch 12's minimum size
+# and both lines fit 0.65 of the button's height (the texture's height: its
+# drawn plate inside the rim is about 0.63 of it on common_big1.png, 53 of 84,
+# and 0.71 on btn_green.png, 47 of 66; at 0.9 "Summon / x1" and "Change /
+# Avatar" sat on the rim, N-01). Below patch 12's minimum size
 # 12 the title renderer is scaled down as a last resort. The size the caller
 # asked for is kept, so a later setTitleFontSize, loadTextureNormal (tabs,
 # changeDisplay) or setSize refits from it. Titles that fit and titles with
@@ -396,7 +399,7 @@ do
                 local two = {best[2], best[3]}
                 local s2 = shrink(two, font, base, limit)
                 local function tall(sz)
-                    return CCLabelTTF:create("Ag\nAg", font, sz):getContentSize().height > 0.9 * h
+                    return CCLabelTTF:create("Ag\nAg", font, sz):getContentSize().height > 0.65 * h
                 end
                 while s2 > MIN_SIZE and tall(s2) do s2 = s2 - 1 end
                 if s2 > s and not tall(s2) then return best[2] .. "\n" .. best[3], s2, 1 end

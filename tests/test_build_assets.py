@@ -1256,7 +1256,8 @@ function CCLabelTTF:getFontName() return self.font end
 function CCLabelTTF:setScale(s) self.scale = s end
 CCLabelTTF.enableStrokeEx = noop
 -- the engine button: its title renderer is drawn by C++ and never measured
-PLATES = {{["plate.png"] = {{147, 60}}, ["wide.png"] = {{400, 60}}, ["small.png"] = {{80, 30}}}}
+PLATES = {{["plate.png"] = {{147, 60}}, ["wide.png"] = {{400, 60}}, ["small.png"] = {{80, 30}},
+          ["big.png"] = {{186, 90}}}}
 XButton = {{}}
 XButton.__index = XButton
 function XButton.create(cls)
@@ -1301,18 +1302,26 @@ show(w)
 local z = MMSButton.new("wide.png", 0, 0, "Upgrade Training Slot")
 z:setSize({{width = 147, height = 60}})
 show(z)
+-- N-01: two lines only when they fit 0.65 of the texture; "Summon x10" at 30
+-- is one line at 27, two lines would be 28 at 0.9 (the rim) but 20 at 0.65
+local n = MMSButton.new("big.png")
+n:setTitleText("Summon x10")
+n:setTitleFontSize(30)
+show(n)
 -- Chinese is left to the engine
 show(MMSButton.new("plate.png", 0, 0, "升级训练位升级训练位升级训练位"))
 """)
     assert out == (
-        "Upgrade|Training Slot 16 nil fits; "
-        "Upgrade|Training Slot 16 nil fits; "
+        # two lines at 13 (2.8 x 13 = 36.4 <= 0.65 x 60 = 39) beat one line at 12
+        "Upgrade|Training Slot 13 nil fits; "
+        "Upgrade|Training Slot 13 nil fits; "
         "OK 24 nil fits; "
         "Train 20 nil fits; "
         "Breakthroughs 16 nil fits; "
         "Supercalifragilistic 12 0.48850574712644 fits; "
         "Upgrade Training Slot 24 nil fits; "
-        "Upgrade|Training Slot 16 nil fits; "
+        "Upgrade|Training Slot 13 nil fits; "
+        "Summon x10 27 nil fits; "
         "升级训练位升级训练位升级训练位 24 nil OVER; "
     )
 
