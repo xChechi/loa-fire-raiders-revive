@@ -2955,10 +2955,11 @@ outline = "#7a1010"
 preset = "screen_text"
 path = "ui/coin_try_award_notget.png"
 zh = "未达成"
-en = "Not Reached"
+# two lines: on one line at 16 px the space vanished ("NotReached", run 39 N39-11)
+en = "Not\nReached"
 mask = "opaque"
 erase = [[24, 52, 28, 65], [28, 50, 32, 74], [32, 44, 36, 77], [36, 43, 40, 77], [40, 43, 44, 76], [44, 44, 48, 75], [48, 39, 52, 75], [52, 38, 56, 72], [56, 38, 60, 70], [60, 33, 64, 68], [64, 33, 68, 67], [68, 33, 72, 65], [72, 35, 76, 65], [76, 31, 80, 63], [80, 29, 84, 62], [84, 24, 88, 60], [88, 23, 92, 59], [92, 22, 96, 56], [96, 22, 100, 55], [100, 23, 104, 52], [104, 26, 108, 52], [108, 37, 112, 51]]
-text = [23, 36, 113, 60]
+text = [30, 28, 108, 70]
 rotate = 20
 fill = ["#b4b4b4", "#8c8c8c"]
 outline = "#1c1c1c"
@@ -3975,3 +3976,54 @@ fill = ["#fff6c0", "#ffc030"]
 outline = "#5a1000"
 stroke = 0.14
 rotate = 4
+
+# --- round 2 (run 39, 15-12-2026) ---------------------------------------------------
+
+[[image]]
+# T2-2 (N39-06): the swap buttons beside the other teams once one team is picked
+# (highArena/ClashPanel.lua:589, DefencePanel.lua:202, crossServerArena/*); white
+# type on the green pill, the twin of topArena/quxiao.png "Cancel".
+preset = "screen_plate"
+path = "ui/topArena/ChangeSmallBtn.png"
+zh = "换位"
+en = "Swap"
+grow = 3
+halo = 4
+erase = [66, 28, 124, 60]
+text = [54, 26, 136, 62]
+fill = ["#ffffff", "#e8f8ec"]
+outline = "#0a3a1a"
+stroke = 0.14
+max_size = 30
+
+[[image]]
+# The larger twin of ChangeSmallBtn (no stock Lua reference, same art).
+preset = "screen_plate"
+path = "ui/topArena/changeBigBtn.png"
+zh = "换位"
+en = "Swap"
+grow = 3
+halo = 4
+erase = [64, 28, 126, 62]
+text = [52, 26, 138, 64]
+fill = ["#ffffff", "#e8f8ec"]
+outline = "#0a3a1a"
+stroke = 0.14
+max_size = 32
+
+[[image]]
+# T2-1 (N39-03): Mystic Merchant shop title on the awning (MysteryUI.lua:152
+# "bg/curtain.png"), white type with a dark brown rim between the coins and
+# the shrimp.
+preset = "screen_plate"
+path = "ui/bg/curtain.png"
+zh = "神秘商店"
+en = "Mystic Shop"
+grow = 3
+halo = 5
+erase = [312, 16, 524, 86]
+text = [290, 18, 546, 84]
+fill = ["#ffffff", "#f4ece4"]
+outline = "#3a1408"
+stroke = 0.14
+max_size = 46

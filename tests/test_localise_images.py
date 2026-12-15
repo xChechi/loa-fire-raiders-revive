@@ -462,6 +462,7 @@ def test_real_name_images_use_the_translated_game_names():
 def test_images_still_chinese_in_run_38b_are_in_the_table():
     entries = {e.path: e for e in load_table()}
     fz = TABLE.read_text(encoding="utf-8").split("final fix wave (fz-text", 1)[1]
+    fz = fz.split("round 2 (run 39", 1)[0]
     assert fz.count("[[image]]") == 47
     # T-039: TrainPanel.lua draws train_speed_up_bg (the _btn_bg entry is unused)
     assert entries["ui/train_speed_up_bg.png"].en == entries["ui/train_speed_up_bg2.png"].en == "Speed Up"
@@ -543,3 +544,12 @@ def test_requests_of_world_and_heroes_are_in_the_table():
     # T-005: the hero window pill, all three states
     for name in ("btnIcon", "btnIconSeleted", "currentIcon"):
         assert entries[f"ui/nslm_rolePanelUI/{name}.png"].en == "Info", name
+
+
+def test_round_two_images_of_run_39_are_in_the_table():
+    entries = {e.path: e for e in load_table()}
+    assert entries["ui/bg/curtain.png"].en == "Mystic Shop"                      # N39-03
+    assert entries["ui/topArena/ChangeSmallBtn.png"].en == "Swap"                 # N39-06
+    assert entries["ui/topArena/changeBigBtn.png"].en == "Swap"
+    # N39-11: on one line the space vanished at 16 px ("NotReached")
+    assert entries["ui/coin_try_award_notget.png"].en.split("\n") == ["Not", "Reached"]
