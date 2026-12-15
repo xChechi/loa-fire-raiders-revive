@@ -489,4 +489,53 @@ PATCHES: tuple[Patch, ...] = (
           "\tlocal str = temp.name .. temp.star;\n",
           '\tlocal str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501"); '
           "-- LOA private server (I-24)\n"),
+    # I-25 (H3-1, N40-02). Train, the slots locked by nobility (train_type 2,
+    #     TrainCell:createUnLockType): "Requires VIP N" at y 27 and the red
+    #     "Requires Marquis 3-Star" at y 3 are unbounded 22-point lines on a
+    #     card whose face is about 195 wide (run 40 train3: 570 to 765). The
+    #     nobility line drew about 290 (520 to ~810), over the next card,
+    #     and the last card's was clipped ("3-S"); "Requires VIP 18" drew 193.
+    #     The nobility line now hangs from y 14 in a 200-wide box with no
+    #     height, centred: patch 12 wraps it on spaces (limit 172), so
+    #     "Requires / Marquis / 3-Star" stacks on the empty card below the VIP
+    #     line. The VIP line is scaled, stroke counted, to at most 180.
+    #     "Requires VIP 0" on the same slots is stock data, not a fault of
+    #     ours: train_info slot 11 has vip_need 0 with unlock_nobility_level
+    #     19 (slot 12 has 6 and 19), and the stock code prints the VIP line
+    #     for every train_type 2 slot; 0 means no VIP requirement. Left as is.
+    Patch(TRAIN_CELL,
+          '\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("m00321").. self.data.vip_need,22, '
+          "ccp(0,27),nil,nil,true,ccp(0.5,0.5))\n"
+          "\t\tself.bg:addNode(tf1);\n"
+          "\t\ttf1:setColor(needColor);\n",
+          '\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("m00321").. self.data.vip_need,22, '
+          "ccp(0,27),nil,nil,true,ccp(0.5,0.5))\n"
+          "\t\tself.bg:addNode(tf1);\n"
+          "\t\ttf1:setColor(needColor);\n"
+          "\t\tlocal loaW = tf1:getContentSize().width + 2 * #tf1:getString(); "
+          "tf1:setScale(loaW > 180 and 180 / loaW or 1) -- LOA private server (I-25)\n"),
+    Patch(TRAIN_CELL,
+          "\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(desc,22, ccp(0,3),nil,nil,true,ccp(0.5,0.5))\n",
+          "\t\tlocal tf1 = g_cocoGUI_creator:createMMLabel(desc,22, ccp(0,14),cc.size(200, 0),"
+          "kCCTextAlignmentCenter,true,ccp(0.5,1)) -- LOA private server (I-25)\n"),
+    # I-26 (H3-3, N40-07). Angel > Advance, the cost row: "Advance Cost:",
+    #     the stone, "X N" and the green "(Owned: N)" are laid end to end
+    #     from x -210 of a 560-wide panel (-280 to 280); run 40 angel-adv:
+    #     the row drew 493 (552 to 1045 on the panel's 485 to 1033), so the
+    #     "(Owned: 0)" crossed the inner edge, and a larger count runs
+    #     further. After each update the row's drawn width W (to the end of
+    #     "(Owned: N)", its stroke counted) is measured: the row keeps x -210
+    #     while it ends by x 262, else it moves left to end there (not past
+    #     x -262), and a row wider than 524 is also scaled to 524.
+    Patch(ANGEL_ADVANCE,
+          "\t\tself.totalLabel:setPositionX(posX)\n",
+          "\t\tself.totalLabel:setPositionX(posX)\n"
+          "\t\t-- LOA private server (I-26): the cost row stays inside the panel.\n"
+          "\t\tpcall(function()\n"
+          "\t\t\tlocal row, t = self.totalLabel:getParent(), self.totalLabel\n"
+          "\t\t\tlocal w = posX + t:getContentSize().width + 2 * #t:getString()\n"
+          "\t\t\tlocal k = w > 524 and 524 / w or 1\n"
+          "\t\t\trow:setScale(k)\n"
+          "\t\t\trow:setPositionX(math.max(-262, math.min(-210, 262 - w * k)))\n"
+          "\t\tend)\n"),
 )

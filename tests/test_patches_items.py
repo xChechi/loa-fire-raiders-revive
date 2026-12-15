@@ -454,3 +454,55 @@ local Cell = loadfile("{lua_path(assets / ui_items.TRAIN_CELL)}")()
 io.write(g_lan:getTxt("m00343", {{Cell.getNobilityByLevel({{}}, 3)}}))
 """)
     assert out == "Requires Knight 1-Star"
+
+
+@pytest.mark.parametrize("text", ["Requires Marquis 3-Star", "Requires Knight 1-Star",
+                                  "Requires Grand Duke 10-Star"])
+def test_i25_nobility_lock_line_wraps_inside_its_card(text: str) -> None:
+    # run 40 train3: card face about 195 wide; the line drew about 290
+    fs, lines, widest = fit_case(text, 22, 200, 0)
+    assert fs >= 18 and lines <= 3 and widest <= 195
+
+
+def test_i25_train_lock_lines_land(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    cell = patched(assets, ui_items.TRAIN_CELL)
+    assert ("createMMLabel(desc,22, ccp(0,14),cc.size(200, 0),kCCTextAlignmentCenter,true,"
+            "ccp(0.5,1))") in cell
+    assert "tf1:setScale(loaW > 180 and 180 / loaW or 1) -- LOA private server (I-25)" in cell
+
+
+def test_i26_angel_advance_cost_row_stays_inside_the_panel(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+local function label(x)
+    local l = {{text = "", x = x}}
+    function l:setString(t) self.text = t end
+    function l:getString() return self.text end
+    function l:getPositionX() return self.x end
+    function l:setPositionX(v) self.x = v end
+    -- 13 per byte at 26 as the label measures it (the stroke is on top)
+    function l:getContentSize() return {{width = #self.text * 13}} end
+    return l
+end
+ROW = {{x = -210, sc = 1}}
+function ROW:setScale(k) self.sc = k end
+function ROW:setPositionX(v) self.x = v end
+local Adv = loadfile("{lua_path(assets / ui_items.ANGEL_ADVANCE)}")()
+for _, owned in ipairs({{0, 12345, 1234567890123}}) do
+    g_lan = {{getTxt = function(_, k, a) return "(Owned: " .. a[1] .. ")" end}}
+    g_roleData = {{getItemNum = function() return owned end}}
+    local cost, total = label(250), label(0)
+    total.getParent = function() return ROW end
+    local o = setmetatable({{advanceInfo = {{advance_stone = 2}}, costLabel = cost, totalLabel = total}},
+                           {{__index = Adv}})
+    o:updateStoneNumber()
+    local w = total.x + #total.text * 15
+    io.write(string.format("%.2f %.2f %.4f;", ROW.x, ROW.x + w * ROW.sc, ROW.sc))
+end
+""")
+    rows = [[float(v) for v in c.split()] for c in out.strip(";").split(";")]
+    for left, right, k in rows:
+        assert left >= -262 - 1e-6 and right <= 262 + 1e-6
+    assert rows[0][0] == -210 and rows[0][2] == 1      # a row that fits keeps the stock start
+    assert rows[2][2] < 1                               # a very long one is scaled
