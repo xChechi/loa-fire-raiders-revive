@@ -350,8 +350,12 @@ PATCHES: tuple[Patch, ...] = (
     #       "Points per attempt" on y -90; the description wrapped to six
     #       lines and ran into the points line. The description gets y -45
     #       to 105 (below the "Choose a card pack" title at 130) and the
-    #       points line y -125 to -55; patch 12 fits both.
-    *[Patch(CARD_MASTER, f"ccp({x},10), cc.size(200,0)", f"ccp({x},30), cc.size(200,150)")
+    #       points line y -125 to -55; patch 12 fits both. Run 38b (T-189):
+    #       the Deluxe list's last line was still cut at the box's foot, as
+    #       patch 15 found for the stage story (patch 12 measures a line at
+    #       about 0.88 of what the engine draws). The text is fitted to 128
+    #       high and then drawn in the 150-high box (W-61).
+    *[Patch(CARD_MASTER, f"ccp({x},10), cc.size(200,0)", f"ccp({x},30), cc.size(200,128)")
       for x in (-405, 225)],
     *[Patch(CARD_MASTER, f"ccp({x},-90), cc.size(200,0)", f"ccp({x},-90), cc.size(200,70)")
       for x in (-405, 225)],
@@ -563,11 +567,23 @@ PATCHES: tuple[Patch, ...] = (
       for f in ("DigUI", "StrengthUI")],
     # W-42. Hall of Merit hint (T-137): f00137 is centred on its tip plate
     #       at 22 and ran past both plate edges over "Commoner" / "Knight
-    #       1-Star". At most the plate less 30.
-    _cap(UI + "sociaty/SociatyBanneretUI.lua",
-         "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
-         "self.tipBg:getContentSize().height/2))\n",
-         "self.tipTxt", "self.tipBg:getContentSize().width - 30", "W-42"),
+    #       1-Star". Run 38b: capped to the plate it still ran under both
+    #       names, which sit on the plate's ends (about 170 in from each).
+    #       The hint (and the two tips that rotate through it, f00138 /
+    #       f00139) now wraps in a box between the names, the plate less 340,
+    #       46 high (two lines; patch 12 fits each tip on setString).
+    Patch(UI + "sociaty/SociatyBanneretUI.lua",
+          "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
+          "self.tipBg:getContentSize().height/2))\n",
+          "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
+          "self.tipBg:getContentSize().height/2))\n"
+          f'    if not g_lan:getTxt("f00137"):find({_CJK}) then -- LOA private server (W-42)\n'
+          "        self.tipTxt:setDimensions(CCSize(math.max(200, "
+          "self.tipBg:getContentSize().width - 340), 46))\n"
+          "        self.tipTxt:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
+          "        self.tipTxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          '        self.tipTxt:setString(g_lan:getTxt("f00137"))\n'
+          "    end\n"),
     # W-43. Event exchange rows (T-181): "Exchanges Left\nN/M" is centred
     #       on the red box at 22, sized for the four-glyph Chinese (88
     #       wide). At most 110; both wonderful-activity versions.
@@ -575,4 +591,308 @@ PATCHES: tuple[Patch, ...] = (
            "\tself.progressTfd:setAnchorPoint(ccp(0.5, 0.5));\n", "self.progressTfd", "110",
            "W-43", indent="\t")
       for d in ("wonderfulactivity2", "wonderfulactivity3")],
+    # ---- Final fix wave (fz, 15-12-2026): run 38a / 38b rows left open. ----
+    # W-44. Arena cooldown panel (run 38b N-08): d00100 "Cooldown" starts at
+    #       x 136 and the first opponent card at about 269 cut it to
+    #       "Cooldow". It is centred on the timer and the reset button (x 190)
+    #       and at most 148 wide, clear of the card.
+    Patch(UI + "arena/CdPanel.lua",
+          "    self.cdSp:addChild(self.stc2);\n",
+          "    self.cdSp:addChild(self.stc2);\n"
+          f'    if not g_lan:getTxt("d00100"):find({_CJK}) then -- LOA private server (W-44)\n'
+          "        self.stc2:setAnchorPoint(ccp(0.5, 0.5)); self.stc2:setPositionX(190)\n"
+          "    end\n"
+          "    LOA_capWidth(self.stc2, 148)\n"),
+    # W-45. Ancient Arena cooldown panel (run 38b N-09): f00235 "Challenge on
+    #       Cooldown" starts at x 173 and ran under the first opponent card
+    #       (from about 343). Centred on the timer and the Reset button
+    #       (x 245) and at most 170 wide, as W-6 does for "Challenges Today:".
+    Patch(UI + "highArena/CdPanel.lua",
+          "    self.cdSp:addChild(self.stc2);\n",
+          "    self.cdSp:addChild(self.stc2);\n"
+          f'    if not g_lan:getTxt("f00235"):find({_CJK}) then -- LOA private server (W-45)\n'
+          "        self.stc2:setAnchorPoint(ccp(0.5, 0.5)); self.stc2:setPositionX(245)\n"
+          "    end\n"
+          "    LOA_capWidth(self.stc2, 170)\n"),
+    # W-48. Hero Trial cards (T-095, T-097): the status line under each card
+    #       ("Opens Tue, Fri & Sun", "Warrior grants attribute bonuses") is a
+    #       Label in a 435 x 33 box on a card about 280 wide, so neighbours
+    #       overlapped and descenders were cut. The box is 260 x 40: patch
+    #       12's Label hook shrinks any longer English line into it.
+    Patch(UI + "heroTry/HeroTryTypeItem.lua",
+          '\tself.openLabel=g_cocoGUI_creator:createLabel("",28,nil,\n'
+          "        cc.size(435, 33), kCCTextAlignmentCenter,true)\n",
+          '\tself.openLabel=g_cocoGUI_creator:createLabel("",28,nil,\n'
+          "        cc.size(260, 40), kCCTextAlignmentCenter,true) -- LOA private server (W-48)\n"),
+    # W-49. Hero Trial difficulty headers (T-096): "Difficulty II" sits in a
+    #       435 x 33 box over a 210-wide item, centred on y 315, where the
+    #       sword ornament of the icon below (drawn later) covers the line's
+    #       right end and the list edge cuts the left one. A 190 x 36 box
+    #       (patch 12 shrinks the line into it) raised to y 336, above the
+    #       sword's top (about 323), still inside the 350-high item.
+    Patch(UI + "heroTry/HeroTryTypeLevelItem.lua",
+          "\tlocal title_label = g_cocoGUI_creator:createLabel(self.data.name,28,nil,\n"
+          "        cc.size(435, 33), kCCTextAlignmentCenter,true)\n",
+          "\tlocal title_label = g_cocoGUI_creator:createLabel(self.data.name,28,nil,\n"
+          "        cc.size(190, 36), kCCTextAlignmentCenter,true) -- LOA private server (W-49)\n"),
+    Patch(UI + "heroTry/HeroTryTypeLevelItem.lua",
+          "\ttitle_label:setPosition(ccp(width*0.5,315))\n",
+          "\ttitle_label:setPosition(ccp(width*0.5,336)) -- LOA private server (W-49)\n"),
+    # W-50. Adventure map sweep ticket (T-065): "Sweep Ticket (76)" is
+    #       centred under the ticket button at the screen's left edge in a
+    #       200-wide box (about 170 drawn), so it started left of the
+    #       screen. A 150-wide box 10 to the right: patch 12 shrinks the
+    #       line to about 129, from about x 20 of the screen.
+    Patch(UI + "level/fg/box/LevelBoxPanel.lua",
+          '  self.item_num = g_cocoGUI_creator:createLabel(g_lan:getTxt("x03051").."("..hasPaperNum..")",'
+          "24,ccp(0,-35),\n        cc.size(200, 30), kCCTextAlignmentCenter,true)\n",
+          '  self.item_num = g_cocoGUI_creator:createLabel(g_lan:getTxt("x03051").."("..hasPaperNum..")",'
+          "24,ccp(10,-35),\n        cc.size(150, 30), kCCTextAlignmentCenter,true) "
+          "-- LOA private server (W-50)\n"),
+    # W-51. Adventure map stage banners (T-066): the stage name is one
+    #       unbounded line on a banner 211 to 236 wide ("Battleaxe Fortress"
+    #       past its ends). At most the banner less 40; all three banner
+    #       kinds (boss, normal / big, elite).
+    *[Patch(UI + "level/scene/LevelBuild.lua",
+            f"    g_cocoGUI_creator:add_txt_mm({size}, self.levelInfo.name, {pos}, img_tip, nil, "
+            "kCCTextAlignmentRight, kCCVerticalTextAlignmentCenter)\n",
+            f"    LOA_capWidth(g_cocoGUI_creator:add_txt_mm({size}, self.levelInfo.name, {pos}, img_tip, "
+            "nil, kCCTextAlignmentRight, kCCVerticalTextAlignmentCenter), "
+            "img_tip:getContentSize().width - 40) -- LOA private server (W-51)\n")
+      for size, pos in (("26", "tipTxtOffset.x - 32 + 25, tipTxtOffset.y + 20"),
+                        ("22", "tipTxtOffset.x - 13 - 4 - 10 + 50, tipTxtOffset.y - 4 + 12"),
+                        ("22", "tipTxtOffset.x - 32 + 25, tipTxtOffset.y + 12"))],
+    # W-52. Hero Chronicles chapter rows (T-079): x12012 "Unlocks after
+    #       clearing <stage> on Easy" is right-aligned to x 445 of the row
+    #       with no width and started left of it. At most 430.
+    _cap(UI + "recall/RecallLevelItem.lua",
+         '    self.lockDesc=g_cocoGUI_creator:createMMLabel("", 24, ccp(445,25), nil, '
+         "kCCTextAlignmentRight,nil,ccp(1,0.5))\n",
+         "self.lockDesc", "430", "W-52"),
+    # W-53. Hero Chronicles stage rewards (T-080): the drop icons start 25
+    #       right of "Rewards" (placed for 奖励：), so they covered "...ards".
+    #       Each icon row now starts 45 after the label's measured width,
+    #       never left of stock (Chinese keeps x + 60).
+    Patch(UI + "RecallLevelListUI.lua",
+          "        dropItem:setPosition(ccp(self.awardLabel:getPositionX()+(k-1)*80+60,"
+          "self.awardLabel:getPositionY()-40))\n",
+          "        dropItem:setPosition(ccp(self.awardLabel:getPositionX()+(k-1)*80+"
+          "math.max(60, self.awardLabel:getContentSize().width + 45),"
+          "self.awardLabel:getPositionY()-40)) -- LOA private server (W-53)\n"),
+    # W-54. Hero Chronicles chapter plates (T-078): the plate grows to the
+    #       name plus 50, and items are 305 apart, so long names ("The
+    #       Forest's Magic Tribe") made plates overlap. The name is at most
+    #       250 and the plate follows its drawn width (at most 300).
+    Patch(UI + "recall/RecallChapterItem.lua",
+          "    self.chapterBg:setPreferredSize(cc.size(self.chapterName:getContentSize().width+50,66))\n",
+          "    LOA_capWidth(self.chapterName, 250) -- LOA private server (W-54)\n"
+          "    self.chapterBg:setPreferredSize(cc.size(self.chapterName:getContentSize().width"
+          "*self.chapterName:getScale()+50,66))\n"),
+    # W-55. Angel Trial bottom bar (T-083): the gold starts at x 306 and the
+    #       diamond icon at about 434; "49,981,036" ran into it. At most 124.
+    _cap(UI + "angelTry/angelTrainScene/AngelTrainSceneUIPanel.lua",
+         "    self.coinTfd:setAnchorPoint(ccp(0, 0));\n", "self.coinTfd", "124", "W-55"),
+    # W-56. Gold Trial (T-091) and its reward list (T-093): "Attempts Left:
+    #       2/2" at 32 in a 36-high box and "Today's Total Damage: 0" at 30
+    #       in a 34-high box lost their descenders. 44 and 42 high.
+    Patch(UI + "GoldTryUI.lua",
+          "    self.leftTimeLabel=g_cocoGUI_creator:createLabel(\"\",32,ccp(hSceneWidth-30,hSceneHeight-310),\n"
+          "        cc.size(500, 36), kCCTextAlignmentRight,true)\n",
+          "    self.leftTimeLabel=g_cocoGUI_creator:createLabel(\"\",32,ccp(hSceneWidth-30,hSceneHeight-310),\n"
+          "        cc.size(500, 44), kCCTextAlignmentRight,true) -- LOA private server (W-56)\n"),
+    Patch(UI + "GoldTryAwardUI.lua",
+          '\t\tg_lan:getTxt("x02003")..toint(g_roleData.goldTryDamage),30,nil,\n'
+          "        cc.size(500, 34), kCCTextAlignmentCenter)\n",
+          '\t\tg_lan:getTxt("x02003")..toint(g_roleData.goldTryDamage),30,nil,\n'
+          "        cc.size(500, 42), kCCTextAlignmentCenter) -- LOA private server (W-56)\n"),
+    # W-57. Arena menu cards (T-103): the status line ("Sign-up Phase",
+    #       "Current Points Stage") sits 45 under the card name at 30, and
+    #       on the bottom row it was cut by the screen's lower edge. The name
+    #       moves up 4 and the status up 6 (still 30 apart).
+    Patch(UI + "arenaTypeSelect/ArenaTypeRenderNew.lua",
+          '    local nameTfd = g_cocoGUI_creator:createMMLabel("", 30, ccp(0, -10), cc.size(0, 0), '
+          "kCCTextAlignmentCenter,true);\n",
+          '    local nameTfd = g_cocoGUI_creator:createMMLabel("", 30, ccp(0, -6), cc.size(0, 0), '
+          "kCCTextAlignmentCenter,true); -- LOA private server (W-57)\n"),
+    Patch(UI + "arenaTypeSelect/ArenaTypeRenderNew.lua",
+          '    local InfoTfd = g_cocoGUI_creator:createMMLabel("", 30, ccp(0, -55), cc.size(0, 0), '
+          "kCCTextAlignmentCenter,true)\n",
+          '    local InfoTfd = g_cocoGUI_creator:createMMLabel("", 30, ccp(0, -49), cc.size(0, 0), '
+          "kCCTextAlignmentCenter,true) -- LOA private server (W-57)\n"),
+    # W-58. Divine Ruins (T-100): x07002 "Progress" is centred on x -400 of
+    #       the progress bar and ran onto the bar (from about -360). It ends
+    #       at -362 and is at most 110 wide, inside the panel.
+    Patch(UI + "NpcTowerUI.lua",
+          "  progressLabel:setPosition(ccp(-400,15))\n",
+          "  progressLabel:setPosition(ccp(-400,15))\n"
+          f"  if not progressLabel:getString():find({_CJK}) then -- LOA private server (W-58)\n"
+          "    progressLabel:setAnchorPoint(ccp(1, 0.5)); progressLabel:setPositionX(-362)\n"
+          "  end\n"
+          "  LOA_capWidth(progressLabel, 110)\n"),
+    # W-59. VIP Weekly countdown (T-101): the time is a Label in the default
+    #       320 x 56 area from about x -125, so "6 Days 12 Hour 48 min 59
+    #       sec" ran past the panel's right edge. English gets a 175 x 56
+    #       area (two lines), which patch 12 refits on every tick.
+    Patch(UI + "VIPGiftUI.lua",
+          "    parent:addChild(self.cdTime)\n",
+          "    parent:addChild(self.cdTime)\n"
+          f'    if not g_lan:getTxt("x09002"):find({_CJK}) then '
+          "self.cdTime:setTextAreaSize(cc.size(175, 56)) end -- LOA private server (W-59)\n"),
+    # W-60. Arena battle report rows (T-111): the name and "N Days ago"
+    #       start at x 412 and the share / replay buttons are centred on y
+    #       80 from x about 577, so both lines ran under them. In English
+    #       the buttons move down to the date line (y 45), the name gets
+    #       the row's width (at most 300) and the date at most 160.
+    Patch(UI + "arena/battleReport/BattleReportRender.lua",
+          "        self.shereBtn:setPositionX(self.shereBtn:getPositionX() + offsetX);\n",
+          "        self.shereBtn:setPositionX(self.shereBtn:getPositionX() + offsetX);\n"
+          f'        if not g_lan:getTxt("c00165"):find({_CJK}) then -- LOA private server (W-60)\n'
+          "            self.lookBtn:setPositionY(45); self.shereBtn:setPositionY(45)\n"
+          "            if self.nameTfd then LOA_capWidth(self.nameTfd, 300) end\n"
+          "            if self.timeTfd then LOA_capWidth(self.timeTfd, 160) end\n"
+          "        end\n"),
+    # W-61. The draw half of W-17 (T-189): each pack description, fitted to
+    #       128 high, is drawn in the 150-high box.
+    *[Patch(CARD_MASTER, f"\tself:addChild({v})\n",
+            f"\tself:addChild({v})\n"
+            f"\t{v}:setDimensions(cc.size(200,150)) -- LOA private server (W-61)\n")
+      for v in ("coinGetCardLabel", "gemGetCardLabel")],
+    # W-62. Guild lobby flipped member row (T-128): the captions "Dungeon
+    #       Clears", "Angel Trial", "Arena" are centred 130 apart at 26 and
+    #       ran into each other. Each is at most 124.
+    _cap(UI + "sociaty/sociatyMain/SociatyMainVigourBarBox.lua",
+         "\tlocal txtName = g_cocoGUI_creator:createMMLabel(self.name,26,ccp(0,20))\n",
+         "txtName", "124", "W-62", indent="\t"),
+    # W-63. Guild lobby review panel (T-129): f00183 "Auto Approve" is
+    #       centred on x 170 and its checkbox at 90 sat under its start. In
+    #       English it starts at 112, right of the checkbox, at most 140
+    #       wide (to the panel's edge).
+    Patch(UI + "sociaty/SociatyMain.lua",
+          "  self.btnPanel:addChild(self.examineTxt1);\n",
+          "  self.btnPanel:addChild(self.examineTxt1);\n"
+          f"  if not self.examineTxt1:getString():find({_CJK}) then -- LOA private server (W-63)\n"
+          "    self.examineTxt1:setAnchorPoint(ccp(0, 0.5)); self.examineTxt1:setPositionX(112)\n"
+          "  end\n"
+          "  LOA_capWidth(self.examineTxt1, 140)\n"),
+    # W-64. Daily Guild Activity Rewards title (T-131): a 600-wide box with
+    #       no height at 36 wrapped "... Rewards" onto a second line above
+    #       the panel. One line high: patch 12 shrinks it onto one line.
+    Patch(UI + "sociaty/sociatyMain/SociatyMainAwardPanel.lua",
+          '\tlocal awardTxt=g_cocoGUI_creator:createMMLabel(g_lan:getTxt("f00190"), 36, ccp(605,595), '
+          "cc.size(600,0), kCCTextAlignmentCenter)\n",
+          '\tlocal awardTxt=g_cocoGUI_creator:createMMLabel(g_lan:getTxt("f00190"), 36, ccp(605,595), '
+          "cc.size(600,44), kCCTextAlignmentCenter) -- LOA private server (W-64)\n"),
+    # W-65. Guild Vault chapter cards (T-132): the lock line ("Clear\n<chapter>
+    #       to unlock", "Not Today's Guild Target") has no width and ran
+    #       into the next card. A 250 x 80 box on the 270-wide card: patch
+    #       12 wraps and shrinks it there.
+    Patch(UI + "guildGve/selectedui/GuildChapterSelBox.lua",
+          "\t\tself.statusLabel = g_cocoGUI_creator:createMMLabel(temStr, 26, ccp(140,60), nil, \n",
+          "\t\tself.statusLabel = g_cocoGUI_creator:createMMLabel(temStr, 26, ccp(140,60), "
+          "cc.size(250, 80), -- LOA private server (W-65)\n"),
+    # W-66. Guild Vault stage cards (T-135): the enemy name is centred on
+    #       x 205 of the 270-wide card at 26 and ran under the difficulty
+    #       badge (to about 135) and past the card's right edge. Centred on
+    #       220 and at most 150.
+    Patch(UI + "guildGve/GVELevelSelectItem.lua",
+          "    g_cocoGUI_creator:add_txt(26, stageInfo.name, centerX+40, size.height-50 , self,\n"
+          "        cc.size(0,0),kCCTextAlignmentCenter)\n",
+          "    LOA_capWidth(g_cocoGUI_creator:add_txt(26, stageInfo.name, centerX+55, size.height-50 , self,\n"
+          "        cc.size(0,0),kCCTextAlignmentCenter), 150) -- LOA private server (W-66)\n"),
+    # W-67. Mercenary Camp slot note (T-141): p00101 .. p00102 fills a 520 x
+    #       100 box and its fourth line was cut at the foot ("other
+    #       players"), patch 12's measure being short of the drawn lines
+    #       (see W-61). Fitted to 84 high, drawn in 110.
+    Patch(UI + "sociaty/sociatycamp/SociatyCampSelfRender.lua",
+          '\tself.acceleinfoTxt = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("p00101") .. '
+          'g_lan:getTxt("p00102"), 24,ccp(475,95),CCSizeMake(520,100),kCCTextAlignmentLeft)\n',
+          '\tself.acceleinfoTxt = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("p00101") .. '
+          'g_lan:getTxt("p00102"), 24,ccp(475,95),CCSizeMake(520,84),kCCTextAlignmentLeft)\n'
+          "\tself.acceleinfoTxt:setDimensions(CCSizeMake(520,110)) -- LOA private server (W-67)\n"),
+    # W-68. Guild Mercenaries cards (T-143): "<hero> <owner rank>" starts
+    #       where it would be centred on the card, with no width, so long
+    #       lines started left of the card and ran into the next one. A line
+    #       wider than the card less 16 is scaled to that and starts 8 in.
+    Patch(UI + "sociaty/sociatycamp/SociatyCampHeroRender.lua",
+          "\theroName:setPosition(ccp(bg:getContentSize().width/2 - heroName:getContentSize().width/2,"
+          "bg:getContentSize().height-heroName:getContentSize().height-12))\n",
+          "\theroName:setPosition(ccp(bg:getContentSize().width/2 - heroName:getContentSize().width/2,"
+          "bg:getContentSize().height-heroName:getContentSize().height-12))\n"
+          "\tlocal loaRoom = bg:getContentSize().width - 16 -- LOA private server (W-68)\n"
+          "\tif heroName:getContentSize().width > loaRoom and loaRoom > 0 then\n"
+          "\t\theroName:setScale(loaRoom / heroName:getContentSize().width); heroName:setPositionX(8)\n"
+          "\tend\n"),
+    # W-69. Leaderboard rows, Divine Ruins tab (T-161): the score column
+    #       ("Chapter 1 - 2") is centred on x 575 and the rank-change
+    #       arrow starts at about 642. At most 128.
+    _cap(UI + "top/TopRightRow.lua", "\trowField4:setPosition(ccp(575,bgSize.height/2));--\n",
+         "rowField4", "128", "W-69", indent="\t"),
+    # W-70. Card Master side tabs (T-186): the titles are Label widgets in
+    #       30 x 150 boxes. G-1 turns them sideways, but on the Label path
+    #       the engine still broke them inside words in run 38b ("Re ward
+    #       Ex change", "Sum mon"), while G-1's label path laid out the
+    #       vault shop's tabs in whole words (T-061). English titles are
+    #       built as that label (createMMLabel, the same box, stroke and
+    #       anchor) and added as a node; Chinese keeps the stock Label.
+    Patch(UI + "CardUI.lua",
+          "    \tlocal text=g_cocoGUI_creator:createLabel(g_lan:getTxt(tempTabTxtAry[k]),20,"
+          "ccp(-35,k==2 and -47 or -22),cc.size(30,150))\n",
+          "    \tlocal loaTab = g_lan:getTxt(tempTabTxtAry[k]) -- LOA private server (W-70)\n"
+          f"    \tlocal loaNode = not loaTab:find({_CJK})\n"
+          "    \tlocal text\n"
+          "    \tif loaNode then\n"
+          "    \t\ttext=g_cocoGUI_creator:createMMLabel(loaTab,20,ccp(-35,k==2 and -47 or -22),"
+          "cc.size(30,150),kCCTextAlignmentCenter,true)\n"
+          "    \telse\n"
+          "    \t\ttext=g_cocoGUI_creator:createLabel(loaTab,20,ccp(-35,k==2 and -47 or -22),"
+          "cc.size(30,150))\n"
+          "    \tend\n"),
+    Patch(UI + "CardUI.lua",
+          "    \ttempTab:addChild(text)\n",
+          "    \tif loaNode then tempTab:addNode(text) else tempTab:addChild(text) end "
+          "-- LOA private server (W-70)\n"),
+    # W-71. Card Master exchange list (T-187): each row's name is a 140-wide
+    #       box with no height, so "Exchange Divine Soul Summon Ticket"
+    #       wrapped to five lines and ran into the next 128-high row. 108
+    #       high and centred: patch 12 shrinks it to fit.
+    Patch(UI + "card/CardExchangePanel.lua",
+          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,0),kCCTextAlignmentCenter)\n",
+          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,108),"
+          "kCCTextAlignmentCenter) -- LOA private server (W-71)\n"
+          "    label:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"),
+    # W-72. Angel Card Flip rules (T-197): h20054 is wrapped at 22 into the
+    #       150-wide scroll column, two or three words a line. English uses
+    #       18; the column still scrolls.
+    Patch(UI + "HeroFlopUI.lua",
+          '    local label = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20054"), 22, nil,cc.size(150, 0))\n',
+          '    local label = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20054"), '
+          f'(g_lan:getTxt("h20054"):find({_CJK}) and 22 or 18), nil,cc.size(150, 0)) '
+          "-- LOA private server (W-72)\n"),
+    # W-73. Battle speech bubbles (T-242): a bubble hangs over its speaker's
+    #       head, so a speaker at the screen's edge (the Demon Lord entering
+    #       on the right in 1-1) pushed it off screen. After it is shown it
+    #       is moved, in the speaker's space, so its box (centred on its
+    #       origin) stays 8 inside the screen.
+    Patch("scripts/app/game/view/scenes/battleScene/element/BattleRole.lua",
+          "    return self.chatBubble:show(self,message,scale*30,heady,-scale,function()\n"
+          "            self.chatBubble=nil;\n"
+          "        end,delay,color,style)\n",
+          "    local loaBubble = self.chatBubble -- LOA private server (W-73)\n"
+          "    local loaDelay = self.chatBubble:show(self,message,scale*30,heady,-scale,function()\n"
+          "            self.chatBubble=nil;\n"
+          "        end,delay,color,style)\n"
+          "    pcall(function()\n"
+          "        if not (loaBubble and loaBubble.bg) then return end\n"
+          "        local x, y = loaBubble:getPositionX(), loaBubble:getPositionY()\n"
+          "        local p0 = self:convertToWorldSpace(ccp(x, y))\n"
+          "        local dx = self:convertToWorldSpace(ccp(x + 1, y)).x - p0.x\n"
+          "        if dx == 0 then return end\n"
+          "        local half = loaBubble.bg:getContentSize().width * math.abs(dx) * 0.5\n"
+          "        local sw = CCDirector:sharedDirector():getWinSize().width\n"
+          "        local shift = 0\n"
+          "        if p0.x + half > sw - 8 then shift = sw - 8 - half - p0.x\n"
+          "        elseif p0.x - half < 8 then shift = 8 + half - p0.x end\n"
+          "        if shift ~= 0 then loaBubble:setPositionX(x + shift / dx) end\n"
+          "    end)\n"
+          "    return loaDelay\n"),
 )
