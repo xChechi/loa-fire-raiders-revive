@@ -668,3 +668,36 @@ o:onReceive("5_2462", {{gold_donate_times = 2}})
 io.write(got["11000"], " ", got["12000"])
 """)
     assert out == "2/1 1/1 nil;0/2 0/2"
+
+
+def test_x14_guild_training_counters_end_inside_their_box(assets: Path) -> None:
+    patch = [p for p in ui_growth.PATCHES if p.relpath == ui_growth.GUILD_TRAIN][0]
+    assert patch.new in _text(assets / ui_growth.GUILD_TRAIN)
+    body = patch.new.split("\tself.myacceleNumTxt:setPosition(ccp(10,22))\n", 1)[1]
+    out = run_lua("""
+local function label(t)
+    local l = {text = t, sc = 1}
+    function l:getString() return self.text end
+    function l:setString(s) self.text = s end
+    function l:setText(s) self:setString(s) end      -- MMLabel:setText
+    -- 12 per byte at 24 as the label measures it; drawn 14 with the stroke
+    function l:getContentSize() return {width = #self.text * 12} end
+    function l:setScale(k) self.sc = k end
+    return l
+end
+local self = {acceleNumTxt = label("Speed-ups Left Today: 0"),
+              myacceleNumTxt = label("Times You Can Be Sped Up Today: 0")}
+""" + body + """
+local function drawn(l) return #l.text * 14 * l.sc end
+io.write(string.format("%.2f %.2f;", drawn(self.acceleNumTxt), drawn(self.myacceleNumTxt)))
+self.myacceleNumTxt:setText("Times You Can Be Sped Up Today: 10")
+self.acceleNumTxt:setText("Left: 1")
+io.write(string.format("%.2f %.2f %.2f", drawn(self.acceleNumTxt), drawn(self.myacceleNumTxt),
+    self.acceleNumTxt.sc))
+""")
+    first, second = out.split(";")
+    a, b = (float(v) for v in first.split())
+    c, d, k = (float(v) for v in second.split())
+    # 23 x 14 = 322 and 33 x 14 = 462 drawn: both down to 274; after setText
+    # the longer count refits, a short line goes back to scale 1
+    assert a == 274.0 and b == 274.0 and d == 274.0 and c == 98.0 and k == 1.0

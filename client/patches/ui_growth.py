@@ -31,6 +31,7 @@ ASSIST_CELL = UI + "assistant/FunctionCell.lua"
 ACADEMY_BOX = UI + "sociaty/sociatyResearch/SociatyResearchBox.lua"
 ASSIST_PANEL = UI + "assistant/AssistantPanel.lua"
 RESEARCH_PANEL = UI + "sociaty/sociatyResearch/SociatyResearchPanel.lua"
+GUILD_TRAIN = UI + "sociaty/SociatyTrainUI.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -560,4 +561,31 @@ PATCHES: tuple[Patch, ...] = (
           "    end\n"
           "end\n"
           "if jit and jit.off then jit.off(SociatyResearchPanel.onReceive) end -- LOA private server (X-13)\n"),
+    # X-14 (H3-2, N40-06). Guild > Training Grounds (SociatyTrainUI): the two
+    #     counters "Speed-ups Left Today: N" (green) and "Times You Can Be
+    #     Sped Up Today: N" (yellow) are unbounded 24-point lines from x 10 of
+    #     a 298 x 84 box; run 40 g-train: the box draws from x 205 to 492 and
+    #     the lines from 212 to 528 and to 685, the second under the right
+    #     panel. Each is scaled, stroke counted (2 per glyph), to at most 274
+    #     (to 6 before the box's edge), on creation and after every later
+    #     setText (updateAllInfo); a line that fits keeps its size.
+    Patch(GUILD_TRAIN,
+          "\tself.myacceleNumTxt:setPosition(ccp(10,22))\n",
+          "\tself.myacceleNumTxt:setPosition(ccp(10,22))\n"
+          "\t-- LOA private server (X-14): both counters end inside their box.\n"
+          "\tfor _, l in ipairs({self.acceleNumTxt, self.myacceleNumTxt}) do\n"
+          "\t\tpcall(function()\n"
+          "\t\t\tlocal function loaFit(lbl)\n"
+          "\t\t\t\tlocal w = lbl:getContentSize().width + 2 * #lbl:getString()\n"
+          "\t\t\t\tlbl:setScale(w > 274 and 274 / w or 1)\n"
+          "\t\t\tend\n"
+          "\t\t\tlocal loaRaw = l.setString\n"
+          "\t\t\tl.setString = function(lbl, ...)\n"
+          "\t\t\t\tlocal r = loaRaw(lbl, ...)\n"
+          "\t\t\t\tpcall(loaFit, lbl)\n"
+          "\t\t\t\treturn r\n"
+          "\t\t\tend\n"
+          "\t\t\tloaFit(l)\n"
+          "\t\tend)\n"
+          "\tend\n"),
 )
