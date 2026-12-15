@@ -572,6 +572,11 @@ PATCHES: tuple[Patch, ...] = (
     #       The hint (and the two tips that rotate through it, f00138 /
     #       f00139) now wraps in a box between the names, the plate less 340,
     #       46 high (two lines; patch 12 fits each tip on setString).
+    #       Run 39 (R2-generic-1, T-138): 46 forced patch 12's one-line
+    #       squeeze and f00137 needs three lines at about 12 (about 54
+    #       with the outline). The box is the plate's own height, 56
+    #       (ui/sociaty/tipBg.png is 728 x 56), above the one-line limit at
+    #       22, so each tip wraps on spaces at its best size.
     Patch(UI + "sociaty/SociatyBanneretUI.lua",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n",
@@ -579,7 +584,7 @@ PATCHES: tuple[Patch, ...] = (
           "self.tipBg:getContentSize().height/2))\n"
           f'    if not g_lan:getTxt("f00137"):find({_CJK}) then -- LOA private server (W-42)\n'
           "        self.tipTxt:setDimensions(CCSize(math.max(200, "
-          "self.tipBg:getContentSize().width - 340), 46))\n"
+          "self.tipBg:getContentSize().width - 340), 56))\n"
           "        self.tipTxt:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
           "        self.tipTxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
           '        self.tipTxt:setString(g_lan:getTxt("f00137"))\n'

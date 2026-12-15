@@ -480,3 +480,25 @@ def test_w76_peak_stage_time_starts_right_of_the_register_button() -> None:
                   "io.write(self.timeLabel:left(), ' ', self.timeLabel:right())\n")
     left, right = map(float, out.split())
     assert left >= 520 + 72 + 8 and right <= 1040 - 30
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Earn Merit from Island Conquest and Academy donations.", "388 56 Earn Merit"),
+    ("骑士", "none"),          # Chinese: stock label, no box
+])
+def test_w42_merit_tip_box_is_the_plates_height(text: str, expected: str) -> None:
+    patch = _patch("sociaty/SociatyBanneretUI.lua", "W-42")
+    out = run_lua(
+        f'g_lan = {{getTxt = function() return "{text}" end}}\n'
+        "function ccp(x, y) return {x = x, y = y} end\n"
+        "function CCSize(w, h) return {width = w, height = h} end\n"
+        "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter = 1, 1\n"
+        "local box, shown = nil, nil\n"
+        "local self = {tipBg = {getContentSize = function() return {width = 728, height = 56} end},\n"
+        "    tipTxt = {setPosition = function() end,\n"
+        "        setDimensions = function(_, s) box = s end,\n"
+        "        setHorizontalAlignment = function() end, setVerticalAlignment = function() end,\n"
+        "        setString = function(_, t) shown = t end}}\n"
+        + patch.new
+        + "io.write(box and (box.width .. ' ' .. box.height .. ' ' .. shown:sub(1, 10)) or 'none')\n")
+    assert out == expected
