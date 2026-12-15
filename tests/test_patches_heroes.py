@@ -339,43 +339,74 @@ end
 
 def test_h32_breakthrough_hero_name_fits_its_plate(assets: Path) -> None:
     text = patched(assets, ui_heroes.BREAK)
-    assert ("\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, "
-            "math.floor(28 * 190 / loaW))) end\n") in text
-    # after the name is set, before the bounce animation can run
-    assert (text.index("\t\tself.heroName:setString(tempHeroName)")
-            < text.index("\t\tself.heroName:setFontSize(28)\n")
-            < text.index("\t\tif isShowAni then"))
+    fit = ("\t\tlocal loaW = self.heroName:getContentSize().width + 2 * #tempHeroName\n"
+           "\t\tself.loaNameScale = loaW > 190 and 190 / loaW or 1\n"
+           "\t\tself.heroName:setScale(self.loaNameScale)\n")
+    assert "setFontSize" not in text.split("function RoleBreakthroughPanel:updateUI")[1][:1500]
+    # after the name is set, before the bounce, which now ends at that scale
+    assert (text.index("\t\tself.heroName:setString(tempHeroName)") < text.index(fit)
+            < text.index("CCScaleTo:create(0.2, loaK * 1.5), CCScaleTo:create(0.05, loaK)")
+            < text.index("\t\t\tself.heroName:runAction(tempSquece)\n"))
+    # run 39 hero-brk: "Astral Hunter+3" drew 243 wide (837 to 1080) on a plate
+    # whose room, centred at 957, is 190 (845 to the X at 1052); its label
+    # width is the drawn width less 2 per glyph of stroke
+    out = run_lua(f"""
+local self, tempHeroName = {{}}, "Astral Hunter+3"
+self.heroName = {{getContentSize = function() return {{width = 243 - 2 * 15}} end,
+    setScale = function(_, k) self.k = k end}}
+{fit}
+io.write(string.format("%.2f", 243 * self.k))
+""")
+    assert float(out) == 190.0
 
 
 def test_h33_growth_bonus_rows_end_inside_the_cell(assets: Path) -> None:
     out = run_lua(LABEL + f"""
-function LBL:setFontSize(s) self.size = s end
 g_tools = {{rateToPercent = function(_, v) return string.format("%.1f%%", v * 100) end}}
 g_cocoGUI_creator = {{createMMLabel = function(_, t, s, pos)
     local l = newLabel(t, s); if pos then l:setPosition(pos) end; return l end}}
+ACTIONS = {{}}
+transition = {{sequence = function(t) return t end}}
+CCScaleTo = {{create = function(_, d, k) return k end}}
+CCCallFunc = {{create = function(_, f) return f end}}
+LBL.runAction = function(self, seq) ACTIONS[#ACTIONS + 1] = {{self, seq}} end
 local Item = loadfile("{lua_path(assets / ui_heroes.BREAK_ITEM)}")()
 local function row(name, value, add, later)
     local o = setmetatable({{addNode = noop, ignoreContentAdaptWithSize = noop, setSize = noop}},
                            {{__index = Item}})
     o:init({{attrName = name, value = value, addValue = add}})
-    if later then o:updateValue(later) end
-    local nl, nr = edges(o.attrNameTfd)
+    if later then o:updateValue(later, true) end
+    local drawn = 0
+    for _, l in ipairs({{o.attrNameTfd, o.attrTfd, o.attrTfd1}}) do
+        drawn = drawn + (l:getContentSize().width + 2 * #l.text) * l.sc
+    end
+    local _, nr = edges(o.attrNameTfd)
     local vl, vr = edges(o.attrTfd)
-    local al, ar = edges(o.attrTfd1)
-    io.write(string.format("%.1f %.1f %.1f %.1f %.1f %d %s; ", nr, vl, vr, al, ar, o.attrNameTfd.size,
-        tostring(o.attrPos2.x == o.attrTfd1.x and o.attrPos1.x == o.attrTfd.x)))
+    local al = edges(o.attrTfd1)
+    io.write(string.format("%.2f %.2f %.2f %.2f %.4f %.2f %s; ", nr, vl, vr, al, o.loaK,
+        drawn + 13 * o.loaK, tostring(o.attrPos2.x == o.attrTfd1.x and o.attrPos1.x == o.attrTfd.x)))
 end
-row("HP:", 0, 0.1)                       -- short: stock size 20
-row("Resistance:", 0, 0.1)               -- 11 + 4 + 4 bytes at 20 = 190 + 13 > 205
+row("HP:", 0, 0.1)            -- short: scale 1
+row("Agility:", 0, 0.1)       -- wider than 205 as drawn: scaled
+row("Resistance:", 0, 0.1)    -- scaled further
 row("Agility:", 0, 0.1, {{attrName = "Agility:", value = 0.3, addValue = 0.1}})
+-- the bounces of the update end at the row's scale
+for _, a in ipairs(ACTIONS) do a[2][3](); io.write(string.format("%.4f,", a[1].sc)) end
 """)
-    for case in out.split("; ")[:3]:
-        nr, vl, vr, al, ar, _size, pos = case.split()
-        assert float(nr) + 8 == float(vl) and float(vr) + 5 == float(al)
-        assert float(ar) <= 205
-        assert pos == "true"
-    sizes = [int(c.split()[5]) for c in out.split("; ")[:3]]
-    assert sizes[0] == 20 and sizes[1] < 20
+    *rows, bounces = out.split("; ")
+    rows = [r.split() for r in rows]
+    for nr, vl, vr, al, k, total, pos in rows:
+        k = float(k)
+        assert abs(float(nr) + 8 * k - float(vl)) < 0.01 and abs(float(vr) + 5 * k - float(al)) < 0.01
+        assert float(total) <= 205 + 0.01 and pos == "true"
+    # drawn = 12 per byte at 20 (10 + 2 of stroke), "0.0%" and "+10.0%" after the name
+    assert [float(r[4]) for r in rows[:3]] == [round(min(1, 205 / (12 * n + 8 + 48 + 5 + 72)), 4)
+                                               for n in (3, 8, 11)]
+    bounces = bounces.strip(",").split(",")
+    assert len(bounces) == 2 and all(float(b) == float(rows[3][4]) for b in bounces)
+    # run 39 hero-brk: the Agility row drew 217 (855 to 1072) and lost its "%"
+    # at the panel's inner edge; at 205 / 217 it ends by 1060
+    assert 855 + 217 * (205 / 217) <= 1060
 
 
 def test_h34_hero_name_and_break_through_words_have_a_gap(assets: Path) -> None:
