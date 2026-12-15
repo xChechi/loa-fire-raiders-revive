@@ -496,8 +496,8 @@ UI_DIR = "scripts/app/game/view/ui/"
     ("newtask/NewTaskUI.lua", "28, ccp(-43, -52), CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "24, ccp(-24, -99), CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)"),
-    # G-12: the old-price group follows the new price
-    ("VIPGiftUI.lua", "for i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end"),
+    # G-12: the price row is centred on the panel and scaled to its inside
+    ("VIPGiftUI.lua", "local r, L, R = self.loaRow, -550, 30"),
     # G-13, G-14: long log lines and the privilege-card lines are scaled
     ("assistant/GoldTryDataCell.lua", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"),
     ("wonderfulactivity2/WonderActInfoPanel.lua", "if w > 780 then t:setScale(780 / w) end"),
@@ -533,29 +533,37 @@ def test_g23_merchant_sign_leaves_the_activity_rows(patched: Path) -> None:
 
 
 @needs_luajit
-def test_g12_old_price_group_starts_after_the_new_price() -> None:
-    # the update branch of G-12 on stand-ins: "Now" price ends at x 100,
-    # "Original Price:" (170 wide) ends at a stock x 200 -> starts 30, so
-    # the group moves 100 + 24 - 30 = 94; a short price leaves it in place
+def test_g12_price_row_fits_the_panel() -> None:
+    # the update branch of G-12 on stand-ins measured on run 39 `vipweekly16`
+    # (this parent's x 0 is at 898 of the 1280 frame): "Now:" 71 wide ending
+    # at -430, its icon, the new price from -383, "Original Price:" 187 wide
+    # ending at -160, its icon, the old price 112 wide, the strike line 214.
+    # VIP 16 (new price 121 wide) makes a 602 row: scaled to the 580 inside.
+    # VIP 12 (new price 75 wide) is 556: centred at scale 1.
     (patch,) = [p for p in ui_generic.PATCHES
                 if p.relpath.endswith("VIPGiftUI.lua") and "priceDes" in p.old]
     body = patch.new.replace('\t\tself.oldPrice:setText("X"..priceDes)\n', "")
     lua = r"""
-local function node(x, w) return {x = x, w = w,
+local function node(x, w) return {x = x, w = w, s = 1,
     getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
+    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v end,
     getContentSize = function(n) return {width = n.w} end} end
 local function run(newW)
-    local self = {newPrice = node(0, newW)}
-    local nodes = {node(200, 170), node(220, 40), node(240, 60), node(230, 50)}
-    self.loaOldGroup = {nodes = nodes, xs = {200, 220, 240, 230}}
+    local nodes = {node(-430, 71), node(-407, 47), node(-383, newW), node(-160, 187),
+                   node(-136, 47), node(-112, 112), node(-130, 214)}
+    local self = {loaRow = {nodes = nodes, xs = {}, sc = {}}}
+    for i, n in ipairs(nodes) do self.loaRow.xs[i] = n.x; self.loaRow.sc[i] = 1 end
 """ + body + r"""
-    return nodes[1].x .. "," .. nodes[3].x
+    local left = nodes[1].x - nodes[1].w * nodes[1].s
+    local right = math.max(nodes[6].x + nodes[6].w * nodes[6].s, nodes[7].x + nodes[7].w * nodes[7].s / 2)
+    local gap = (nodes[4].x - nodes[4].w * nodes[4].s) - (nodes[3].x + nodes[3].w * nodes[3].s)
+    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap)
 end
-io.write(run(100), " ", run(5))
+io.write(run(121), " ", run(75))
 """
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == "294,334 200,240"
+    assert proc.stdout == "-550,30,0.963,15.4 -538,18,1.000,16.0"
 
 
 # G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --

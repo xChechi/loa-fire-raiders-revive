@@ -450,31 +450,44 @@ PATCHES: tuple[Patch, ...] = (
     #       "Now:" group ends where its price text ends, and the "Original
     #       Price:" label is right-aligned to end at a fixed x -160, so the
     #       wider English label began left of the end of the new price. The
-    #       two price Labels and "Original Price:" drop their 320 box so
-    #       they measure their own text (both keep their anchor and
-    #       alignment side), and whenever the prices are set the whole
-    #       old-price group (label, icon, price, strike line) moves right by
-    #       what it takes to start 24 after the new price, never left of
-    #       the stock place.
+    #       price Labels, "Now:" and "Original Price:" drop their 320 box so
+    #       they measure their own text (each keeps its anchor side). Whenever
+    #       the prices are set, the old-price group (label, icon, price,
+    #       strike line) starts 16 after the new price, and the whole row is
+    #       centred on the panel and scaled down when it is wider than the
+    #       panel's inside, x -550 to 30 here (run 39 `vipweekly16`: the panel
+    #       runs about 340-940 of 1280 and this parent's x 0 is at 898; at
+    #       VIP 16 "X108888 ... X588888" made a row of about 602 that ended
+    #       at 1012, past the window frame).
     Patch(UI + "VIPGiftUI.lua",
           '    g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
           "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n",
           '    local loaDelLine = g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
           "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n"
-          "    -- LOA private server (G-12): the old-price group follows the new price.\n"
-          "    oldPrice:setTextAreaSize(CCSize(0, 0)); self.newPrice:setTextAreaSize(CCSize(0, 0)); "
-          "self.oldPrice:setTextAreaSize(CCSize(0, 0))\n"
-          "    self.loaOldGroup = {nodes = {oldPrice, oldPriceIcon, self.oldPrice, loaDelLine}, xs = {}}\n"
-          "    for i, n in ipairs(self.loaOldGroup.nodes) do self.loaOldGroup.xs[i] = n:getPositionX() end\n"),
+          "    -- LOA private server (G-12): the price row fits the panel.\n"
+          "    newPrice:setTextAreaSize(CCSize(0, 0)); oldPrice:setTextAreaSize(CCSize(0, 0)); "
+          "self.newPrice:setTextAreaSize(CCSize(0, 0)); self.oldPrice:setTextAreaSize(CCSize(0, 0))\n"
+          "    self.loaRow = {nodes = {newPrice, newPriceIcon, self.newPrice, oldPrice, oldPriceIcon, "
+          "self.oldPrice, loaDelLine}, xs = {}, sc = {}}\n"
+          "    for i, n in ipairs(self.loaRow.nodes) do self.loaRow.xs[i] = n:getPositionX(); "
+          "self.loaRow.sc[i] = n:getScaleX() end\n"),
     Patch(UI + "VIPGiftUI.lua",
           '\t\tself.oldPrice:setText("X"..priceDes)\n',
           '\t\tself.oldPrice:setText("X"..priceDes)\n'
-          "\t\tif self.loaOldGroup then\n"
-          "\t\t\tlocal g = self.loaOldGroup\n"
-          "\t\t\tlocal start = g.xs[1] - g.nodes[1]:getContentSize().width\n"
-          "\t\t\tlocal dx = math.max(0, self.newPrice:getPositionX() + "
-          "self.newPrice:getContentSize().width + 24 - start)\n"
-          "\t\t\tfor i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end\n"
+          "\t\tif self.loaRow then\n"
+          "\t\t\tlocal r, L, R = self.loaRow, -550, 30\n"
+          "\t\t\tlocal x = {}\n"
+          "\t\t\tfor i, n in ipairs(r.nodes) do n:setScale(r.sc[i]); x[i] = r.xs[i] end\n"
+          "\t\t\tlocal function w(i) return r.nodes[i]:getContentSize().width * r.sc[i] end\n"
+          "\t\t\tlocal dx = x[3] + w(3) + 16 - (x[4] - w(4))\n"
+          "\t\t\tfor i = 4, 7 do x[i] = x[i] + dx end\n"
+          "\t\t\tlocal left = x[1] - w(1)\n"
+          "\t\t\tlocal right = math.max(x[6] + w(6), x[7] + w(7) / 2)\n"
+          "\t\t\tlocal k = math.min(1, (R - L) / (right - left))\n"
+          "\t\t\tlocal mid = (left + right) / 2\n"
+          "\t\t\tfor i, n in ipairs(r.nodes) do\n"
+          "\t\t\t\tn:setScale(r.sc[i] * k); n:setPositionX((L + R) / 2 + (x[i] - mid) * k)\n"
+          "\t\t\tend\n"
           "\t\tend\n"),
     # G-13. Angel Assistant gold-trial log (T-177): the last line
     #       "Obtained (incl. cumulative damage rewards):" and the "You
