@@ -344,6 +344,21 @@ def test_w44_chinese_cooldown_keeps_the_stock_place() -> None:
     assert out.split() == ["136", "0"]
 
 
+def test_w46_wonderful_window_puts_the_privilege_card_tab_last(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    ui = _text(assets / "scripts/app/game/view/ui/WonderfulActivityUI2.lua")
+    assert "table.insert(data.activitys,rechangeCardData)" in ui
+    assert "table.insert(data.activitys,1,rechangeCardData)" not in ui
+    tabs = _text(assets / "scripts/app/game/view/ui/wonderfulactivity2/WonderfulActTabPanel.lua")
+    start = tabs.index("function WonderfulActTabPanel:isHaveRedPoint")
+    body = tabs[start:tabs.index("\nend\n", start) + 5]
+    out = run_lua("WonderfulActTabPanel = {}\ntoint = tonumber\n" + body
+                  + "io.write(tostring(WonderfulActTabPanel:isHaveRedPoint({}, 99999)), ' ',"
+                  " tostring(WonderfulActTabPanel:isHaveRedPoint({{is_convert = false, status = 1}}, 7)))\n")
+    # the card tab no longer claims a red dot; a real claimable activity still does
+    assert out.split() == ["false", "true"]
+
+
 BUBBLE_SIM = r"""
 FaceType = {RIGHT = 1}
 BattleDefine = {side = "side", SideDefender = 2}

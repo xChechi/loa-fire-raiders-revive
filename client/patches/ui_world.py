@@ -614,6 +614,27 @@ PATCHES: tuple[Patch, ...] = (
           "        self.stc2:setAnchorPoint(ccp(0.5, 0.5)); self.stc2:setPositionX(245)\n"
           "    end\n"
           "    LOA_capWidth(self.stc2, 170)\n"),
+    # W-46. Wonderful activity window (TODO Open (Wave 20), T-178): with
+    #       where == 0 the client puts its own privilege-card tab (activity
+    #       99999, "top up 68 / 25") first, and isHaveRedPoint always gives
+    #       it a red dot, so the window opened on it. The card can never be
+    #       activated on this server (build_bt_cards sends both cards
+    #       unowned). The tab now goes last and has no forced red dot: the
+    #       window opens on the first real activity with a claim, else the
+    #       first real one; the card tab stays reachable (and is still the
+    #       only tab when the server sends no activity, as stock).
+    Patch(UI + "WonderfulActivityUI2.lua",
+          "\t\t\ttable.insert(data.activitys,1,rechangeCardData)\n",
+          "\t\t\ttable.insert(data.activitys,rechangeCardData) -- LOA private server (W-46)\n"),
+    Patch(UI + "wonderfulactivity2/WonderfulActTabPanel.lua",
+          "\tif activity_id == 99999 then\n\t\treturn true;\n",
+          "\tif activity_id == 99999 then\n\t\treturn false; -- LOA private server (W-46)\n"),
+    # W-47. The same window's tab captions (T-178): short_title is one
+    #       unbounded line at 24 under a 150-wide tab ("(Perma)nent
+    #       Privileg(e)"). At most 140.
+    _cap(UI + "wonderfulactivity2/WonderfulActTabRender.lua",
+         "\tself.nameTfd = g_cocoGUI_creator:createMMLabel(self.data.short_title, 24, ccp(0, -47));\n",
+         "self.nameTfd", "140", "W-47", indent="\t"),
     # W-48. Hero Trial cards (T-095, T-097): the status line under each card
     #       ("Opens Tue, Fri & Sun", "Warrior grants attribute bonuses") is a
     #       Label in a 435 x 33 box on a card about 280 wide, so neighbours
