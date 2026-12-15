@@ -562,3 +562,31 @@ def test_w78_vault_chest_countdown_ends_before_the_status(title: str, status: st
         status_w = len(status) * 11 + 2 * len(status)
         # time ends at x, "until reset" follows, the status (centred on 750) starts 16 later
         assert x + title_w + 16 <= 640 + 110 - status_w / 2 + 0.01
+
+
+def test_w79_long_peak_captions_wrap_under_their_button() -> None:
+    patch = _patch("panelFinals/CSPVPFinals.lua", "W-79")
+    out = run_lua(
+        "function CCSize(w, h) return {width = w, height = h} end\n"
+        "kCCTextAlignmentCenter = 1\n"
+        "local function label(t)\n"
+        "    local l = {text = t}\n"
+        "    function l:getContentSize() return {width = 17 * #self.text} end\n"
+        "    function l:setPosition(p) self.y = p.y end\n"
+        "    function l:setPositionY(y) self.y = y end\n"
+        "    function l:setDimensions(d) self.dims = d end\n"
+        "    function l:setHorizontalAlignment() end\n"
+        "    function l:setString(s) self.text = s end\n"
+        "    function l:setAnchorPoint(p) self.ay = p.y end\n"
+        "    return l\n"
+        "end\n"
+        "local res = {}\n"
+        "for _, showName in ipairs({'Chest Preview', 'Shop'}) do\n"
+        "    local pos = ccp(830, 560)\n"
+        "    local tempLabel = label(showName)\n"
+        + patch.new.replace("\t\t", "    ")
+        + "    res[#res + 1] = showName .. '=' .. (tempLabel.dims and (tempLabel.dims.width .. 'x'\n"
+        "        .. tempLabel.dims.height .. '@' .. tempLabel.y .. '/' .. tempLabel.ay) or ('one@' .. tempLabel.y))\n"
+        "end\n"
+        "io.write(table.concat(res, ' '))\n")
+    assert out == "Chest Preview=146x84@524/1 Shop=one@505"

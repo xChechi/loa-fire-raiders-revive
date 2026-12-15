@@ -1021,4 +1021,23 @@ PATCHES: tuple[Patch, ...] = (
           + _W.format(s="loaS", n=22) + ") / 2 - 16 - (" + _W.format(s="loaT", n=24) + "))\n"
           "    end\n"
           '    self.cdLabel=g_cocoGUI_creator:add_txt(24, "00:00:00", loaCdX, centerY+205, \n'),
+    # W-79. Peak finals / group stage function buttons (run 40 N40-09,
+    #       frame `peak-recap`): the captions are one line at 28 under
+    #       buttons 155 apart, so "Chest Preview" (773-1000 of the frame)
+    #       nearly met "Shop" (1015-1085). A caption wider than 146 wraps
+    #       on spaces in a 146-wide box hanging from 36 under the button
+    #       (fitted to 70 high, drawn in 84), its first line where the
+    #       one-line captions sit; the others are unchanged.
+    *[Patch(UI + f"crossServerPVP/{d}.lua",
+            "\t\ttempLabel:setPosition(ccp(pos.x,pos.y - 55))\n",
+            "\t\ttempLabel:setPosition(ccp(pos.x,pos.y - 55))\n"
+            f"\t\tif not showName:find({_CJK}) and tempLabel:getContentSize().width > 146 then "
+            "-- LOA private server (W-79)\n"
+            "\t\t\ttempLabel:setDimensions(CCSize(146, 70))\n"
+            "\t\t\ttempLabel:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
+            "\t\t\ttempLabel:setString(showName)\n"
+            "\t\t\ttempLabel:setDimensions(CCSize(146, 84))\n"
+            "\t\t\ttempLabel:setAnchorPoint(ccp(0.5, 1)); tempLabel:setPositionY(pos.y - 36)\n"
+            "\t\tend\n")
+      for d in ("panelFinals/CSPVPFinals", "panelFalfMatch/CSPVPFalfMatch")],
 )
