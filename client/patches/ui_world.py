@@ -963,4 +963,18 @@ PATCHES: tuple[Patch, ...] = (
           "\t\t\tloaPos = ccp(size.width * 0.5, y)\n"
           "\t\tend)\n"
           '\t\tg_alertManager:floatMsg(g_lan:getTxt("c00247"), nil, loaPos);\n'),
+    # W-76. Peak sign-up screen (run 39 N39-05): the stage time ("Group
+    #       Stage starts at 14:30", about 390 wide) is centred 180 right of
+    #       the Register button's centre, so it started about 2 right of
+    #       the button's centre and covered "Registered" (frame `peak`:
+    #       button 573-717, text from 643). It now starts 85 right of the
+    #       centre (13 clear of the 144-wide button) and is at most the half
+    #       panel less 100 wide (to about x 1150, inside the 1040-wide
+    #       panel), left-aligned.
+    Patch(UI + "crossServerPVP/panelMineDefence/CSPVPMineDefence.lua",
+          "    self.timeLabel:setColor(g_colorManager.C3_GREEN)\n    self:addChild(self.timeLabel)\n",
+          "    self.timeLabel:setColor(g_colorManager.C3_GREEN)\n    self:addChild(self.timeLabel)\n"
+          "    self.timeLabel:setAnchorPoint(ccp(0, 0.5)) -- LOA private server (W-76)\n"
+          "    self.timeLabel:setPositionX(self.panelSize.width/2 + 85)\n"
+          "    LOA_capWidth(self.timeLabel, self.panelSize.width/2 - 100)\n"),
 )

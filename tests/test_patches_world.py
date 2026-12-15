@@ -464,3 +464,19 @@ def test_w70_card_master_tab_titles_break_only_between_words(lua_text: str, expe
     out = run_lua(f"local loaNode = true\nlocal loaTab = {lua_text}\n{line}\n"
                   'io.write((loaTab:gsub(string.char(10), "|")))\n')
     assert out == expected
+
+
+def test_w76_peak_stage_time_starts_right_of_the_register_button() -> None:
+    patch = _patch("CSPVPMineDefence.lua", "W-76")
+    # panel 1040 wide (frame `peak`: 125-1165), button 144 wide centred on 520;
+    # 12 px per character makes the line 324 wide
+    out = run_lua(CAP_LABEL_SIM + "g_colorManager = {}\n"
+                  "local self = {panelSize = {width = 1040}, "
+                  "timeLabel = newLabel('', 700)}\n"
+                  "function self:addChild() end\n"
+                  "self.timeLabel.setColor = function() end\n"
+                  + patch.new
+                  + "self.timeLabel:setString('Group Stage starts at 14:30')\n"
+                  "io.write(self.timeLabel:left(), ' ', self.timeLabel:right())\n")
+    left, right = map(float, out.split())
+    assert left >= 520 + 72 + 8 and right <= 1040 - 30
