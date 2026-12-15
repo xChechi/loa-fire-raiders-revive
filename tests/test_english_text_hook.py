@@ -285,3 +285,57 @@ def test_a_box_with_room_for_one_line_only_keeps_one_line_at_the_minimum():
     )
     # 174 at 12 is wider than the box, but two lines (24) do not fit 20
     assert out == "12 aaaa bbbb cccc dddd eeee ffff"
+
+
+# Run 41 (N41-04): the one-line rule on msyh.ttf's own advances ----------
+#
+# msyh.ttf advance per character (em fraction, from its hmtx table) and 2 px
+# of outline per glyph, as patch 12 measures on the device; a line is 1.32
+# of the size high.
+MSYH_ENGINE = r"""
+LOA_TEXT_STROKE_PAD = 2
+local ADV = {
+    [32]=0.2959,[33]=0.3125,[34]=0.4355,[35]=0.6382,[36]=0.5864,[37]=0.8896,[38]=0.8701,
+    [39]=0.2563,[40]=0.334,[41]=0.334,[42]=0.4551,[43]=0.7417,[44]=0.2407,[45]=0.4326,
+    [46]=0.2407,[47]=0.4272,[48]=0.5864,[49]=0.5864,[50]=0.5864,[51]=0.5864,[52]=0.5864,
+    [53]=0.5864,[54]=0.5864,[55]=0.5864,[56]=0.5864,[57]=0.5864,[58]=0.2407,[59]=0.2407,
+    [60]=0.7417,[61]=0.7417,[62]=0.7417,[63]=0.4829,[64]=1.0312,[65]=0.7036,[66]=0.6274,
+    [67]=0.6689,[68]=0.7617,[69]=0.5498,[70]=0.5312,[71]=0.7437,[72]=0.7734,[73]=0.2939,
+    [74]=0.396,[75]=0.6348,[76]=0.5132,[77]=0.9771,[78]=0.813,[79]=0.8149,[80]=0.6118,
+    [81]=0.8149,[82]=0.6528,[83]=0.5771,[84]=0.5732,[85]=0.7466,[86]=0.6763,[87]=1.0176,
+    [88]=0.645,[89]=0.6035,[90]=0.6201,[91]=0.334,[92]=0.416,[93]=0.334,[94]=0.7417,
+    [95]=0.4482,[96]=0.2949,[97]=0.5527,[98]=0.6387,[99]=0.5015,[100]=0.6396,[101]=0.5674,
+    [102]=0.3467,[103]=0.6396,[104]=0.6157,[105]=0.2661,[106]=0.2671,[107]=0.5444,
+    [108]=0.2661,[109]=0.937,[110]=0.6162,[111]=0.6357,[112]=0.6387,[113]=0.6396,
+    [114]=0.3818,[115]=0.4629,[116]=0.3726,[117]=0.6162,[118]=0.5249,[119]=0.7896,
+    [120]=0.5068,[121]=0.5293,[122]=0.4917,[123]=0.334,[124]=0.269,[125]=0.334,[126]=0.7417,
+}
+function CCLabelTTF:getContentSize()
+    local longest, lines = 0, 0
+    for line in (self.text .. "\n"):gmatch("(.-)\n") do
+        lines = lines + 1
+        local w = 0
+        for i = 1, #line do w = w + (ADV[line:byte(i)] or 0.6) * self.fs end
+        if w > longest then longest = w end
+    end
+    return size(longest, lines * 1.32 * self.fs)
+end
+"""
+
+
+def test_mail_subject_one_line_and_peak_recap_tab_two_lines():
+    out = run(
+        # the mail row: Label, 28, patch 25's box ends at x 530 (about 298 wide)
+        "local m = Label:create()\n"
+        'm:setText("Guild Vault Single-Run Score Ranking")\n'
+        "m:setFontSize(28)\n"
+        "m:setTextAreaSize({width = 298, height = 56})\n"
+        # the peak tab: G-2's 130 x 42 box (the tab's face is about 135)
+        'local p = CCLabelTTF:create("Last Season Recap", "f", 28, {width = 130, height = 42})\n'
+        # the 150 box of run 41 kept it on one line, past the tab's face
+        'local q = CCLabelTTF:create("Last Season Recap", "f", 28, {width = 150, height = 42})\n'
+        "io.write(m.fs, '|', m.text, '|', p.fs, '|', p.text, '|', q.text)",
+        MSYH_ENGINE,
+    )
+    assert out == ("12|Guild Vault Single-Run Score Ranking|12|Last Season\nRecap|"
+                   "Last Season Recap")

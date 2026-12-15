@@ -266,15 +266,17 @@ def _text(root: Path, rel: str) -> str:
     return (root / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-@pytest.mark.parametrize("rel, x", [
-    ("scripts/app/game/view/ui/friendsChatUI/FriendsChatTabs.lua", "-180 + 30"),
-    ("scripts/app/game/view/ui/crossServerPVP/CSPVPBaseStagePanel.lua", "-205 + 20"),
+@pytest.mark.parametrize("rel, x, w", [
+    ("scripts/app/game/view/ui/friendsChatUI/FriendsChatTabs.lua", "-180 + 30", 150),
+    # the peak tabs: no wider than the tab's face, same centre (run 41 N41-04)
+    ("scripts/app/game/view/ui/crossServerPVP/CSPVPBaseStagePanel.lua", "-205 + 20 + 10", 130),
 ])
-def test_g2_tab_titles_get_a_one_line_box_with_the_same_top(patched: Path, rel: str, x: str) -> None:
+def test_g2_tab_titles_get_a_one_line_box_with_the_same_top(patched: Path, rel: str, x: str,
+                                                            w: int) -> None:
     text = _text(patched, rel)
     assert "CCSize(150, 100)" not in text
     # bottom-left anchored: the top edge stays at -56 + 100 = 44
-    assert f"ccp({x},-56 + 58), CCSize(150, 42)" in text
+    assert f"ccp({x},-56 + 58), CCSize({w}, 42)" in text
 
 
 @needs_luajit

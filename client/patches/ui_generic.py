@@ -339,7 +339,14 @@ PATCHES: tuple[Patch, ...] = (
     #      with the same top edge (-56 + 100), under patch 12's one-line
     #      limit (1.8 lines; msyh.ttf at 28 is about 38 high), so the title
     #      shrinks onto that one line. CSPVPBaseStagePanel draws the tabs of
-    #      all four peak-battle stage panels.
+    #      all four peak-battle stage panels. Its box is 130 wide, centred
+    #      where the 150 one was (10 further right), because the tab's face
+    #      between its rounded ends is only about 135 of the 1280 frame (run
+    #      41 N41-04 `peak`): "Last Season Recap" is about 140 at the
+    #      minimum size 12, inside a 150 box but past the face, so since
+    #      ede13fa kept it on one line it ran into both rounded ends. In 130
+    #      it is wider than the box, and patch 12 breaks it on spaces into
+    #      "Last Season / Recap" (two lines at 12 fit 42), as in run 40.
     Patch(UI + "friendsChatUI/FriendsChatTabs.lua",
           "createMMLabel(tempTabTxtAry[k], 28, ccp(-180 + 30,-56), CCSize(150, 100), "
           "ui.TEXT_ALIGN_LEFT);",
@@ -348,7 +355,7 @@ PATCHES: tuple[Patch, ...] = (
     Patch(UI + "crossServerPVP/CSPVPBaseStagePanel.lua",
           "createMMLabel(tempTabTxtAry[k], 28, ccp(-205 + 20,-56), CCSize(150, 100), "
           "ui.TEXT_ALIGN_CENTER);",
-          "createMMLabel(tempTabTxtAry[k], 28, ccp(-205 + 20,-56 + 58), CCSize(150, 42), "
+          "createMMLabel(tempTabTxtAry[k], 28, ccp(-205 + 20 + 10,-56 + 58), CCSize(130, 42), "
           "ui.TEXT_ALIGN_CENTER);"),
     # G-6. Leaderboard column headers (T-158 "Allian[Status]el", T-159 "Max
     #      [Status]"). The four titles are strung one after the other by
