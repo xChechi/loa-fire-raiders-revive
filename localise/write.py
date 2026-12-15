@@ -361,6 +361,10 @@ KEY_OVERRIDES = {
     # "%s %d-Star"; written as is (CONCAT_EXACT), the space before the count
     # is a Lua request (run 39 N39-10).
     "m00501": "-Star",
+    # 需要%s星: its only user, TrainCell.lua:633, fills %s with the nobility
+    # "Knight 1-Star" (name .. " " .. star .. m00501, fz-heroes), which already
+    # ends in Star: "Requires Knight 1-Star", not "... 1-Star Stars".
+    "m00343": "Requires %s",
 }
 
 # Keys written exactly as KEY_OVERRIDES gives them, without the separating

@@ -520,6 +520,10 @@ def test_nobility_star_suffix_reads_n_star(tmp_path: Path):
     dst = tmp_path / "Language_en.lua"
     write_lua(src, dst, Renderer({"星": "Star"}, set()), (set(), {"m00501"}))
     assert 'm00501 = "-Star",' in dst.read_text(encoding="utf-8")
+    # TrainCell.lua:633 m00343 needs no second "Stars" after that title
+    from localise.write import KEY_OVERRIDES as K
+
+    assert K["m00343"] % ("Knight 1" + K["m00501"]) == "Requires Knight 1-Star"
 
 
 # Run 39 W2-1 / T-186 sweep: vertical tab titles whose English broke inside words.
