@@ -1157,3 +1157,86 @@ def test_failed_donation_pushes_nothing(reg, settings, cfg, world, monkeypatch) 
     assert (int(row["gold"]), int(row["guild_money"])) == (1_000_000, 0)
     assert guild.daily(conn, pid, NOW)["gold_donations"] == 0
     assert session.outbox == []
+
+
+# --- run 39 N39-02: the Academy after a gold donation ----------------------
+
+RESEARCH_PANEL = STOCK / "assets/scripts/app/game/view/ui/sociaty/sociatyResearch/SociatyResearchPanel.lua"
+
+
+def test_academy_answers_after_a_donation_keep_the_shape_the_listeners_read(
+        reg, settings, cfg, world) -> None:
+    """N39-02: after a gold donation to (11000, 3) the client raised at
+    SociatyResearchPanel.lua:67 and the card stayed 0/60. The server side is
+    pinned here: 5_2464 carries the donated tech at its new exp, and the
+    next 5_2462, decoded from the wire, lists every unlocked line with all four
+    ClientGuildTech fields and today's counts (SociatyResearchPanel.lua:62-73,
+    SociatyResearchDonatePanel.lua:109-120, SociatyResearchDonatePopup.lua:365-374)."""
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 15)
+    res = _donate(reg, h, session, 1)
+    wire = reg.message_class("DonateGuildTechRes")()
+    wire.ParseFromString(res.SerializeToString())
+    assert (wire.tech.building, wire.tech.effect_type, wire.tech.level, wire.tech.exp) == (
+        11000, 3, 1, 3)
+    raw = h[(5, 2461)](session, reg.message_class("QueryGuildTechReq")()).SerializeToString()
+    techs = reg.message_class("QueryGuildTechRes")()
+    techs.ParseFromString(raw)
+    assert [(t.building, t.effect_type, t.level, t.exp) for t in techs.techs] == [
+        (11000, 3, 1, 3), (11000, 4, 1, 0)]
+    for t in techs.techs:
+        assert all(t.HasField(f) for f in ("building", "effect_type", "level", "exp"))
+    assert (techs.gold_donate_times, techs.diamond_donate_times, techs.donate_cooldown) == (
+        1, 0, 0)
+
+
+def _lua_research_answer(res) -> str:
+    rows = ", ".join(
+        f"{{building = {t.building}, effect_type = {t.effect_type}, level = {t.level},"
+        f" exp = {t.exp}}}" for t in res.techs)
+    return (f"{{techs = {{{rows}}}, gold_donate_times = {res.gold_donate_times},"
+            f" diamond_donate_times = {res.diamond_donate_times},"
+            f" donate_cooldown = {res.donate_cooldown}}}")
+
+
+@pytest.mark.skipif(__import__("shutil").which("luajit") is None, reason="luajit not on PATH")
+def test_stock_research_listener_takes_the_answer_after_a_donation(
+        reg, settings, cfg, world, tmp_path) -> None:
+    """The stock SociatyResearchPanel:onReceive, run in LuaJIT (interpreted and
+    hot, 200 calls), on the server's 5_2462 after a donation: every card gets
+    its building's techs and nothing raises. So the :67 'insert' error of
+    N39-02 is not caused by the answer's shape (request REQ2-server-1)."""
+    import re
+    import subprocess
+
+    conn, pid, session = world
+    h = _h(reg, settings, conn, cfg)
+    _create(reg, h, session)
+    _guild_at(conn, pid, 22)
+    _donate(reg, h, session, 1)
+    res = h[(5, 2461)](session, reg.message_class("QueryGuildTechReq")())
+    src = RESEARCH_PANEL.read_text(encoding="utf-8").replace("\r\n", "\n")
+    body = re.search(r"function SociatyResearchPanel:onReceive\(evt, rs\)\n.*?\nend\n",
+                     src, re.S).group(0)
+    buildings = sorted({str(t.building) for t in res.techs})
+    script = tmp_path / "probe.lua"
+    script.write_text(
+        "local SociatyResearchPanel = {}\n" + body +
+        "local got = {}\n"
+        "local items = {}\n"
+        f"local ids = {{{', '.join(repr(b) for b in buildings)}}}\n"
+        "for _, id in ipairs(ids) do items[id] = {setData = function(_, techs)"
+        " got[id] = techs and #techs or 0 end} end\n"
+        "local panel = {itemsId = ids, items = items}\n"
+        f"local rs = {_lua_research_answer(res)}\n"
+        "for _ = 1, 200 do SociatyResearchPanel.onReceive(panel, '5_2462', rs) end\n"
+        "for _, id in ipairs(ids) do io.write(id, '=', got[id], ' ') end\n",
+        encoding="utf-8")
+    out = subprocess.run(["luajit", str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    per_building = {}
+    for t in res.techs:
+        per_building[str(t.building)] = per_building.get(str(t.building), 0) + 1
+    assert out.stdout.split() == [f"{b}={per_building[b]}" for b in buildings]
