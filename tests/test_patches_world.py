@@ -483,22 +483,57 @@ def test_w76_peak_stage_time_starts_right_of_the_register_button() -> None:
 
 
 @pytest.mark.parametrize(("text", "expected"), [
-    ("Earn Merit from Island Conquest and Academy donations.", "388 56 Earn Merit"),
+    # run 40: the box is the ~40-high cyan strip, 480 wide (between the names),
+    # base size 14 so patch 12 wraps and shrinks into it
+    ("Earn Merit from Island Conquest and Academy donations.", "480 40 14 Earn Merit"),
     ("骑士", "none"),          # Chinese: stock label, no box
 ])
-def test_w42_merit_tip_box_is_the_plates_height(text: str, expected: str) -> None:
+def test_w42_merit_tip_box_is_the_cyan_strip(text: str, expected: str) -> None:
     patch = _patch("sociaty/SociatyBanneretUI.lua", "W-42")
     out = run_lua(
         f'g_lan = {{getTxt = function() return "{text}" end}}\n'
         "function ccp(x, y) return {x = x, y = y} end\n"
         "function CCSize(w, h) return {width = w, height = h} end\n"
         "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter = 1, 1\n"
-        "local box, shown = nil, nil\n"
+        "local box, shown, size = nil, nil, nil\n"
         "local self = {tipBg = {getContentSize = function() return {width = 728, height = 56} end},\n"
         "    tipTxt = {setPosition = function() end,\n"
         "        setDimensions = function(_, s) box = s end,\n"
+        "        setFontSize = function(_, n) size = n end,\n"
         "        setHorizontalAlignment = function() end, setVerticalAlignment = function() end,\n"
         "        setString = function(_, t) shown = t end}}\n"
         + patch.new
-        + "io.write(box and (box.width .. ' ' .. box.height .. ' ' .. shown:sub(1, 10)) or 'none')\n")
+        + "io.write(box and (box.width .. ' ' .. box.height .. ' ' .. size .. ' ' .. shown:sub(1, 10))"
+        " or 'none')\n")
     assert out == expected
+
+
+def test_w42_every_merit_tip_fits_the_strip_through_patch_12() -> None:
+    # patch 12's hook on the fake engine of tests/test_english_text_hook.py
+    # (glyph = size / 2 wide, line = size high): each tip takes the
+    # multi-line path and its block fits the 40-high strip
+    from client.build_assets import ENGLISH_TEXT_HOOK
+    from tests.test_english_text_hook import FAKE_ENGINE
+    tips = ["Earn Merit from Island Conquest and Academy donations. "
+            "Merit is used to raise your Noble Rank.",
+            "Raise your rank of nobility for more privileges and generous daily rewards.",
+            "The higher your VIP level, the stronger certain Title effects become."]
+    patch = _patch("sociaty/SociatyBanneretUI.lua", "W-42")
+    for tip in tips:
+        lua = (FAKE_ENGINE + ENGLISH_TEXT_HOOK
+               + "function CCLabelTTF:setDimensions(d) self.dims = d end\n"
+               "function CCLabelTTF:setHorizontalAlignment() end\n"
+               "function CCLabelTTF:setVerticalAlignment() end\n"
+               "function CCLabelTTF:setPosition() end\n"
+               "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter = 1, 1\n"
+               f'g_lan = {{getTxt = function() return "{tip}" end}}\n'
+               "local self = {tipBg = {getContentSize = function() return {width = 728, height = 56} end},\n"
+               '    tipTxt = CCLabelTTF:create("x", DEFAULT_TEXT_FONT, 22)}\n'
+               + patch.new
+               + "local s = self.tipTxt:getContentSize()\n"
+               "io.write(s.width, ' ', s.height, ' ', self.tipTxt.fs)\n")
+        proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True,
+                              encoding="utf-8")
+        assert proc.returncode == 0, proc.stderr
+        w, h, size = map(float, proc.stdout.split())
+        assert w <= 480 and h <= 40 and size >= 12, (tip, w, h, size)

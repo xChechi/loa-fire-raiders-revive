@@ -577,16 +577,26 @@ PATCHES: tuple[Patch, ...] = (
     #       with the outline). The box is the plate's own height, 56
     #       (ui/sociaty/tipBg.png is 728 x 56), above the one-line limit at
     #       22, so each tip wraps on spaces at its best size.
+    #       Run 40 (W3-2, N40-05, frame `g-merit-tip3`): the plate's visible
+    #       cyan strip is only about 40 high (y 205-245 of the frame), and
+    #       f00137 took three lines at 13, the third below the strip. The
+    #       box is now the strip, 40 high, and as wide as the room between
+    #       the names allows (text centred on x 600, "Commoner" ends at 293,
+    #       "Knight 1-Star" starts at 851: at most 480), with a base size of
+    #       14 so patch 12 wraps (40 is over 1.8 lines at 14) and shrinks
+    #       until the block fits 40: f00137 on two lines at 12-13, the
+    #       shorter tips on one or two.
     Patch(UI + "sociaty/SociatyBanneretUI.lua",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n"
           f'    if not g_lan:getTxt("f00137"):find({_CJK}) then -- LOA private server (W-42)\n'
-          "        self.tipTxt:setDimensions(CCSize(math.max(200, "
-          "self.tipBg:getContentSize().width - 340), 56))\n"
+          "        self.tipTxt:setDimensions(CCSize(math.max(200, math.min(480, "
+          "self.tipBg:getContentSize().width - 248)), 40))\n"
           "        self.tipTxt:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
           "        self.tipTxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "        self.tipTxt:setFontSize(14)\n"
           '        self.tipTxt:setString(g_lan:getTxt("f00137"))\n'
           "    end\n"),
     # W-43. Event exchange rows (T-181): "Exchanges Left\nN/M" is centred
