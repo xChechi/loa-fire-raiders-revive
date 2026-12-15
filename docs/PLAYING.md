@@ -19,7 +19,7 @@ the game.
 |---|---|
 | Your save | `data\player.db` |
 | Backups | `data\backups\player-<yyyy-mm-dd-HHMM>.db`, one at every server start and one a day while it runs; the newest 20 are kept |
-| Server log | `data\logs\server-<yyyy-mm-dd>.log` (the console output of a `play.ps1` start is in `console-<yyyy-mm-dd>.*.log` next to it) |
+| Server log | `data\logs\server-<yyyy-mm-dd>.log` (the console output of each `play.ps1` start is in its own `console-<yyyy-mm-dd>-<HHmmss>.*.log` next to it) |
 | Client Lua errors | `data\client-errors.log` |
 
 The counts and folders are in `settings.toml` under `[backup]` and `[log]`.
@@ -38,7 +38,7 @@ The counts and folders are in `settings.toml` under `[backup]` and `[log]`.
 powershell -ExecutionPolicy Bypass -File tools\play.ps1 -FreshWorld
 ```
 
-It asks you to type `YES`, moves `data\player.db` to
+It asks you to type `YES` (a piped `YES` works too; `-Yes` skips the question for scripts), moves `data\player.db` to
 `data\backups\player-before-fresh-world-<date>.db` (never deleted automatically) and clears the
 game's data on the emulator. The clear matters: the game remembers things on the device per
 player id (merchant visits, first-time notices, line-ups), and a new world reuses the same id.

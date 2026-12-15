@@ -922,8 +922,12 @@ def test_won_stage_gives_angel_xp_and_levels_angel(reg, cfg, world) -> None:
     from server.db import grant_angel
     from server.modules.notify import ANGEL_FIELDS
 
+    from server.modules import angel
+
     conn, pid, handlers, session = world
     grant_angel(conn, pid, GODDESS, level=1, star=1)
+    power_before = angel.ability(cfg, conn.execute(
+        "SELECT * FROM angels WHERE player_id = ?", (pid,)).fetchone())
     res = _angel_fight(handlers, session, reg, star=3, angel=GODDESS)
     assert res.status == 0
     assert (res.angel.refer, res.angel.level, res.angel.xp) == (GODDESS, 2, 0)
@@ -936,7 +940,9 @@ def test_won_stage_gives_angel_xp_and_levels_angel(reg, cfg, world) -> None:
     assert len(notes) == 1
     assert notes[0].refer == GODDESS
     names = [n for i, n in enumerate(ANGEL_FIELDS) if notes[0].flags & (1 << i)]
-    assert dict(zip(names, notes[0].data)) == {"level": 2.0, "exp": 0.0}
+    # the power follows the level: +20 x star for the one level gained
+    assert dict(zip(names, notes[0].data)) == {
+        "level": 2.0, "exp": 0.0, "ability": float(power_before + 20)}
     res.SerializeToString()
     notes[0].SerializeToString()
 

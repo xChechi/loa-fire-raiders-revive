@@ -111,6 +111,15 @@ price exceeds the diamonds, before the due rounds resolve; morale is kept
 for the edition, so later rounds find nothing to buy. load reports the
 inspires bought as "inspired".
 
+Auto sign-up (vip_info 20280, h13066 rule 2 "players active within 3 days
+... are signed up automatically using the previous day's lineup"). The
+client sends nothing for it, so the server does it: a load in state 0 of a
+player not yet in, who was in the previous edition (prev_join), whose VIP
+has 20280 = 1 (VIP 16; the rules text's "VIP 6" is not the table's) and
+whose stored line-up still passes check_lineup, signs up with that line-up.
+"Active" is the load itself: the login and the 5_2039 poll load such a
+player during sign-up (wants_load), the peak screens load anyone.
+
 Imports (standing rule 14): only db, drops, mail, bots, fightreport and
 tournament of the server modules. No login, arena, toparena, memory or tour*
 handler module.
@@ -159,6 +168,7 @@ MAIL_GROUP, MAIL_KO, MAIL_SECOND, MAIL_CHAMPION = 101500, 101600, 101610, 101620
 # cfg, so the stock value is copied here and pinned by a test.
 PACKETS_PER_INSPIRE = 5
 MAGIC_SEASON_PUSH = (153, 2026)     # MagicSeasonRes (FunctionType.lua:1005-1008)
+AUTO_SIGNUP_VIP_ENTRY = 20280   # vip_info 跨服巅峰赛自动报名: 1 from VIP 16
 DISTRICT = tournament.DISTRICT
 
 # language.db codes (verified read-only 03-12-2026); no Magic*Res has a
@@ -765,6 +775,35 @@ def _auto_inspire(conn: sqlite3.Connection, cfg: Config, pid: int) -> int:
     return n
 
 
+def _auto_sign_up(conn: sqlite3.Connection, cfg: Config, pid: int, s: Season) -> bool:
+    """Auto sign-up (module docstring). Never commits."""
+    row = _row(conn, pid)
+    if int(row["joined"]) or not int(row["prev_join"]) or not row["lineup"]:
+        return False
+    vip = int(conn.execute("SELECT vip FROM players WHERE id = ?", (int(pid),)).fetchone()[0])
+    if cfg.vip_value(AUTO_SIGNUP_VIP_ENTRY, vip) != "1":
+        return False
+    lineup = json.loads(row["lineup"])
+    status, why = check_lineup(conn, pid, lineup)
+    if status:
+        log.info("magic auto sign-up for player %d skipped: line-up refused %d (%s)",
+                 int(pid), status, why)
+        return False
+    conn.execute("UPDATE magic SET joined = 1 WHERE player_id = ?", (int(pid),))
+    log.info("magic player %d signed up automatically for %s (VIP %d): %s", int(pid),
+             tournament._dmy(s.edition), vip, lineup)
+    return True
+
+
+def wants_load(cfg: Config, row: sqlite3.Row, now: float) -> bool:
+    """Whether the login and the 5_2039 poll load this magic row: a joined
+    player, and during sign-up a player of the previous edition (auto
+    sign-up)."""
+    if int(row["joined"]):
+        return True
+    return bool(int(row["prev_join"])) and season(cfg, now).state == STATE_SIGNUP
+
+
 def _advance(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, s: Season,
              when: int, now: int, catch_up: bool, acc: dict | None = None) -> int:
     """Edition `s` up to `when`: freeze and form at 14:00, the group mail at
@@ -843,6 +882,8 @@ def load(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: int, no
             log.info("magic for player %d: edition %s (prev %s, joined %d)", pid,
                      tournament._dmy(s.edition), tournament._dmy(old) if keep and old else "-",
                      int(row["joined"]) if keep else 0)
+        if s.state == STATE_SIGNUP:
+            _auto_sign_up(conn, cfg, pid, s)
         mails += _advance(registry, conn, cfg, pid, s, now, now, catch_up=False, acc=acc)
         row = _row(conn, pid)
         if int(row["discount_until"]) and now >= int(row["discount_until"]):

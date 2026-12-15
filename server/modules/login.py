@@ -167,6 +167,9 @@ def handlers(
         session.data.pop("functions_sent", None)
         checkin.record_login(conn, cfg, player_id, date.today().isoformat())
         level.roll_daily_counts(conn, player_id)
+        # Run 38b N-03: a hero banked past its bar before the N-01 fix is
+        # settled before QueryMyselfRes lists it.
+        db.settle_stored_hero_xp(conn, cfg, player_id)
         # The arena's 05:00 reset and 21:00 rank mail 1110 (O-W5-5); a no-op
         # for a player without an arena row.
         arena.roll_day(registry, cfg, conn, session, player_id, now_of())

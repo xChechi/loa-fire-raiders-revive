@@ -142,7 +142,8 @@ by the 153_2001 answer) and the peak PvP state changed since it (run 26a row
 overwrite an earlier push).
 
 Peak PvP settlement (plan B2 Wave 11 B5, risk 9): for a player whose `magic`
-row is joined, the poll first runs magic.load (commit=True, its own
+row is joined (or, during sign-up, was in the previous edition, for the
+auto sign-up: magic.wants_load), the poll first runs magic.load (commit=True, its own
 transaction) and queues mail_arrived when it sent mails, so the 18:00 group
 mail and the 21:30 playoff mail and discount arrive without a re-login. A
 raise in load rolls it back and propagates before anything is queued: that
@@ -164,6 +165,7 @@ from server.config import Config
 from server.modules import (
     cardmaster, carnival, drops, hero, item, magic, mystery, notify, turntable, vip, wonderful,
 )
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -668,9 +670,8 @@ def handlers(
                         ),
                     )
             if angel_xp is not None and int(stage["angel_xp"] or 0) > 0:
-                notify.angel_changed(registry, session, angel, {
-                    "level": angel_xp[0], "exp": angel_xp[1],
-                })
+                notify.angel_changed(registry, session, angel,
+                                     angel_xp_fields(cfg, conn, pid, angel, *angel_xp))
         log.info("5_2691 stage %d group %d won by player %d (mask %d%s)", lvl, group, pid,
                  mask, f", cleared, prizes {drops.as_triples(rolled)}" if cleared else "")
         return _answer_end(res, pid, now)
@@ -890,9 +891,9 @@ def handlers(
     def red_points(session: Session, req):
         row = _player(session)
         if row is not None:
-            joined = conn.execute("SELECT joined FROM magic WHERE player_id = ?",
-                                  (int(row["id"]),)).fetchone()
-            if joined is not None and int(joined["joined"]):
+            magic_row = conn.execute("SELECT joined, prev_join FROM magic WHERE player_id = ?",
+                                     (int(row["id"]),)).fetchone()
+            if magic_row is not None and magic.wants_load(cfg, magic_row, now_of()):
                 # Its own transaction; a raise propagates before anything is queued.
                 info = magic.load(registry, conn, cfg, int(row["id"]), now_of(), commit=True)[2]
                 if info["mails"]:

@@ -405,6 +405,13 @@ def handlers(
             "SELECT vip_xp FROM players WHERE id = ?", (session.player_id,)
         ).fetchone())
         log.info("sending QueryMyselfRes for player id %d", session.player_id)
+        # REQ-generic-5: a legacy free merchant stay is marked bought (no
+        # charge) before the Res, and restore below pushes its 5_2020.
+        if mystery.grant_legacy_stay(conn, cfg, conn.execute(
+                "SELECT * FROM players WHERE id = ?", (session.player_id,)).fetchone(),
+                time.time()):
+            row = conn.execute(
+                "SELECT * FROM players WHERE id = ?", (session.player_id,)).fetchone()
         res = build_query_myself_res(registry, cfg, conn, row)
         # A merchant whose stay ran out while the player was away is told to
         # leave after the Res: the 5_2022 listener reads g_roleData.player

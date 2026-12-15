@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     - Starts `py -3.14 -m server` in the background from the repo root. Its console
-      output goes to data/logs/console-<date>.out.log / .err.log; the server's own log
+      output goes to data/logs/console-<date>-<HHmmss>.out.log / .err.log (one pair per
+      start, so a second start on the same day keeps the first one's); the server's own log
       is data/logs/server-<date>.log and it backs up data/player.db into data/backups
       at every start (settings.toml [backup] / [log]).
     - Starts the emulator if no device is attached, waits for the boot to finish,
@@ -16,6 +17,8 @@
     good, never pruned) and runs `adb shell pm clear bg.stefan.loa`, which wipes the
     client-side flags a used emulator keeps per player id + district (merchant
     isCome/isMeet, shen*, ENTER_NEXT_LEVEL, First_RedPack*, line-ups ...).
+    The prompt also reads a piped answer (`echo YES | ... -FreshWorld`); -Yes skips
+    it for scripts.
 
     Windows PowerShell 5.1 compatible.
 
@@ -23,10 +26,13 @@
     powershell -ExecutionPolicy Bypass -File tools\play.ps1
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\play.ps1 -FreshWorld
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File tools\play.ps1 -FreshWorld -Yes
 #>
 [CmdletBinding()]
 param(
-    [switch]$FreshWorld
+    [switch]$FreshWorld,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +64,17 @@ function Test-ServerRunning {
     return [bool]($proc -and $proc.ProcessName -match '^(py|python)$')
 }
 
+function Read-Answer([string]$Question) {
+    # N-05: on redirected stdin Read-Host does not print the prompt, so print it and
+    # read the piped line directly; a console keeps Read-Host.
+    if (-not [Console]::IsInputRedirected) { return Read-Host $Question }
+    Write-Host "${Question}: " -NoNewline
+    $line = [Console]::In.ReadLine()
+    $answer = if ($null -eq $line) { '' } else { $line.Trim() }
+    Write-Host $answer
+    return $answer
+}
+
 $Sdk = Find-Sdk
 $Adb = Join-Path $Sdk 'platform-tools\adb.exe'
 $Emulator = Join-Path $Sdk 'emulator\emulator.exe'
@@ -75,6 +92,25 @@ function Wait-Boot {
     }
 }
 
+# --- 0. fresh-world confirm, before any adb call ------------------------------
+# N-05: `adb shell` hands this script's stdin to the device, so a piped YES was
+# swallowed by Wait-Boot before the prompt ran; ask first, while stdin is untouched.
+if ($FreshWorld) {
+    if (Test-ServerRunning) {
+        throw 'The server is running; stop it first with tools\stop.ps1.'
+    }
+    if ($Yes) {
+        $answer = 'YES'
+    } else {
+        $answer = Read-Answer ('Start a NEW world? data\player.db is moved into data\backups and the ' +
+                               'app data on the emulator is cleared. Type YES to continue')
+    }
+    if ($answer -cne 'YES') {
+        Write-Host 'Cancelled, nothing changed.'
+        exit 1
+    }
+}
+
 # --- 1. emulator (FreshWorld needs adb, so the device comes first) -------------
 if (Test-DeviceAttached) {
     Write-Host 'Emulator already running.'
@@ -87,17 +123,8 @@ if (Test-DeviceAttached) {
 }
 Wait-Boot
 
-# --- 2. fresh world (optional) -------------------------------------------------
+# --- 2. fresh world (optional, confirmed in step 0) ----------------------------
 if ($FreshWorld) {
-    if (Test-ServerRunning) {
-        throw 'The server is running; stop it first with tools\stop.ps1.'
-    }
-    $answer = Read-Host ('Start a NEW world? data\player.db is moved into data\backups and the ' +
-                         'app data on the emulator is cleared. Type YES to continue')
-    if ($answer -cne 'YES') {
-        Write-Host 'Cancelled, nothing changed.'
-        exit 1
-    }
     New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
     if (Test-Path $Db) {
         $stamp = Get-Date -Format 'yyyy-MM-dd-HHmm'
@@ -116,7 +143,8 @@ if (Test-ServerRunning) {
     Write-Host "Server already running (pid $((Get-Content $PidFile -Raw).Trim()))."
 } else {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-    $date = Get-Date -Format 'yyyy-MM-dd'
+    # N-06: one console log pair per start; a date-only name was overwritten by a second start.
+    $date = Get-Date -Format 'yyyy-MM-dd-HHmmss'
     $server = Start-Process -FilePath 'py' -ArgumentList '-3.14', '-m', 'server' `
         -WorkingDirectory $Root -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $LogDir "console-$date.out.log") `
@@ -134,7 +162,7 @@ if (Test-ServerRunning) {
 & $Adb shell am start -n "$Package/.GameActivity" | Out-Null
 Write-Host ''
 Write-Host 'Game launched. Have fun.'
-Write-Host "  Server log : $LogDir\server-<date>.log (console output: console-<date>.*.log)"
+Write-Host "  Server log : $LogDir\server-<date>.log (console output: console-<date>-<HHmmss>.*.log)"
 Write-Host "  Save       : $Db"
 Write-Host "  Backups    : $BackupDir"
 Write-Host '  Stop with  : powershell -ExecutionPolicy Bypass -File tools\stop.ps1'

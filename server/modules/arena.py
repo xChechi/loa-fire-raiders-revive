@@ -178,6 +178,7 @@ from server.modules import (
     bots, drops, events, fightreport, guild, hero, item, mail, nobility, notify, player, shop,
     team,
 )
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -731,8 +732,8 @@ def handlers(
         if angel_xp is not None:
             res.angel.refer = angel
             res.angel.level, res.angel.xp = angel_xp
-            notify.angel_changed(registry, session, angel, {
-                "level": angel_xp[0], "exp": angel_xp[1]})
+            notify.angel_changed(registry, session, angel,
+                                 angel_xp_fields(cfg, conn, pid, angel, *angel_xp))
         notify.arena_rank_changed(registry, session, rank)
 
     def fight(session: Session, req):

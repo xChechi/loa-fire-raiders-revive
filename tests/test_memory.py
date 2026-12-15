@@ -748,3 +748,25 @@ def test_poll_pushes_diamond_after_an_auto_inspire(reg, settings, cfg) -> None:
     diamonds = [list(m.data) for s, c, m in out
                 if (s, c) == (5, 2008) and m.ident == 1 and len(m.data) == 1]
     assert diamonds == [[1000.0]]
+
+
+def test_poll_loads_a_previous_entrant_during_sign_up_for_auto_sign_up(
+    reg, settings, cfg, monkeypatch
+) -> None:
+    """vip_info 20280: auto sign-up needs a load while sign-up is open, so the
+    poll loads a player of the previous edition then (magic.wants_load),
+    and not outside sign-up."""
+    from server.modules import magic
+    conn, pid, handlers, session, clock = _world(settings, cfg, reg)
+    magic.load(reg, conn, cfg, pid, FRI_1200)
+    conn.execute("UPDATE magic SET joined = 0, prev_join = 1 WHERE player_id = ?", (pid,))
+    conn.commit()
+    calls = []
+    real = magic.load
+    monkeypatch.setattr(magic, "load", lambda *a, **k: calls.append(a[4]) or real(*a, **k))
+    clock["now"] = FRI_1200
+    _poll(reg, handlers, session)
+    assert calls == [FRI_1200]
+    clock["now"] = SAT_1805
+    _poll(reg, handlers, session)
+    assert calls == [FRI_1200]

@@ -414,6 +414,26 @@ def test_login_rolls_yesterdays_stage_counts(reg, settings, cfg) -> None:
     assert int(row["deadline"]) > int(time.time())
 
 
+def test_login_settles_a_hero_banked_past_its_bar(reg, settings, cfg) -> None:
+    """Run 38b N-03: the stored copy showed EXP 252287/252000 until the next
+    xp grant; the login now settles the row before QueryMyselfRes."""
+    from server import db
+
+    conn, _ = _login_once(reg, settings, cfg)
+    pid = int(find_player(conn, "stefan")["id"])
+    cap = int(cfg.xp_for_level(1)["hero_max_level"])
+    need = int(cfg.xp_for_level(cap)["hero_xp_for_next_level"])
+    hid = db.grant_hero(conn, pid, 100010, 10, level=cap, xp=0)
+    conn.execute("UPDATE heroes SET xp = ? WHERE id = ?", (need + 287, hid))
+    conn.commit()
+    login.handlers(reg, settings, conn, cfg)[(3, 2001)](
+        Session(writer=None, peer="t", bound_port=0),
+        reg.message_class("LoginReq")(username="stefan", token="local"),
+    )
+    row = conn.execute("SELECT level, xp FROM heroes WHERE id = ?", (hid,)).fetchone()
+    assert (int(row["level"]), int(row["xp"])) == (cap, need - 1)
+
+
 # Every IMPL/ANS Req of the Wave 2 inventory (plan 2026-11-25, tables A-F);
 # the 5_2020/5_2022 pushes have no Req and are not handler keys.
 WAVE2_IDS = [
@@ -558,6 +578,54 @@ def test_login_during_a_stay_resends_5_2020_for_both_merchants(reg, settings, cf
     assert shown[7].store.item == stone and shown[7].store.currency_refresh is True
     assert not shown[2].store.HasField("item")
     assert [m for s, c, m in session.outbox if (s, c) == (5, 2022)] == []
+
+
+def _legacy_stay(conn, pid, vip_level: int, diamond: int) -> int:
+    """A pre-Wave-19 free stay (O-W21-3): stay 0, appear > 0, bought 0."""
+    import time
+
+    from server.modules import vip
+
+    appear = int(time.time()) - 86400
+    conn.execute(
+        "UPDATE players SET vip = ?, vip_xp = ?, diamond = ?, mystery_appear = ?,"
+        " mystery_stay = 0, mystery_bought = 0 WHERE id = ?",
+        (vip_level, vip.VIP_EXP[vip_level - 1], diamond, appear, pid),
+    )
+    conn.commit()
+    return appear
+
+
+def test_login_converts_a_legacy_free_stay_without_charge(reg, settings, cfg) -> None:
+    """REQ-generic-5 (TODO Open Wave 21 "Cost 6880"): the Purchase panel
+    prints store_info(2).buy_cost from the client's table, so a legacy free
+    stay is marked bought at login, free of charge, and 5_2020 {store 2,
+    stay_time 0} goes out as after the free 5_2133."""
+    from server.modules import player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    appear = _legacy_stay(conn, pid, 14, diamond=100)
+    session.outbox.clear()
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")())
+    row = find_player(conn, "stefan")
+    assert int(row["mystery_bought"]) == 1
+    assert int(row["diamond"]) == 100
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (appear, 0)
+    shown = [m for s, c, m in session.outbox if (s, c) == (5, 2020) and m.store.store == 2]
+    assert len(shown) == 1
+    assert (shown[0].store.lastappear, shown[0].store.stay_time) == (appear, 0)
+    assert len(shown[0].store.merchandise) == int(cfg.store(2)["merchandise_amount"])
+
+
+def test_login_leaves_a_legacy_stay_below_vip14_alone(reg, settings, cfg) -> None:
+    from server.modules import player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    _legacy_stay(conn, pid, 13, diamond=100)
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")())
+    assert int(find_player(conn, "stefan")["mystery_bought"]) == 0
 
 
 def test_login_after_the_stay_resends_no_5_2020(reg, settings, cfg) -> None:

@@ -185,6 +185,37 @@ def restore(conn: sqlite3.Connection, cfg: Config, registry: Registry, session: 
                  store, pid)
 
 
+def grant_legacy_stay(conn: sqlite3.Connection, cfg: Config, player: sqlite3.Row,
+                      now: float, rng=None) -> bool:
+    """REQ-generic-5: a free stay from before Wave 19 (mystery_stay 0,
+    mystery_appear > 0, mystery_bought 0) at VIP >= vip_buy_level is marked
+    bought at login with no charge, as the free 5_2133 path does (O-W21-3),
+    so the client never offers it the Purchase panel with store_info(2)'s
+    "Cost 6880" (PurchasePanel.lua:67-88). A missing stores row gets fresh
+    slots, as 5_2133 does, so restore's 5_2020 can carry the shop. Commits;
+    True when converted."""
+    pid = int(player["id"])
+    store_row = cfg.store(STORE)
+    if not (int(player["mystery_stay"]) == 0 and int(player["mystery_appear"]) > 0
+            and int(player["mystery_bought"]) == 0
+            and int(player["vip"]) >= int(store_row["vip_buy_level"])):
+        return False
+    conn.execute("UPDATE players SET mystery_bought = 1 WHERE id = ?", (pid,))
+    if conn.execute("SELECT 1 FROM stores WHERE player_id = ? AND store = ?",
+                    (pid, STORE)).fetchone() is None:
+        slots = json.dumps(shop.generate_slots(conn, cfg, player, store_row,
+                                               _default_rng if rng is None else rng))
+        conn.execute(
+            "INSERT INTO stores (player_id, store, lastupdate, slots, refresh_used,"
+            " refresh_day) VALUES (?, ?, ?, ?, 0, ?)",
+            (pid, STORE, int(now), slots, db.day_key(DAY_HOUR, int(now))),
+        )
+    conn.commit()
+    log.info("player %d: legacy free merchant stay marked bought at login, no charge"
+             " (REQ-generic-5)", pid)
+    return True
+
+
 def send_away(conn: sqlite3.Connection, pid: int, now: float) -> None:
     """5_2589: end store 7's stay now, so that appear + stay <= now. A stay of
     0 would mean "permanent", so a stay sent away in its first second moves

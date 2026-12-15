@@ -37,6 +37,7 @@ import time
 from server import db
 from server.config import Config
 from server.modules import drops, events, hero, item, mystery, notify, signet, vip
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.modules.player import _end_of_today
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -548,9 +549,8 @@ def handlers(
                         ),
                     )
             if angel_xp is not None:
-                notify.angel_changed(registry, session, int(req.angel), {
-                    "level": angel_xp[0], "exp": angel_xp[1],
-                })
+                notify.angel_changed(registry, session, int(req.angel), angel_xp_fields(
+                    cfg, conn, player_id, int(req.angel), *angel_xp))
         log.info(
             "stage %d finished by player %d with %d star(s), won=%s", lvl, player_id,
             star, won,

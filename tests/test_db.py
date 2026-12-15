@@ -573,6 +573,41 @@ def test_add_hero_xp_holds_a_capped_hero_at_need_minus_one(tmp_path) -> None:
         cfg.close()
 
 
+def test_settle_stored_hero_xp_repairs_a_banked_row(tmp_path) -> None:
+    """Run 38b N-03: a row the pre-N-01 code banked past its bar (EXP
+    252287/252000) is settled without waiting for the next xp grant: at the
+    cap to need - 1, below the cap levelled up as the next grant would.
+    In-range rows are left untouched."""
+    from server import db
+    from server.config import Config
+
+    cfg = Config.load(STOCK)
+    try:
+        conn = connect(tmp_path / "player.db")
+        pid = create_player(conn, "stefan", "stefan", guide_id=0)
+        cap = int(cfg.xp_for_level(1)["hero_max_level"])
+        need = int(cfg.xp_for_level(cap)["hero_xp_for_next_level"])
+        capped = db.grant_hero(conn, pid, 100000, 10, level=cap, xp=0)
+        conn.execute("UPDATE heroes SET xp = ? WHERE id = ?", (need + 287, capped))
+        fine = db.grant_hero(conn, pid, 100010, 10, level=cap, xp=need - 5)
+        conn.commit()
+        assert db.settle_stored_hero_xp(conn, cfg, pid) == 1
+        rows = {int(r["id"]): (int(r["level"]), int(r["xp"]))
+                for r in conn.execute("SELECT id, level, xp FROM heroes")}
+        assert rows[capped] == (cap, need - 1)
+        assert rows[fine] == (cap, need - 5)
+        assert db.settle_stored_hero_xp(conn, cfg, pid) == 0
+        assert cap > 2   # player level 1 caps heroes at 10 in the stock tables
+        need1 = int(cfg.xp_for_level(1)["hero_xp_for_next_level"])
+        low = db.grant_hero(conn, pid, 100020, 10, level=1, xp=0)
+        conn.execute("UPDATE heroes SET xp = ? WHERE id = ?", (need1 + 3, low))
+        assert db.settle_stored_hero_xp(conn, cfg, pid) == 1
+        row = conn.execute("SELECT level, xp FROM heroes WHERE id = ?", (low,)).fetchone()
+        assert (int(row["level"]), int(row["xp"])) == (2, 3)
+    finally:
+        cfg.close()
+
+
 def test_trains_table_exists(tmp_path) -> None:
     conn = connect(tmp_path / "player.db")
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(trains)")}
