@@ -855,11 +855,20 @@ PATCHES: tuple[Patch, ...] = (
     #       vault shop's tabs in whole words (T-061). English titles are
     #       built as that label (createMMLabel, the same box, stroke and
     #       anchor) and added as a node; Chinese keeps the stock Label.
+    #       Run 39 (W2-1) showed the same split: the cause is the English
+    #       strings, which carry the stock glyph-per-line breaks inside the
+    #       words (x15001 "Re\nward\nEx\nchange", x15002 "Sum\nmon", x15003
+    #       "My\nCa\nrd\ns"); G-1 turns every break into a space. A break
+    #       between a letter and a lower-case letter is a break inside a word
+    #       and is dropped ("Reward\nExchange", "Summon", "My\nCards"), so
+    #       the tab breaks only between words, whatever the text package
+    #       does with these keys.
     Patch(UI + "CardUI.lua",
           "    \tlocal text=g_cocoGUI_creator:createLabel(g_lan:getTxt(tempTabTxtAry[k]),20,"
           "ccp(-35,k==2 and -47 or -22),cc.size(30,150))\n",
           "    \tlocal loaTab = g_lan:getTxt(tempTabTxtAry[k]) -- LOA private server (W-70)\n"
           f"    \tlocal loaNode = not loaTab:find({_CJK})\n"
+          '    \tif loaNode then loaTab = (loaTab:gsub("(%a)\\n(%l)", "%1%2")) end\n'
           "    \tlocal text\n"
           "    \tif loaNode then\n"
           "    \t\ttext=g_cocoGUI_creator:createMMLabel(loaTab,20,ccp(-35,k==2 and -47 or -22),"
@@ -875,12 +884,19 @@ PATCHES: tuple[Patch, ...] = (
     # W-71. Card Master exchange list (T-187): each row's name is a 140-wide
     #       box with no height, so "Exchange Divine Soul Summon Ticket"
     #       wrapped to five lines and ran into the next 128-high row. 108
-    #       high and centred: patch 12 shrinks it to fit.
+    #       high and centred: patch 12 shrinks it to fit. Run 39 (W2-2):
+    #       "Exchange Rune Crystal (M)" took four lines about 28 apart (112
+    #       drawn) and lost "(M)" at the box's foot; patch 12 measures lines
+    #       short of what the engine draws (see W-61). The text is fitted to
+    #       150 x 92 (the room between the icon's right edge and the list's
+    #       clip, about x 230-380 of the frame) and drawn in 150 x 120,
+    #       centred, inside the 128-high row.
     Patch(UI + "card/CardExchangePanel.lua",
           "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,0),kCCTextAlignmentCenter)\n",
-          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,108),"
+          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(150,92),"
           "kCCTextAlignmentCenter) -- LOA private server (W-71)\n"
-          "    label:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"),
+          "    label:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "    label:setDimensions(cc.size(150,120))\n"),
     # W-72. Angel Card Flip rules (T-197): h20054 is wrapped at 22 into the
     #       150-wide scroll column, two or three words a line. English uses
     #       18; the column still scrolls.

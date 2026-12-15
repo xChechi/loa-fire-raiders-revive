@@ -448,3 +448,19 @@ def test_w75_guide_hint_clears_the_speaker_plate(panel_y: int | None, expected: 
     out = run_lua(GUIDE_HINT_SIM + patch.new + "end\n"
                   f"run({{talkPanel = {panel}}})\nio.write(got)\n")
     assert out == expected
+
+
+@pytest.mark.parametrize(("lua_text", "expected"), [
+    (r'"Re\nward\nEx\nchange"', "Reward|Exchange"),   # x15001 as shipped
+    (r'"Sum\nmon"', "Summon"),                         # x15002
+    (r'"My\nCa\nrd\ns"', "My|Cards"),                  # x15003
+    (r'"Reward\nExchange"', "Reward|Exchange"),        # already whole words: unchanged
+    (r'"Summon"', "Summon"),
+])
+def test_w70_card_master_tab_titles_break_only_between_words(lua_text: str, expected: str) -> None:
+    patch = next(p for p in ui_world.PATCHES
+                 if p.relpath.endswith("CardUI.lua") and "loaTab:gsub" in p.new)
+    line = next(ln for ln in patch.new.splitlines() if "loaTab:gsub" in ln).strip()
+    out = run_lua(f"local loaNode = true\nlocal loaTab = {lua_text}\n{line}\n"
+                  'io.write((loaTab:gsub(string.char(10), "|")))\n')
+    assert out == expected
