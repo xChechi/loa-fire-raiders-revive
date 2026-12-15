@@ -325,3 +325,47 @@ def test_x6_stat_cell_value_follows_the_name_within_the_cell(assets: Path) -> No
     # Chinese: stock, the value centred 45 after the name at 26
     n_size, v_size, name_w, v_left, v_right = rows["防御:"]
     assert n_size == v_size == 26 and abs((v_left + v_right) / 2 - (name_w + 45)) < 1e-6
+
+
+# A measuring label for the Academy texts: 0.5 x size per byte, lines of
+# 1.375 x size, wrapped at the box width when the box has one.
+ACADEMY_LABEL = r"""
+function noop() end
+cc.size = function(w, h) return {width = w, height = h} end
+LBL = {}
+LBL.__index = LBL
+function newLabel(size) return setmetatable({text = "", size = size, w = 0, sc = 1, y = 0}, LBL) end
+function LBL:setDimensions(d) self.w = d.width end
+function LBL:setString(t) self.text = t end
+function LBL:getContentSize()
+    local lines = math.ceil(#self.text * self.size * 0.5 / self.w)
+    return {width = self.w, height = lines * self.size * 1.375}
+end
+function LBL:setScale(k) self.sc = k end
+function LBL:setPositionY(y) self.y = y end
+vardump = noop
+"""
+
+
+def test_x7_academy_texts_fit_their_room_below_the_banner(assets: Path) -> None:
+    out = run_lua(ACADEMY_LABEL + f"""
+g_lan = {{getTxt = function(_, k) return ({{
+    ad0_11000_desc = "    At the Training Grounds, members can speed up each other's training.",
+    ad0_11000_tips = "Upgrading tech improves training efficiency and the rewards for helping others.",
+}})[k] or k end}}
+local P = loadfile("{lua_path(assets / ui_growth.ACADEMY)}")()
+local item = {{setData = noop}}
+local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
+    research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
+    items = {{item}}}}, {{__index = P}})
+o:setData({{techs = {{{{building = 11000, effect_type = 1}}}}}})
+for _, l in ipairs({{o.labelDesc, o.labelTip}}) do
+    local h = l:getContentSize().height * l.sc
+    io.write(string.format("%.1f %.1f %s|", l.y - h / 2, l.y + h / 2, l.text:sub(1, 3)))
+end
+""")
+    desc, tips = (c.split() for c in out.split("|")[:2])
+    assert float(desc[0]) >= 128 - 0.01 and float(desc[1]) <= 232 + 0.01 and desc[2] == "At"
+    assert float(tips[0]) >= 6 - 0.01 and float(tips[1]) <= 122 + 0.01
+    # the description sits clear of the banner (y 238) and above the tips
+    assert float(tips[1]) < float(desc[0])

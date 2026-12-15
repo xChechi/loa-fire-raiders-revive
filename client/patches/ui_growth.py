@@ -9,6 +9,10 @@ Rows of these screens fixed elsewhere: T-202, T-225..T-228 and the T-231 cost
 row (ui_heroes), T-214..T-217 and T-221 (ui_items), the images (images.toml)
 and T-230's button wording (localise/write.py). T-222's tab titles are
 MMSButton titles, which patch 51 fits to the 178-wide tab.
+
+The final fix wave (15-12-2026) adds the Guild Academy research screens
+(T-149, T-150) and the Angel Assistant list (T-175) here, the other two
+"grow your account" screens of the row list this module's owner was given.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ STAR_LIST = UI + "heroStar/HeroStarListView.lua"
 MEDAL_INFO = UI + "protect/MedalInfoView.lua"
 MEDAL_NUMBERS = UI + "protect/NumericInfoPanel.lua"
 ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
+ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -167,6 +172,32 @@ end
 
 '''
 
+# X-7 (T-150 remainder). Guild > Academy, the building panel (labelBg, 260 x
+# 280, origin bottom-left): W-15 (ui_world) gave the white description and
+# the orange tips each a 244 x 130 box, but in run 38b both were cut by
+# their box (the engine's lines are taller than patch 12's measure, and a
+# box clips what overflows it) and the description's top lines sat under
+# the building's name banner, which covers the panel down to about y 238.
+# In English each text loses its box height (244 wide, no height), so patch
+# 12 wraps it on spaces at the stock 22 and nothing is clipped, loses the
+# description's leading indent, and the block as drawn is scaled to its
+# room and centred there: the description 128 to 232, the tips 6 to 122.
+_ACADEMY_TEXTS = r'''    -- LOA private server (X-7): the two texts fit their room, see client/patches/ui_growth.py.
+    pcall(function()
+        local key = "ad0_"..techs[1].building
+        for _, p in ipairs({{self.labelDesc, key.."_desc", 128, 232}, {self.labelTip, key.."_tips", 6, 122}}) do
+            local l, t = p[1], g_lan:getTxt(p[2])
+            if type(t) == "string" and t ~= "" and not t:find("[\227-\233]") then
+                l:setDimensions(cc.size(244, 0))
+                l:setString((t:gsub("^%s+", "")))
+                local h, room = l:getContentSize().height, p[4] - p[3]
+                l:setScale(h > room and room / h or 1)
+                l:setPositionY((p[3] + p[4]) / 2)
+            end
+        end
+    end)
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # X-1 (T-223), the radio list's items, which stock drops.
     Patch(GROWTH_INFO,
@@ -220,4 +251,10 @@ PATCHES: tuple[Patch, ...] = (
           '        self.attrTfd:setString("+" ..  data.value)\n',
           '        self.attrTfd:setString("+" ..  data.value)\n'
           "        loaFitAttr(self) -- LOA private server (X-6)\n"),
+    # X-7 (T-150), _ACADEMY_TEXTS after setData has set both texts.
+    Patch(ACADEMY,
+          '    local txt = g_lan:getTxt("ad0_"..techs[1].building.."_tips")\n'
+          "    self.labelTip:setString(txt)\n",
+          '    local txt = g_lan:getTxt("ad0_"..techs[1].building.."_tips")\n'
+          "    self.labelTip:setString(txt)\n" + _ACADEMY_TEXTS),
 )
