@@ -421,3 +421,30 @@ def test_w74_ancient_arena_best_rank_popup_says_the_coins_are_paid(text: str, ex
     assert out == expected
     # only this popup's line changes; the shared key d00097 is not patched
     assert not any("d00097 =" in p.new for p in ui_world.PATCHES)
+
+
+GUIDE_HINT_SIM = r"""
+function ccp(x, y) return {x = x, y = y} end
+CCDirector = {sharedDirector = function() return {getWinSize = function()
+    return {width = 1280, height = 720} end} end}
+g_lan = {getTxt = function() return "Please tap as the guide shows" end}
+local got = "none"
+g_alertManager = {floatMsg = function(_, text, color, pos)
+    got = pos and (pos.x .. " " .. pos.y) or "stock" end}
+local function run(self)
+"""
+
+
+@pytest.mark.parametrize(("panel_y", "expected"), [
+    (None, "stock"),            # no talk panel: floatMsg's own place
+    (503, "640 313"),           # t3-10: plate at 373, hint 60 below it
+    (150, "640 300"),           # plate at 20: hint above the portrait
+    (500, "640 310"),
+])
+def test_w75_guide_hint_clears_the_speaker_plate(panel_y: int | None, expected: str) -> None:
+    patch = _patch("NewGuideManager.lua", "W-75")
+    panel = ("nil" if panel_y is None else
+             f"{{convertToWorldSpace = function(_, p) return ccp(640 + p.x, {panel_y} + p.y) end}}")
+    out = run_lua(GUIDE_HINT_SIM + patch.new + "end\n"
+                  f"run({{talkPanel = {panel}}})\nio.write(got)\n")
+    assert out == expected

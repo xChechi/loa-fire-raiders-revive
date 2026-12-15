@@ -925,4 +925,26 @@ PATCHES: tuple[Patch, ...] = (
           '    infoStc:setString(g_lan:getTxt("d00097"));--奖励将通过邮件发放\n',
           f'    infoStc:setString(g_lan:getTxt("d00097"):find({_CJK}) and g_lan:getTxt("d00097") '
           'or "Coins added to your account"); -- LOA private server (W-74)\n'),
+    # W-75. Tutorial hint (T-237): a tap outside the guide's target floats
+    #       c00247 "Please tap as the guide shows" at the screen's centre,
+    #       where the guide speaker's name plate often is ("Princess" drawn
+    #       through it in t3-10 and b1-12). Only this call moves: when a
+    #       talk panel is shown, the hint goes 60 below its name plate (the
+    #       plate sits at (-75, -130) of the panel, the portrait above it),
+    #       or, if that is under y 60, 280 above the plate (over the
+    #       portrait's top), at most 60 below the screen's top. Without a
+    #       talk panel, or on any error, floatMsg keeps its stock place.
+    #       The shared floatMsg is unchanged.
+    Patch("scripts/app/game/manager/NewGuideManager.lua",
+          '\t\tg_alertManager:floatMsg(g_lan:getTxt("c00247"));\n',
+          "\t\tlocal loaPos = nil -- LOA private server (W-75)\n"
+          "\t\tpcall(function()\n"
+          "\t\t\tif self.talkPanel == nil then return end\n"
+          "\t\t\tlocal plate = self.talkPanel:convertToWorldSpace(ccp(-75, -130))\n"
+          "\t\t\tlocal size = CCDirector:sharedDirector():getWinSize()\n"
+          "\t\t\tlocal y = plate.y - 60\n"
+          "\t\t\tif y < 60 then y = math.min(plate.y + 280, size.height - 60) end\n"
+          "\t\t\tloaPos = ccp(size.width * 0.5, y)\n"
+          "\t\tend)\n"
+          '\t\tg_alertManager:floatMsg(g_lan:getTxt("c00247"), nil, loaPos);\n'),
 )
