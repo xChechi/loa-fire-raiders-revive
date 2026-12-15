@@ -733,6 +733,10 @@ PATCHES: tuple[Patch, ...] = (
     #     Their height is measured on a probe of the same lines plus 4 of
     #     outline (T-059: 1.37 of the size per line under-counted the
     #     engine's line spacing and the bottom row's second line was cut).
+    #     Run 39 (1280 x 720, `shop-gen`): there the list clips the first
+    #     column's names about 64 left of the slot centre (x 339 against a
+    #     centre of 403), not 88, and "(Blackrobe Sorcerer)" lost its "(B";
+    #     the widest line is scaled to at most 126.
     Patch("scripts/app/game/view/ui/normalShop/NormalShopRender.lua",
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -105));',
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -100), '
@@ -747,7 +751,7 @@ PATCHES: tuple[Patch, ...] = (
           "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
           "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
           "self.nameTfd:getFontSize()):getContentSize().height + 4; "
-          "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))\n"),
+          "self.nameTfd:setScale(math.min(1, 40 / h, 126 / math.max(widest, 1)))\n"),
     # 28. MMAwardDropItem: the reward popup puts the items 200 apart, each
     #     name one unbounded line under its icon ("Soul Stone (Rose Knight)"
     #     over "Divination Crystal"). A 196 x 62 box, centred, top-aligned so
