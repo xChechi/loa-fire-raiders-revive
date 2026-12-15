@@ -1483,19 +1483,7 @@ def add_hero_xp(
         ).fetchone()
         if row is None:
             continue
-        level, xp = int(row["level"]), int(row["xp"]) + int(amount)
-        while level < cap:
-            need_row = cfg.xp_for_level(level)
-            need = int(need_row["hero_xp_for_next_level"] or 0) if need_row else 0
-            if need <= 0 or xp < need:
-                break
-            xp -= need
-            level += 1
-        if level >= cap:
-            need_row = cfg.xp_for_level(level)
-            need = int(need_row["hero_xp_for_next_level"] or 0) if need_row else 0
-            if need > 0:
-                xp = min(xp, need - 1)
+        level, xp = _settle_hero_xp(cfg, int(row["level"]), int(row["xp"]) + int(amount), cap)
         conn.execute(
             "UPDATE heroes SET level = ?, xp = ? WHERE id = ?", (level, xp, int(row["id"]))
         )
@@ -1503,6 +1491,54 @@ def add_hero_xp(
     if commit:
         conn.commit()
     return out
+
+
+def _settle_hero_xp(cfg, level: int, xp: int, cap: int) -> tuple[int, int]:
+    """Level a hero up through its xp while below cap; at the cap the xp
+    stops at need - 1 (run 38a N-01)."""
+    while level < cap:
+        need_row = cfg.xp_for_level(level)
+        need = int(need_row["hero_xp_for_next_level"] or 0) if need_row else 0
+        if need <= 0 or xp < need:
+            break
+        xp -= need
+        level += 1
+    if level >= cap:
+        need_row = cfg.xp_for_level(level)
+        need = int(need_row["hero_xp_for_next_level"] or 0) if need_row else 0
+        if need > 0:
+            xp = min(xp, need - 1)
+    return level, xp
+
+
+def settle_stored_hero_xp(conn: sqlite3.Connection, cfg, player_id: int) -> int:
+    """Run 38b N-03: a hero row banked past its bar by the code before the
+    N-01 fix (EXP 252287/252000) is settled at login the way the next xp
+    grant would settle it, so the client never shows xp above the need.
+    Rows already in range are not written. Returns the rows changed."""
+    player = conn.execute(
+        "SELECT level FROM players WHERE id = ?", (int(player_id),)
+    ).fetchone()
+    if player is None:
+        return 0
+    caps = cfg.xp_for_level(int(player["level"]))
+    cap = int(caps["hero_max_level"]) if caps else 1
+    changed = 0
+    for row in conn.execute(
+        "SELECT id, level, xp FROM heroes WHERE player_id = ?", (int(player_id),)
+    ).fetchall():
+        before = (int(row["level"]), int(row["xp"]))
+        after = _settle_hero_xp(cfg, before[0], before[1], cap)
+        if after != before:
+            conn.execute(
+                "UPDATE heroes SET level = ?, xp = ? WHERE id = ?", (*after, int(row["id"]))
+            )
+            log.info("hero row %d xp settled at login: level/xp %s -> %s",
+                     int(row["id"]), before, after)
+            changed += 1
+    if changed:
+        conn.commit()
+    return changed
 
 
 def add_angel_xp(

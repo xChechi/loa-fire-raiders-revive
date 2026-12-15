@@ -414,6 +414,26 @@ def test_login_rolls_yesterdays_stage_counts(reg, settings, cfg) -> None:
     assert int(row["deadline"]) > int(time.time())
 
 
+def test_login_settles_a_hero_banked_past_its_bar(reg, settings, cfg) -> None:
+    """Run 38b N-03: the stored copy showed EXP 252287/252000 until the next
+    xp grant; the login now settles the row before QueryMyselfRes."""
+    from server import db
+
+    conn, _ = _login_once(reg, settings, cfg)
+    pid = int(find_player(conn, "stefan")["id"])
+    cap = int(cfg.xp_for_level(1)["hero_max_level"])
+    need = int(cfg.xp_for_level(cap)["hero_xp_for_next_level"])
+    hid = db.grant_hero(conn, pid, 100010, 10, level=cap, xp=0)
+    conn.execute("UPDATE heroes SET xp = ? WHERE id = ?", (need + 287, hid))
+    conn.commit()
+    login.handlers(reg, settings, conn, cfg)[(3, 2001)](
+        Session(writer=None, peer="t", bound_port=0),
+        reg.message_class("LoginReq")(username="stefan", token="local"),
+    )
+    row = conn.execute("SELECT level, xp FROM heroes WHERE id = ?", (hid,)).fetchone()
+    assert (int(row["level"]), int(row["xp"])) == (cap, need - 1)
+
+
 # Every IMPL/ANS Req of the Wave 2 inventory (plan 2026-11-25, tables A-F);
 # the 5_2020/5_2022 pushes have no Req and are not handler keys.
 WAVE2_IDS = [
