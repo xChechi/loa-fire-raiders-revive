@@ -179,10 +179,14 @@ do
         if maxh and maxh > 0 and maxh < 1.8 * lineHeight(font, s) and not text:find("\n") then
             local w = width(text, font, s)
             if w > limit then s = math.max(MIN_SIZE, math.floor(s * limit / w)) end
-            -- Still too wide at the minimum size: the engine would break the
-            -- line anywhere ("a|nd", run 39 g-merit-tip), so break it on
-            -- spaces here.
-            if s == MIN_SIZE and width(text, font, s) > limit then
+            -- Wider than the box itself at the minimum size: the engine would
+            -- break the line anywhere ("a|nd", run 39 g-merit-tip), so break
+            -- it on spaces here, when the box has room for a second line.
+            -- Within the box (only past the 0.86 margin) the engine draws
+            -- one line, as for the mail subject "Guild Vault Single-Run Score
+            -- Ranking" (run 40 N40-04), so that stays one line.
+            if s == MIN_SIZE and width(text, font, s) > maxw
+                    and blockHeight(font, s, 2) <= maxh then
                 return (wrap(text, font, s, limit)), s
             end
             return text, s
