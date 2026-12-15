@@ -2326,17 +2326,19 @@ stroke = 0.1
 # Main scene and shops.
 [[image]]
 # Dark glyphs with an orange glow on the tilted plaque (about 27 degrees); the
-# girl under it stays, so the erase boxes follow the plaque.
+# girl under it stays, so the erase boxes follow the plaque. Two lines held to
+# the plank's lower-left half: the city's Launch Fund button covers its upper
+# right end ("Mystic Merch", run 39 N39-07).
 preset = "screen_plate"
 path = "ui/mysteryisComeIcon.png"
 zh = "神秘商人"
-en = "Mystic Merchant"
+en = "Mystic\nMerchant"
 mask = "color"
 color = "#301408"
 tol = 65
 grow = 2
 erase = [[20, 48, 70, 90], [55, 30, 95, 72], [85, 22, 125, 60]]
-text = [19, 44, 125, 67]
+text = [22, 40, 102, 76]
 rotate = 27
 fill = ["#ffeab8", "#f0b060"]
 outline = "#3a1404"

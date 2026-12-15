@@ -551,5 +551,9 @@ def test_round_two_images_of_run_39_are_in_the_table():
     assert entries["ui/bg/curtain.png"].en == "Mystic Shop"                      # N39-03
     assert entries["ui/topArena/ChangeSmallBtn.png"].en == "Swap"                 # N39-06
     assert entries["ui/topArena/changeBigBtn.png"].en == "Swap"
+    # N39-07: two lines in the plank's lower-left half, clear of the Launch Fund button
+    sign = entries["ui/mysteryisComeIcon.png"]
+    assert sign.en.split("\n") == ["Mystic", "Merchant"]
+    assert sign.text[2] <= 102
     # N39-11: on one line the space vanished at 16 px ("NotReached")
     assert entries["ui/coin_try_award_notget.png"].en.split("\n") == ["Not", "Reached"]
