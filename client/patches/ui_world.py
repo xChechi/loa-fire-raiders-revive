@@ -572,6 +572,11 @@ PATCHES: tuple[Patch, ...] = (
     #       The hint (and the two tips that rotate through it, f00138 /
     #       f00139) now wraps in a box between the names, the plate less 340,
     #       46 high (two lines; patch 12 fits each tip on setString).
+    #       Run 39 (R2-generic-1, T-138): 46 forced patch 12's one-line
+    #       squeeze and f00137 needs three lines at about 12 (about 54
+    #       with the outline). The box is the plate's own height, 56
+    #       (ui/sociaty/tipBg.png is 728 x 56), above the one-line limit at
+    #       22, so each tip wraps on spaces at its best size.
     Patch(UI + "sociaty/SociatyBanneretUI.lua",
           "    self.tipTxt:setPosition(ccp(self.tipBg:getContentSize().width/2 , "
           "self.tipBg:getContentSize().height/2))\n",
@@ -579,7 +584,7 @@ PATCHES: tuple[Patch, ...] = (
           "self.tipBg:getContentSize().height/2))\n"
           f'    if not g_lan:getTxt("f00137"):find({_CJK}) then -- LOA private server (W-42)\n'
           "        self.tipTxt:setDimensions(CCSize(math.max(200, "
-          "self.tipBg:getContentSize().width - 340), 46))\n"
+          "self.tipBg:getContentSize().width - 340), 56))\n"
           "        self.tipTxt:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
           "        self.tipTxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
           '        self.tipTxt:setString(g_lan:getTxt("f00137"))\n'
@@ -855,11 +860,20 @@ PATCHES: tuple[Patch, ...] = (
     #       vault shop's tabs in whole words (T-061). English titles are
     #       built as that label (createMMLabel, the same box, stroke and
     #       anchor) and added as a node; Chinese keeps the stock Label.
+    #       Run 39 (W2-1) showed the same split: the cause is the English
+    #       strings, which carry the stock glyph-per-line breaks inside the
+    #       words (x15001 "Re\nward\nEx\nchange", x15002 "Sum\nmon", x15003
+    #       "My\nCa\nrd\ns"); G-1 turns every break into a space. A break
+    #       between a letter and a lower-case letter is a break inside a word
+    #       and is dropped ("Reward\nExchange", "Summon", "My\nCards"), so
+    #       the tab breaks only between words, whatever the text package
+    #       does with these keys.
     Patch(UI + "CardUI.lua",
           "    \tlocal text=g_cocoGUI_creator:createLabel(g_lan:getTxt(tempTabTxtAry[k]),20,"
           "ccp(-35,k==2 and -47 or -22),cc.size(30,150))\n",
           "    \tlocal loaTab = g_lan:getTxt(tempTabTxtAry[k]) -- LOA private server (W-70)\n"
           f"    \tlocal loaNode = not loaTab:find({_CJK})\n"
+          '    \tif loaNode then loaTab = (loaTab:gsub("(%a)\\n(%l)", "%1%2")) end\n'
           "    \tlocal text\n"
           "    \tif loaNode then\n"
           "    \t\ttext=g_cocoGUI_creator:createMMLabel(loaTab,20,ccp(-35,k==2 and -47 or -22),"
@@ -875,12 +889,19 @@ PATCHES: tuple[Patch, ...] = (
     # W-71. Card Master exchange list (T-187): each row's name is a 140-wide
     #       box with no height, so "Exchange Divine Soul Summon Ticket"
     #       wrapped to five lines and ran into the next 128-high row. 108
-    #       high and centred: patch 12 shrinks it to fit.
+    #       high and centred: patch 12 shrinks it to fit. Run 39 (W2-2):
+    #       "Exchange Rune Crystal (M)" took four lines about 28 apart (112
+    #       drawn) and lost "(M)" at the box's foot; patch 12 measures lines
+    #       short of what the engine draws (see W-61). The text is fitted to
+    #       150 x 92 (the room between the icon's right edge and the list's
+    #       clip, about x 230-380 of the frame) and drawn in 150 x 120,
+    #       centred, inside the 128-high row.
     Patch(UI + "card/CardExchangePanel.lua",
           "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,0),kCCTextAlignmentCenter)\n",
-          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(140,108),"
+          "    local label=g_cocoGUI_creator:createMMLabel(text,24,nil,cc.size(150,92),"
           "kCCTextAlignmentCenter) -- LOA private server (W-71)\n"
-          "    label:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"),
+          "    label:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "    label:setDimensions(cc.size(150,120))\n"),
     # W-72. Angel Card Flip rules (T-197): h20054 is wrapped at 22 into the
     #       150-wide scroll column, two or three words a line. English uses
     #       18; the column still scrolls.
@@ -947,4 +968,28 @@ PATCHES: tuple[Patch, ...] = (
           "\t\t\tloaPos = ccp(size.width * 0.5, y)\n"
           "\t\tend)\n"
           '\t\tg_alertManager:floatMsg(g_lan:getTxt("c00247"), nil, loaPos);\n'),
+    # W-76. Peak sign-up screen (run 39 N39-05): the stage time ("Group
+    #       Stage starts at 14:30", about 390 wide) is centred 180 right of
+    #       the Register button's centre, so it started about 2 right of
+    #       the button's centre and covered "Registered" (frame `peak`:
+    #       button 573-717, text from 643). It now starts 85 right of the
+    #       centre (13 clear of the 144-wide button) and is at most the half
+    #       panel less 100 wide (to about x 1150, inside the 1040-wide
+    #       panel), left-aligned.
+    Patch(UI + "crossServerPVP/panelMineDefence/CSPVPMineDefence.lua",
+          "    self.timeLabel:setColor(g_colorManager.C3_GREEN)\n    self:addChild(self.timeLabel)\n",
+          "    self.timeLabel:setColor(g_colorManager.C3_GREEN)\n    self:addChild(self.timeLabel)\n"
+          "    self.timeLabel:setAnchorPoint(ccp(0, 0.5)) -- LOA private server (W-76)\n"
+          "    self.timeLabel:setPositionX(self.panelSize.width/2 + 85)\n"
+          "    LOA_capWidth(self.timeLabel, self.panelSize.width/2 - 100)\n"),
+    # W-77. Launch Carnival countdown (run 39 N39-15): the time is wrapped
+    #       in a 400-wide box (patch 12 wraps at 344), so "6 Days 17 hr 52
+    #       min 51 sec" (about 382 wide at 26, frame `carnival`) left "sec"
+    #       alone on a second line. One line high: patch 12 shrinks it onto
+    #       one line (about 23) on every tick.
+    Patch(UI + "sevenActivity/SevenActivityTopNode.lua",
+          '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,0), '
+          "kCCTextAlignmentLeft)\n",
+          '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,34), '
+          "kCCTextAlignmentLeft) -- LOA private server (W-77)\n"),
 )

@@ -448,3 +448,57 @@ def test_w75_guide_hint_clears_the_speaker_plate(panel_y: int | None, expected: 
     out = run_lua(GUIDE_HINT_SIM + patch.new + "end\n"
                   f"run({{talkPanel = {panel}}})\nio.write(got)\n")
     assert out == expected
+
+
+@pytest.mark.parametrize(("lua_text", "expected"), [
+    (r'"Re\nward\nEx\nchange"', "Reward|Exchange"),   # x15001 as shipped
+    (r'"Sum\nmon"', "Summon"),                         # x15002
+    (r'"My\nCa\nrd\ns"', "My|Cards"),                  # x15003
+    (r'"Reward\nExchange"', "Reward|Exchange"),        # already whole words: unchanged
+    (r'"Summon"', "Summon"),
+])
+def test_w70_card_master_tab_titles_break_only_between_words(lua_text: str, expected: str) -> None:
+    patch = next(p for p in ui_world.PATCHES
+                 if p.relpath.endswith("CardUI.lua") and "loaTab:gsub" in p.new)
+    line = next(ln for ln in patch.new.splitlines() if "loaTab:gsub" in ln).strip()
+    out = run_lua(f"local loaNode = true\nlocal loaTab = {lua_text}\n{line}\n"
+                  'io.write((loaTab:gsub(string.char(10), "|")))\n')
+    assert out == expected
+
+
+def test_w76_peak_stage_time_starts_right_of_the_register_button() -> None:
+    patch = _patch("CSPVPMineDefence.lua", "W-76")
+    # panel 1040 wide (frame `peak`: 125-1165), button 144 wide centred on 520;
+    # 12 px per character makes the line 324 wide
+    out = run_lua(CAP_LABEL_SIM + "g_colorManager = {}\n"
+                  "local self = {panelSize = {width = 1040}, "
+                  "timeLabel = newLabel('', 700)}\n"
+                  "function self:addChild() end\n"
+                  "self.timeLabel.setColor = function() end\n"
+                  + patch.new
+                  + "self.timeLabel:setString('Group Stage starts at 14:30')\n"
+                  "io.write(self.timeLabel:left(), ' ', self.timeLabel:right())\n")
+    left, right = map(float, out.split())
+    assert left >= 520 + 72 + 8 and right <= 1040 - 30
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Earn Merit from Island Conquest and Academy donations.", "388 56 Earn Merit"),
+    ("骑士", "none"),          # Chinese: stock label, no box
+])
+def test_w42_merit_tip_box_is_the_plates_height(text: str, expected: str) -> None:
+    patch = _patch("sociaty/SociatyBanneretUI.lua", "W-42")
+    out = run_lua(
+        f'g_lan = {{getTxt = function() return "{text}" end}}\n'
+        "function ccp(x, y) return {x = x, y = y} end\n"
+        "function CCSize(w, h) return {width = w, height = h} end\n"
+        "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter = 1, 1\n"
+        "local box, shown = nil, nil\n"
+        "local self = {tipBg = {getContentSize = function() return {width = 728, height = 56} end},\n"
+        "    tipTxt = {setPosition = function() end,\n"
+        "        setDimensions = function(_, s) box = s end,\n"
+        "        setHorizontalAlignment = function() end, setVerticalAlignment = function() end,\n"
+        "        setString = function(_, t) shown = t end}}\n"
+        + patch.new
+        + "io.write(box and (box.width .. ' ' .. box.height .. ' ' .. shown:sub(1, 10)) or 'none')\n")
+    assert out == expected
