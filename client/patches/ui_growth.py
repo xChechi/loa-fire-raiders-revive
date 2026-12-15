@@ -27,6 +27,7 @@ MEDAL_NUMBERS = UI + "protect/NumericInfoPanel.lua"
 ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
 ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
 RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
+ASSIST_CELL = UI + "assistant/FunctionCell.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -388,4 +389,22 @@ PATCHES: tuple[Patch, ...] = (
           "        local loaOk, loaNode = pcall(loaFlowRich, self, txt, 194, 100) -- LOA private server (X-8)\n"
           "        if loaOk and loaNode then self.loaNextNode = loaNode; "
           "self.labelNextLvInfo:setVisible(false) end\n"),
+    # X-9 (T-175). Angel Assistant, the list on the left (FunctionCell, 256 x
+    #     77 rows): the name is one unbounded 28-point line centred at x 95
+    #     when the row has its checkbox (46 wide, centred at x 200, so from
+    #     177) and at 115 when it has none; "Divine Ruins" and "Demon
+    #     Onslaught" ran under the checkbox and past the plank's left end.
+    #     With a checkbox the name is centred at 92 and scaled, stroke
+    #     included, to at most 164 (x 10 to 174); without one it keeps x 115
+    #     and gets at most 218.
+    Patch(ASSIST_CELL,
+          "    self.name:setPosition(ccp(posX, 30))\n"
+          "    self:addNode(self.name);\n",
+          "    self.name:setPosition(ccp(posX, 30))\n"
+          "    self:addNode(self.name);\n"
+          "    -- LOA private server (X-9): the name ends before the checkbox.\n"
+          "    if self.flag then self.name:setPositionX(92) end\n"
+          "    local loaW = self.name:getContentSize().width + 2 * #tostring(self.data)\n"
+          "    local loaRoom = self.flag and 164 or 218\n"
+          "    self.name:setScale(loaW > loaRoom and loaRoom / loaW or 1)\n"),
 )

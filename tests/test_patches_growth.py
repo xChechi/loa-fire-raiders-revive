@@ -474,3 +474,37 @@ end
     assert speed[2] == 0 and speed[0] < 94                 # fits as it is
     assert exp[2] == 0 and abs(exp[0] - 94) < 0.01         # one line, scaled to the room
     assert gold[2] == 108 and gold[1] <= 42.01             # wrapped, scaled to the banner
+
+
+def test_x9_assistant_names_end_before_the_checkbox(assets: Path) -> None:
+    out = run_lua(f"""
+function noop() end
+cc.size = function(w, h) return {{width = w, height = h}} end
+g_load_ui, g_require_components = "", "components."
+LBL = {{}}
+LBL.__index = LBL
+function LBL:getContentSize() return {{width = #self.text * self.size * 0.5}} end
+function LBL:setAnchorPoint(p) self.ax = p.x end
+function LBL:setPosition(p) self.x = p.x end
+function LBL:setPositionX(x) self.x = x end
+function LBL:setScale(k) self.sc = k end
+LBL.setVisible, LBL.setSelected = noop, noop
+g_cocoGUI_creator = {{
+    createMMLabel = function(_, t, s) return setmetatable({{text = t, size = s, sc = 1}}, LBL) end,
+    createSprite = function() return setmetatable({{text = "", size = 0}}, LBL) end,
+}}
+LOADED["MMCheckBox"] = {{new = function() return setmetatable({{text = "", size = 0}}, LBL) end}}
+local Cell = loadfile("{lua_path(assets / ui_growth.ASSIST_CELL)}")()
+for _, case in ipairs({{{{"Hero Trial", true}}, {{"Demon Onslaught", true}}, {{"Demon Onslaught", false}}}}) do
+    local o = setmetatable({{data = case[1], flag = case[2], ignoreContentAdaptWithSize = noop,
+        setAnchorPoint = noop, setSize = noop, setMMContentSize = noop, setTouchEnabled = noop,
+        addNode = noop}}, {{__index = Cell}})
+    Cell.init(o)
+    local half = (#case[1] * 14 + 2 * #case[1]) * o.name.sc / 2
+    io.write(string.format("%.1f %.1f %.3f;", o.name.x - half, o.name.x + half, o.name.sc))
+end
+""")
+    short, long_box, long_free = ([float(v) for v in c.split()] for c in out.strip(";").split(";"))
+    assert short[2] == 1 and short[1] <= 174           # 10 x 14 + 20 = 160: unchanged
+    assert long_box[0] >= 10 - 0.01 and long_box[1] <= 174 + 0.01
+    assert long_free[0] >= 115 - 109 - 0.01 and long_free[1] <= 115 + 109 + 0.01
