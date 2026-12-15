@@ -300,6 +300,7 @@ def test_first_hour_images_of_the_final_audit_are_in_the_table():
 def test_remaining_sweep_images_of_the_final_audit_are_in_the_table():
     entries = {e.path: e for e in load_table()}
     fx = TABLE.read_text(encoding="utf-8").split("final pre-play audit FX-F", 1)[1]
+    fx = fx.split("final fix wave (fz-text", 1)[0]
     assert fx.count("[[image]]") == 101
     assert [entries[f"ui/tavern_card{i}.png"].en for i in (1, 2, 3)] == [
         "Normal Divination", "Supreme Divination", "Mystic Divination"]
@@ -453,3 +454,75 @@ def test_real_name_images_use_the_translated_game_names():
     assert by["9010002"].en == by["901000"].en == "Angel of Flames"
     for e in es:
         assert CJK.search(e.zh) and e.en and not CJK.search(e.en), e.path
+
+
+# --- final fix wave (fz-text, 15-12-2026) ----------------------------------------------
+
+
+def test_images_still_chinese_in_run_38b_are_in_the_table():
+    entries = {e.path: e for e in load_table()}
+    fz = TABLE.read_text(encoding="utf-8").split("final fix wave (fz-text", 1)[1]
+    assert fz.count("[[image]]") == 37
+    # T-039: TrainPanel.lua draws train_speed_up_bg (the _btn_bg entry is unused)
+    assert entries["ui/train_speed_up_bg.png"].en == entries["ui/train_speed_up_bg2.png"].en == "Speed Up"
+    # T-094: the three Hero Trial cards, names as the cache has them
+    assert [entries[f"ui/hero_try_bg_{i}.png"].en for i in (1, 2, 3)] == [
+        "Warrior Arena", "Mage Academy", "Marksman Jungle"]
+    # T-119, T-246, T-134, T-140
+    assert [entries[f"ui/topArena/team_{i}.png"].en for i in (1, 2, 3)] == ["Team 1", "Team 2", "Team 3"]
+    assert entries["ui/topArena/selfIcon.png"].en == "Allies"
+    assert entries["ui/topArena/enemyIcon.png"].en == "Enemy"
+    assert entries["ui/guildGve/chapter_box_btn.png"].en == "Chapter Chest"
+    assert entries["ui/sociaty/sociaty_btn_send1.png"].en == "Dispatch"
+    # T-219: one power bonus label per class/sex index of BlessMedalDataHelp.lua
+    assert entries["ui/medal/addPower_1.png"].en == "Warrior Power Bonus:"
+    assert all(entries[f"ui/medal/addPower_{i}.png"].en.endswith("Power Bonus:") for i in range(1, 6))
+    # T-203: every profile menu icon with Chinese; 10600 is English in the stock
+    for n in (10100, 10200, 10300, 10400, 10500, 10700):
+        assert f"ui/groupinfo/icon/{n}.png" in entries
+    assert "ui/groupinfo/icon/10600.png" not in entries
+    assert entries["ui/groupinfo/icon/10400.png"].en == "Gift Code"
+    # T-169: the Top-Up Item plaque
+    assert entries["img/icon/item/30000160.png"].en == "LoA"
+
+
+def test_city_activity_captions_share_one_size_cap():
+    # T-042: short single words grew to 24-28 px next to 16-18 px captions.
+    acts = [e for e in load_table() if e.path.startswith("ui/mainSceneImg/activityBtn/actBtn_")
+            and not e.path.endswith("actBtn_3.png")]
+    assert len(acts) == 28
+    sizes = []
+    for e in acts:
+        x0, y0, x1, y1 = e.text
+        sizes.append(layout(e.en, e, x1 - x0, y1 - y0)[1])
+    assert max(sizes) == 18
+    assert sorted(sizes)[len(sizes) // 2] == 18
+
+
+def test_diamond_shake_reads_the_same_in_the_city_and_its_window():
+    # T-198: the window title, its rules (h12043/h12044) and the city button.
+    entries = {e.path: e for e in load_table()}
+    assert entries["ui/mainSceneImg/activityBtn/actBtn_90060.png"].en == "Diamond Shake"
+    assert entries["ui/moneyCat/big_bg.png"].en == "Diamond Shake"
+    slogan = next(p for p in entries["ui/moneyCat/big_bg.png"].parts if p["en"] == "Free Diamonds")
+    assert slogan["text"][2] <= 1016  # clear of the ? button
+
+
+@pytest.mark.skipif(not (STOCK / SPLIT).is_dir() or not (Path("data/en") / SPLIT).is_dir(),
+                    reason=".stock or data/en not built")
+def test_nobility_plates_carry_the_nobility_table_names():
+    # T-136: sociaty/name_<icon> says what nobility_level_info says for that icon.
+    import sqlite3
+
+    names = {}
+    for root in (STOCK, Path("data/en")):
+        c = sqlite3.connect(root / SPLIT / "nobility_level_info.db")
+        names[root] = dict(c.execute("select icon, name from nobility_level_info"))
+        c.close()
+    entries = {e.path: e for e in load_table()}
+    plates = [p for p in entries if p.startswith("ui/sociaty/name_")]
+    assert len(plates) == 13
+    for p in plates:
+        icon = Path(p).stem.split("_")[1]
+        key = int(icon) if int(icon) in names[STOCK] else icon
+        assert (entries[p].zh, entries[p].en) == (names[STOCK][key], names[Path("data/en")][key]), p
