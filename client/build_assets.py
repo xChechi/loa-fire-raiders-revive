@@ -109,7 +109,7 @@ do
     -- measuring label does not have.
     local STROKE_PAD = LOA_TEXT_STROKE_PAD or 2
     local rawCreate = CCLabelTTF.create
-    local widthCache, heightCache = {}, {}
+    local widthCache, heightCache, blockCache = {}, {}, {}
 
     local function probe(s, font, size)
         return rawCreate(CCLabelTTF, s, font, size):getContentSize()
@@ -125,6 +125,18 @@ do
         local key = font .. "\1" .. size
         local h = heightCache[key]
         if h == nil then h = probe("Ag", font, size).height; heightCache[key] = h end
+        return h
+    end
+    -- n lines as the engine spaces them, which is wider than n x one line
+    -- (T-141: the mercenary note's fourth line fell off its 100-high box),
+    -- plus the outline above the first line and below the last.
+    local function blockHeight(font, size, n)
+        local key = font .. "\1" .. size .. "\1" .. n
+        local h = blockCache[key]
+        if h == nil then
+            h = probe(("Ag\n"):rep(n - 1) .. "Ag", font, size).height + 2 * STROKE_PAD
+            blockCache[key] = h
+        end
         return h
     end
 
@@ -177,7 +189,7 @@ do
         if longest > limit then s = math.max(MIN_SIZE, math.floor(s * limit / longest)) end
         local out, lines = wrap(text, font, s, limit)
         if maxh and maxh > 0 then
-            while s > MIN_SIZE and lines * lineHeight(font, s) > maxh do
+            while s > MIN_SIZE and blockHeight(font, s, lines) > maxh do
                 s = s - 1
                 out, lines = wrap(text, font, s, limit)
             end
@@ -253,8 +265,11 @@ do
                 return t2, s2
             end)
             if ok then
-                if s and s ~= self:getFontSize() then self:setFontSize(s) end
+                local resized = s and s ~= self:getFontSize()
+                if resized then self:setFontSize(s) end
                 if t then text = t end
+                -- The engine draws a new size only with a new text (T-154).
+                if resized then rawSetString(self, "") end
             end
         end
         return rawSetString(self, text, ...)
@@ -277,7 +292,14 @@ do
                 if not ok then t, s = nil, nil end
             end
             local size = s or i.size
-            if size and size ~= i.cur then rawSetFS(self, size); i.cur = size end
+            if size and size ~= i.cur then
+                rawSetFS(self, size); i.cur = size
+                -- A size change alone is not drawn until the text changes:
+                -- the mail subject fitted to the stock 360 box kept that
+                -- size in patch 25's narrower box, and the engine broke it
+                -- inside a word (T-154). Blank first, so the text is new.
+                if type(i.text) == "string" then rawSetText(self, "") end
+            end
             return rawSetText(self, t or i.text)
         end
         Label.setText = function(self, text)
