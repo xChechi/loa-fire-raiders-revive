@@ -916,4 +916,13 @@ PATCHES: tuple[Patch, ...] = (
           "        if shift ~= 0 then loaBubble:setPositionX(x + shift / dx) end\n"
           "    end)\n"
           "    return loaDelay\n"),
+    # W-74. Ancient Arena best-rank popup (run 38b N-11): it showed d00097
+    #       "Rewards will be sent by mail", but the Ancient Arena pays the
+    #       coins at once (toparena_money 460 -> 840, no mail). d00097 stays
+    #       as it is for the plain Arena, which does mail its reward; this
+    #       popup says what happened instead. Chinese keeps the stock key.
+    Patch(UI + "highArena/TopArenaNewBestRankPanel.lua",
+          '    infoStc:setString(g_lan:getTxt("d00097"));--奖励将通过邮件发放\n',
+          f'    infoStc:setString(g_lan:getTxt("d00097"):find({_CJK}) and g_lan:getTxt("d00097") '
+          'or "Coins added to your account"); -- LOA private server (W-74)\n'),
 )

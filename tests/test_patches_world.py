@@ -407,3 +407,17 @@ def test_w73_battle_bubble_stays_on_screen(assets: Path) -> None:
     # a bubble with room keeps its stock place (facing left: 30 right of the role)
     _, left, right = _bubble_world_span(assets, 640, -1)
     assert (left + right) / 2 == 670
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Rewards will be sent by mail", "Coins added to your account"),
+    ("奖励将通过邮件发放", "奖励将通过邮件发放"),
+])
+def test_w74_ancient_arena_best_rank_popup_says_the_coins_are_paid(text: str, expected: str) -> None:
+    patch = _patch("highArena/TopArenaNewBestRankPanel.lua", "W-74")
+    out = run_lua(f'g_lan = {{getTxt = function() return "{text}" end}}\n'
+                  "local shown\nlocal infoStc = {setString = function(_, t) shown = t end}\n"
+                  + patch.new + "io.write(shown)\n")
+    assert out == expected
+    # only this popup's line changes; the shared key d00097 is not patched
+    assert not any("d00097 =" in p.new for p in ui_world.PATCHES)
