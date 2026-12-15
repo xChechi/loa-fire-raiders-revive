@@ -977,4 +977,14 @@ PATCHES: tuple[Patch, ...] = (
           "    self.timeLabel:setAnchorPoint(ccp(0, 0.5)) -- LOA private server (W-76)\n"
           "    self.timeLabel:setPositionX(self.panelSize.width/2 + 85)\n"
           "    LOA_capWidth(self.timeLabel, self.panelSize.width/2 - 100)\n"),
+    # W-77. Launch Carnival countdown (run 39 N39-15): the time is wrapped
+    #       in a 400-wide box (patch 12 wraps at 344), so "6 Days 17 hr 52
+    #       min 51 sec" (about 382 wide at 26, frame `carnival`) left "sec"
+    #       alone on a second line. One line high: patch 12 shrinks it onto
+    #       one line (about 23) on every tick.
+    Patch(UI + "sevenActivity/SevenActivityTopNode.lua",
+          '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,0), '
+          "kCCTextAlignmentLeft)\n",
+          '  \tself.timeLabel = g_cocoGUI_creator:createMMLabel("", 26, ccp(835,550), cc.size(400,34), '
+          "kCCTextAlignmentLeft) -- LOA private server (W-77)\n"),
 )
