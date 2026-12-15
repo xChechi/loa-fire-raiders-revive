@@ -470,7 +470,31 @@ def test_time_ago_lines_have_one_space_before_ago(tmp_path: Path):
     write_lua(src, dst, r, (after, before))
     en = {k: v for k, _, _, v in lua_string_spans(dst.read_text(encoding="utf-8"))}
     assert "14" + en["c00162"] + en["c00165"] == "14 Days ago"
-    assert "3" + en["c00163"] + en["c00165"] == "3 Hour ago"
+    assert "3" + en["c00163"] + en["c00165"] == "3 hr ago"
     assert "5" + en["c00164"] + en["c00165"] == "5 min ago"
     assert "2" + en["c00171"] + "5" + en["c00254"] + en["c00165"] == "2 Hours 5 min ago"
     assert "14" + en["c00246"] + en["c00165"] == "14 Days ago"
+
+
+def test_final_wave_requests_of_world_and_generic():
+    path = STOCK / LANG / "Language_cn.lua"
+    if not path.exists():
+        pytest.skip(".stock missing")
+    from localise.write import KEY_OVERRIDES as K
+
+    zh = {k: v for k, _, _, v in lua_string_spans(path.read_bytes().decode("utf-8"))}
+    # the keys hold the Chinese they were picked for
+    assert zh["x06017"].replace("\\n", "\n") == "上\n一\n队"
+    assert zh["x06018"].replace("\\n", "\n") == "下\n一\n队"
+    assert zh["c00163"] == "时" and zh["h00002"] == "至尊签到"
+    assert zh["ass000062"] == zh["ass000066"] == zh["ass000069"] == "次"
+    # T-118: whole words, one per line
+    assert K["x06017"].split("\n") == ["Prev", "Team"]
+    assert K["x06018"].split("\n") == ["Next", "Team"]
+    # T-101: "1 hr" and "12 hr" both read right, and the next number stands apart
+    assert K["c00163"] == " hr "
+    assert K["h00002"] == "VIP Check-in"  # T-170
+    # T-177: "1 times" after the yellow count node
+    assert all(K[k] == " times" for k in ("ass000062", "ass000066", "ass000069"))
+    # T-017: the times sign of 消耗突破石* reads as "x" before the count
+    assert zh["h12011"] == "消耗突破石*" and K["h12011"] == "Costs Breakthrough Stones x"

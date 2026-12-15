@@ -324,6 +324,28 @@ KEY_OVERRIDES = {
     "f00042": "Reach VIP6 to keep the Mystic Merchant",  # (T41)
     "d00037": "Binds to this Hero when equipped",  # (T52)
     "h20014": "Get Ascension Stones from Mystic Divination, Arena points and the Arena and Points Match Shops",  # (T31)
+    # --- final fix wave (fz-text, 15-12-2026): requests of fz-world / generic ----
+    # 上\n一\n队 / 下\n一\n队: side buttons of the three-team line-ups
+    # (CSPVPDefenceLine.lua:283/289, GuildBattleDefenceLine.lua:300/306); one
+    # word per line, the cache broke "Prev/ious" (run 38b T-118).
+    "x06017": "Prev\nTeam",
+    "x06018": "Next\nTeam",
+    # 时 after the hours of countdowns and "N hr ago" (MMTools.lua:999-1146,
+    # SevenActivityHeroNode1.lua:120) and the "/hr" rate of the mine panels
+    # (RBInfoLeftPanel1/3/4.lua): right for one hour and for many (T-101).
+    "c00163": " hr ",
+    # 至尊签到: the sign-in side tab; the page it opens is "VIP Sign-In Rewards"
+    # (SignUI2.lua:896, T-170).
+    "h00002": "VIP Check-in",
+    # 次 after the yellow count of the Angel Assistant log lines, a separate
+    # node of createContentNode with no space between ("Gold BOSS 1times",
+    # GoldTryDataCell.lua:107, HeroTry/Devil/GodTomb DataCell, T-177).
+    "ass000062": " times",
+    "ass000066": " times",
+    "ass000069": " times",
+    # 消耗突破石*: the * is the times sign before the stone count, a separate
+    # node (RoleBreakInfoPanel.lua:185, 260); "Breakthrough Stone* 105" (T-017).
+    "h12011": "Costs Breakthrough Stones x",
 }
 
 # Keys written exactly as KEY_OVERRIDES gives them, without the separating
