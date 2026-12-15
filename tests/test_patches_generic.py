@@ -665,3 +665,25 @@ def test_g29_every_ten_thousand_unit_place_is_patched(patched: Path) -> None:
 def test_g30_profile_title_has_a_space_before_the_star_count(patched: Path) -> None:
     text = _text(patched, UI_DIR + "MyGroupInfoUI.lua")
     assert 'local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");' in text
+
+
+# Round 3 (run 40) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-31 (N40-03): the unlock dialog's four centred lines inside the panel
+    ("mystery/PurchasePanel.lua", "        box(txt1, 288)\n"),
+    ("mystery/PurchasePanel.lua", "        box(txt3, 136)\n"),
+    ("mystery/PurchasePanel.lua", "t:setDimensions(CCSize(390, 72))"),
+])
+def test_round3_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    assert _text(patched, UI_DIR + rel).count(needle) == 1
+
+
+def test_g31_dialog_lines_are_laid_out_after_the_stock_ones(patched: Path) -> None:
+    text = _text(patched, UI_DIR + "mystery/PurchasePanel.lua")
+    at = text.index("-- LOA private server (G-31)")
+    for name in ("txt1", "vipTxt", "txt2", "costIcon", "costNum", "txt3"):
+        assert text.rindex(f"local {name}", 0, at) >= 0
+    # Chinese keeps the stock layout
+    assert 'if not g_lan:getTxt("f00044"):find("[\\227-\\233]") then' in text

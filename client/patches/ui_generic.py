@@ -770,4 +770,38 @@ PATCHES: tuple[Patch, ...] = (
     Patch(UI + "MyGroupInfoUI.lua",
           '    local str = temp.name .. temp.star .. g_lan:getTxt("m00501");\n',
           '    local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");\n'),
+    # G-31. Mystic Merchant unlock dialog (run 40 N40-03, high,
+    #       `merch-dialog`): the two stock lines are strung left to right at 26
+    #       and 27 from fixed x, and in English they ran far past the 473-wide
+    #       window (alert_bg.png): "Dear player, congratulations on reaching
+    #       VIP14" over 318-992 and "Cost [icon] 6880 Unlock the Mystic
+    #       Merchant permanently" over 432-1192 of the 1280 frame, against the
+    #       inner panel's 433-847 (x 29-443 and y 98-323 of the window). In
+    #       English the dialog is laid out as four centred lines inside the
+    #       panel: the greeting in a 390 x 72 box (patch 12 wraps it, G-3 on
+    #       setDimensions), "VIP14", the cost (label, icon, number) as one
+    #       centred row, and the unlock text in a 390 x 72 box.
+    Patch(UI + "mystery/PurchasePanel.lua",
+          "    txt3:setPosition(ccp(costNum:getPositionX()+txt3:getContentSize().width/2+25,"
+          "txt2:getPositionY()));\n",
+          "    txt3:setPosition(ccp(costNum:getPositionX()+txt3:getContentSize().width/2+25,"
+          "txt2:getPositionY()));\n"
+          '    if not g_lan:getTxt("f00044"):find("[\\227-\\233]") then -- LOA private server (G-31)\n'
+          "        local cx = bg:getContentSize().width / 2\n"
+          "        local function box(t, y)\n"
+          "            t:setDimensions(CCSize(390, 72)); t:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
+          "            t:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "            t:setAnchorPoint(ccp(0.5, 0.5)); t:setPosition(ccp(cx, y))\n"
+          "        end\n"
+          "        box(txt1, 288)\n"
+          "        vipTxt:setPosition(ccp(cx, 236))\n"
+          "        local parts, total = {txt2, costIcon, costNum}, 16\n"
+          "        for _, n in ipairs(parts) do total = total + n:getContentSize().width end\n"
+          "        local x = cx - total / 2\n"
+          "        for _, n in ipairs(parts) do\n"
+          "            local w = n:getContentSize().width\n"
+          "            n:setPosition(ccp(x + w / 2, 192)); x = x + w + 8\n"
+          "        end\n"
+          "        box(txt3, 136)\n"
+          "    end\n"),
 )
