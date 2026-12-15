@@ -114,9 +114,6 @@ def lua_str(s: str) -> str:
     ("Consumables", 28, 112, 40, 12, 1),
     # I-5 training slot quality, one-line box
     ("Purple Training Slot", 22, 190, 40, 12, 1),
-    # I-6 angel skill name left of the + button (the longest angel spell)
-    ("Cupid's Arrow", 20, 96, 52, 14, 2),
-    ("Prayer of the Water God", 20, 96, 52, 12, 3),
     # I-7 aura name (the longest angel aura)
     ("Swiftness of the Water God", 22, 234, 58, 16, 2),
     ("Upgrade Cost", 20, 160, 44, 18, 1),
@@ -341,3 +338,46 @@ run(label("Lv:", 24))
         assert bar_right <= 650
     # a short label leaves the bar where stock put it
     assert rows[2][1] == 144
+
+
+# N-07 / T-049: boxes with no height. Patch 12 wraps on spaces within 0.86 of
+# the width (shrinking only a word that does not fit), and the patch scales
+# the block as drawn to its room, so the engine's taller lines cannot push it
+# out (the harness: 1.375 x size per line).
+@pytest.mark.parametrize(("text", "w", "room", "min_drawn"), [
+    ("Absolute Zero Storm", 96, 44, 9),        # N-07, three lines
+    ("Iceblade Judgment", 96, 44, 12),         # two lines
+    ("Cupid's Arrow", 96, 44, 14),
+])
+def test_no_height_boxes_wrap_on_spaces_and_scale_to_the_room(text: str, w: int, room: int,
+                                                              min_drawn: float) -> None:
+    fs, lines, widest = fit_case(text, 20, w, 0)
+    # a word wider than the limit is shrunk in one step, which the fixed
+    # stroke allowance makes overshoot 0.86 a little (see the one-line boxes)
+    assert widest <= 0.9 * w
+    scale = min(1, room / (lines * fs * 1.375))
+    assert scale * fs >= min_drawn
+
+
+def test_n07_angel_patches_land(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    cell = patched(assets, ui_items.ANGEL_SKILL_CELL)
+    assert "cc.size(96, 0), kCCTextAlignmentLeft" in cell
+    assert "aura_name:setScale(loaH > 44 and 44 / loaH or 1)" in cell
+    base = patched(assets, ui_items.ANGEL_BASE)
+    assert "getNameAndGLevel(), 40, 12, harm_bg, nil," in base
+    assert base.count("setScale(loaW > 148 and 148 / loaW or 1)") == 2
+
+
+def test_i20_angel_name_is_scaled_after_the_badge() -> None:
+    out = run_lua("""
+local function label(t, w) return {t = t, w = w, sc = 1,
+    getContentSize = function(self) return {width = self.w} end,
+    getString = function(self) return self.t end,
+    setScale = function(self, k) self.sc = k end} end
+""" + "\n".join(f"""
+do local angelName = label("{t}", {w}); {ui_items._NAME_FIT.format(l="angelName")}
+   io.write(string.format("%.3f ", (angelName.w + 2 * #angelName.t) * angelName.sc)) end"""
+                 for t, w in (("Mage", 50), ("Frost Goddess", 170), ("Goddess of Tomorrow+10", 280))))
+    short, mid, long = (float(v) for v in out.split())
+    assert short == 58 and mid == 148 and long == 148

@@ -24,6 +24,7 @@ ANGEL_SKILL_CELL = UI + "angel/AngelSkillCell.lua"
 ANGEL_CIRCLE_CELL = UI + "angel/AngelCircleCell.lua"
 ANGEL_ADVANCE = UI + "angel/AngelAdvance.lua"
 ANGEL_SHENGHUI = UI + "angel/AngelShengHui.lua"
+ANGEL_BASE = UI + "angel/AngelBasePanel.lua"
 TAVERN_PREVIEW = UI + "tavern/TavernPerviewPanel.lua"
 ALL_SHOP = UI + "AllShopUI.lua"
 STORE_TAB = UI + "allStore/StoreTabRender.lua"
@@ -36,6 +37,9 @@ MEDAL_ITEM = UI + "protect/MedalItem.lua"
 STAMP_TAB = UI + "stamp/TabRender.lua"
 
 _VCENTER = "setVerticalAlignment(kCCVerticalTextAlignmentCenter)"
+# I-20: scale label {l} to at most 148 wide as drawn (2 of stroke per glyph).
+_NAME_FIT = ("local loaW = {l}:getContentSize().width + 2 * #{l}:getString(); "
+             "{l}:setScale(loaW > 148 and 148 / loaW or 1)")
 
 PATCHES: tuple[Patch, ...] = (
     # I-1 (T-035). Bag > item > Details, Gear Crafting: BagCombinePanel puts
@@ -102,11 +106,21 @@ PATCHES: tuple[Patch, ...] = (
     #     left of the button, 96 x 52 from x -26, base 20 (52 is above 1.8
     #     lines at 20, so patch 12 wraps it instead of squeezing one line),
     #     centred 15 higher so a second line stays above "Lv.N".
+    #     (N-07) Run 38b: a three-line name ("Absolute / Zero / Storm") drew
+    #     its last line on "Lv1": the engine's lines are taller than patch
+    #     12's measure, and the box reached down to y 5 while "Lv1" (26)
+    #     reaches up to about 13. The box now has no height: patch 12 wraps
+    #     the name on spaces within the 96 width, and the block as drawn is
+    #     scaled to the 44 between "Lv1" and the panel's top rim (y 17 to
+    #     61), left edge kept at x -26.
     Patch(ANGEL_SKILL_CELL,
           "    local aura_name = g_cocoGUI_creator:add_txt_mm(22, curAuraInfo.name, 80 - 6, 27, "
           "self.bg, cc.size(200, 50), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n",
-          "    local aura_name = g_cocoGUI_creator:add_txt_mm(20, curAuraInfo.name, 22, 41, "
-          "self.bg, cc.size(96, 52), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"),
+          "    local aura_name = g_cocoGUI_creator:add_txt_mm(20, curAuraInfo.name, 22, 49, "
+          "self.bg, cc.size(96, 0), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"
+          "    aura_name:setAnchorPoint(ccp(0, 0.5)); aura_name:setPositionX(-26)\n"
+          "    local loaH = aura_name:getContentSize().height; "
+          "aura_name:setScale(loaH > 44 and 44 / loaH or 1) -- LOA private server (N-07)\n"),
     # I-7 (T-045). Angel > Aura rows (568 x 122, origin bottom-left; + button
     #     from x 464): the name's 200 x 50 box starts at x 137 and "Lv.N"
     #     starts at x 263, so a name wider than 126 ran under the level
@@ -203,6 +217,28 @@ PATCHES: tuple[Patch, ...] = (
           f"    desLabel:{_VCENTER}\n"
           "    desLabel:setPosition(0,24)\n"
           "    desLabel:setAnchorPoint(ccp(0,0.5))\n"),
+    # I-20 (N-07, the header). AngelBasePanel: the angel's name is a 200 x 50
+    #     one-line box centred 35 into the type bar (angel_type_bar_N), whose
+    #     badge ("Control") ends 40 left of that centre's origin and whose
+    #     bar ends at 120 (run 38b angel-frost); "Frost Goddess" started on
+    #     the badge. The name now has no box and is centred at x 40 between
+    #     the two, 10 higher (the box drew its one line at the box's top),
+    #     and scaled, stroke included, to at most 148 wide; again when an
+    #     advance changes it ("Goddess of Tomorrow+10" stays on one line,
+    #     where a one-line box would hit patch 12's minimum size and let the
+    #     engine break it).
+    Patch(ANGEL_BASE,
+          "  local angelName = g_cocoGUI_creator:add_txt_mm(25, "
+          "g_roleData.angelManager:curAngelInfo():getNameAndGLevel(), 35, 2, harm_bg, "
+          "cc.size(200, 50), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          "  local angelName = g_cocoGUI_creator:add_txt_mm(25, "
+          "g_roleData.angelManager:curAngelInfo():getNameAndGLevel(), 40, 12, harm_bg, "
+          "nil, kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n"
+          f"  {_NAME_FIT.format(l='angelName')} -- LOA private server (I-20)\n"),
+    Patch(ANGEL_BASE,
+          "          self.angelName:setString(g_roleData.angelManager:curAngelInfo():getNameAndGLevel())\n",
+          "          self.angelName:setString(g_roleData.angelManager:curAngelInfo():getNameAndGLevel())\n"
+          f"          {_NAME_FIT.format(l='self.angelName')} -- LOA private server (I-20)\n"),
     # I-10 (T-054, T-056). Summon > card > ? (pool preview): each name was
     #     one unbounded 24-point line under a 204-wide card, 258 apart, and
     #     the scroll view clips the left column at x 10; "Soul Stone
