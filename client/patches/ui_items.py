@@ -207,16 +207,35 @@ PATCHES: tuple[Patch, ...] = (
     #     ran below the panel. It is created with a 190 x 64 box (ends before
     #     the Light Up button at x 196), whose top stays under the cost bar,
     #     and patch 12 wraps it on spaces.
+    #     (T-049 remainder) Run 38b: three lines, the last ("bonus") half
+    #     under the panel's bottom rim; the engine's lines are taller than
+    #     patch 12's measure, so a box of the room's height still overflows.
+    #     The box now has no height and starts 12 further left (205 wide,
+    #     still ending before Light Up): patch 12 wraps on spaces, and the
+    #     block as drawn hangs from y 57 (under the cost bar) and is scaled
+    #     to the 54 above the rim.
     Patch(ANGEL_SHENGHUI,
           '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20)\n'
           "    desLabel:setPosition(0,20)\n"
           "    desLabel:setAnchorPoint(ccp(0,0.5))\n"
           "    desLabel:setDimensions(cc.size(145,0))\n",
           '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20,nil,'
-          "cc.size(190,64))\n"
-          f"    desLabel:{_VCENTER}\n"
-          "    desLabel:setPosition(0,24)\n"
-          "    desLabel:setAnchorPoint(ccp(0,0.5))\n"),
+          "cc.size(205,0))\n"
+          "    desLabel:setPosition(-12,57)\n"
+          "    desLabel:setAnchorPoint(ccp(0,1))\n"
+          "    local loaH = desLabel:getContentSize().height; "
+          "desLabel:setScale(loaH > 54 and 54 / loaH or 1) -- LOA private server (T-049)\n"),
+    # I-19 (T-050). Holy Gleam, the round Inherit button: its title at 22 is
+    #     measured by patch 51 against the 120-wide texture, but the drawn
+    #     circle is 90 wide (pixels 13..103), so "Inherit" filled it edge to
+    #     edge. The button asks for 18: patch 51 fits any title from there.
+    Patch(ANGEL_SHENGHUI,
+          '\tlocal btn_chuan = g_cocoGUI_creator:add_btn(g_load_ui .. "angelAdvance/btn_ok.png", '
+          '"btn_chuan", 500, 20,\n'
+          '    \tnil, g_lan:getTxt("h30013"), 22);\n',
+          '\tlocal btn_chuan = g_cocoGUI_creator:add_btn(g_load_ui .. "angelAdvance/btn_ok.png", '
+          '"btn_chuan", 500, 20,\n'
+          '    \tnil, g_lan:getTxt("h30013"), 18); -- LOA private server (I-19)\n'),
     # I-20 (N-07, the header). AngelBasePanel: the angel's name is a 200 x 50
     #     one-line box centred 35 into the type bar (angel_type_bar_N), whose
     #     badge ("Control") ends 40 left of that centre's origin and whose

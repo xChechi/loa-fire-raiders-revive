@@ -121,8 +121,6 @@ def lua_str(s: str) -> str:
     ("This Angel hasn't been Advanced yet. Go Advance it now!", 26, 520, 80, 18, 2),
     ("Advance Points reset every Monday at 5:00\\nThe higher the Advance value, the higher the "
      "Angel's Advance success rate", 26, 490, 80, 14, 4),
-    # I-9 Holy Gleam note
-    ("Note: Inactive auras receive no bonus", 20, 190, 64, 14, 3),
     # I-10 summon preview names
     ("Blackrobe Sorcerer", 20, 210, 58, 18, 2),
     ("Soul Stone (Blackrobe Sorcerer)", 20, 210, 58, 13, 3),
@@ -348,6 +346,7 @@ run(label("Lv:", 24))
     ("Absolute Zero Storm", 96, 44, 9),        # N-07, three lines
     ("Iceblade Judgment", 96, 44, 12),         # two lines
     ("Cupid's Arrow", 96, 44, 14),
+    ("Note: Inactive auras receive no bonus", 205, 54, 13),   # T-049
 ])
 def test_no_height_boxes_wrap_on_spaces_and_scale_to_the_room(text: str, w: int, room: int,
                                                               min_drawn: float) -> None:
@@ -359,11 +358,15 @@ def test_no_height_boxes_wrap_on_spaces_and_scale_to_the_room(text: str, w: int,
     assert scale * fs >= min_drawn
 
 
-def test_n07_angel_patches_land(assets: Path) -> None:  # noqa: F811
+def test_n07_t049_t050_angel_patches_land(assets: Path) -> None:  # noqa: F811
     apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
     cell = patched(assets, ui_items.ANGEL_SKILL_CELL)
     assert "cc.size(96, 0), kCCTextAlignmentLeft" in cell
     assert "aura_name:setScale(loaH > 44 and 44 / loaH or 1)" in cell
+    gleam = patched(assets, ui_items.ANGEL_SHENGHUI)
+    assert ("cc.size(205,0))\n    desLabel:setPosition(-12,57)\n"
+            "    desLabel:setAnchorPoint(ccp(0,1))\n") in gleam
+    assert 'g_lan:getTxt("h30013"), 18);' in gleam
     base = patched(assets, ui_items.ANGEL_BASE)
     assert "getNameAndGLevel(), 40, 12, harm_bg, nil," in base
     assert base.count("setScale(loaW > 148 and 148 / loaW or 1)") == 2
