@@ -656,3 +656,7 @@ def test_g29_every_ten_thousand_unit_place_is_patched(patched: Path) -> None:
     tools = _text(patched, "scripts/app/game/utils/MMTools.lua")
     assert 'return (string.format("%.1fK", num / 1000):gsub("%.0K$", "K"));' in tools
 
+
+def test_g30_profile_title_has_a_space_before_the_star_count(patched: Path) -> None:
+    text = _text(patched, UI_DIR + "MyGroupInfoUI.lua")
+    assert 'local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");' in text

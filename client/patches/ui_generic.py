@@ -757,5 +757,11 @@ PATCHES: tuple[Patch, ...] = (
             f'\n{tabs}tempRewardItem.numTfd:setString((string.format("%.1fK", '
             'tempRewardData.amount / 1000):gsub("%.0K$", "K"))) -- LOA private server (G-29)\n')
       for d in ("wonderfulactivity2", "wonderfulactivity3") for tabs in ("\t\t\t\t", "\t\t\t")],
-
+    # G-30. Profile title (fz-text R2-text-2, T2-4, run 39 N39-10
+    #       `profile`): the nobility name was glued to its star count
+    #       ("Knight1-Star" once m00501 reads "-Star"); a space between them
+    #       gives "Knight 1-Star", the Hall of Merit's wording.
+    Patch(UI + "MyGroupInfoUI.lua",
+          '    local str = temp.name .. temp.star .. g_lan:getTxt("m00501");\n',
+          '    local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");\n'),
 )
