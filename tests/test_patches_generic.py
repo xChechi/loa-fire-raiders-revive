@@ -462,3 +462,115 @@ def test_every_patched_file_compiles(patched: Path) -> None:
         proc = subprocess.run(["luajit", "-bl", str(patched / rel)], capture_output=True,
                               text=True, encoding="utf-8", errors="replace")
         assert proc.returncode == 0, (rel, proc.stderr)
+
+
+# G-6 .. G-23: per-screen fixes of the final wave (run 38a/38b rows) -------
+
+
+def test_every_generic_anchor_matches_the_english_overlay_too() -> None:
+    # Files that ship in the English overlay (localise.scripts) are patched
+    # on top of the overlay copy; data/ is gitignored, so this skips where
+    # the overlay is absent.
+    overlay = Path("data/en/assets")
+    if not overlay.is_dir():
+        pytest.skip("data/en overlay absent")
+    for p in ui_generic.PATCHES:
+        en = overlay / p.relpath
+        if en.is_file():
+            text = en.read_bytes().decode("utf-8").replace("\r\n", "\n")
+            assert text.count(p.old) == 1, p.relpath
+
+
+UI_DIR = "scripts/app/game/view/ui/"
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-6: the titles sit on their columns after creation and every tab change
+    ("top/TopRight.lua", "\tself:loaLayoutTitles();\n"),
+    ("top/TopRight.lua", "local cols, room = {0, 137, 300, 462}, {140, 140, 150, 160}"),
+    # G-7, G-8: the task text ends at x 650; the reward icons follow "Rewards:"
+    ("newtask/TaskBaseCell.lua",
+     "self.taskDesc:setDimensions(CCSize(math.max(120, 650 - self.taskDesc:getPositionX()), 58));"),
+    ("newtask/TaskBaseCell.lua", "self.rewardRender:setPosition(ccp(math.max(80, "),
+    # G-9, G-10, G-11: side tabs centred on their tabs; the tip in the list's width
+    ("newtask/NewTaskUI.lua", "28, ccp(-43, -52), CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
+    ("SignUI2.lua", "24, ccp(-24, -99), CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
+    ("SignUI2.lua", "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)"),
+    # G-12: the old-price group follows the new price
+    ("VIPGiftUI.lua", "for i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end"),
+    # G-13, G-14: long log lines and the privilege-card lines are scaled
+    ("assistant/GoldTryDataCell.lua", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"),
+    ("wonderfulactivity2/WonderActInfoPanel.lua", "if w > 780 then t:setScale(780 / w) end"),
+    # G-15: a chest without a box is hidden
+    ("luckTurntable/LuckyBoxPanel.lua", "self.btnAry[i]:setVisible(data.boxes[i] ~= nil)"),
+    # G-16 .. G-19: boxes for the profile screens' texts
+    ("myGroupInfo/GroupInfoSettingRender.lua", "ccp(0, 33), CCSize(165, 62), nil, nil, ccp(0, 0.5));"),
+    ("myGroupInfo/ExchangePanel.lua", "CCSizeMake(320, 32)"),
+    ("myGroupInfo/GroupInfoHeadRenderPanel.lua", "    bigBg:addChild(title, 1);\n"),
+    ("myGroupInfo/GroupInfoHeadRenderPanel.lua", "local loaK = math.min(1, 740 / math.max(loaTotal, 1))"),
+    ("myGroupInfo/ChangeNamePanel.lua", "CCSizeMake(255, 90)"),
+    # G-21, G-22
+    ("sociaty/SociatyBanneretUI.lua", "self.nextName:setAnchorPoint(ccp(0.75, 0.5))"),
+    ("friendsChatUI/FriendsChatPanel.lua", "tempSize.width =  tempSize.width * loaK + 40"),
+])
+def test_final_wave_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    # the titles are laid out at creation and on every tab change; two log lines are scaled
+    twice = {"\tself:loaLayoutTitles();\n", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"}
+    assert _text(patched, UI_DIR + rel).count(needle) == (2 if needle in twice else 1)
+
+
+def test_g20_guide_speaker_name_size_follows_its_width(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/manager/guide/NewGuideTalkPanel.lua")
+    at = text.index("\tself.tf_name:setText(name);\n")
+    fit = "self.tf_name:setFontSize(w > 118 and math.max(16, math.floor(32 * 118 / w)) or 32)"
+    assert text.index(fit) > at
+
+
+def test_g23_merchant_sign_leaves_the_activity_rows(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua")
+    assert "ccp(725, 565)" not in text
+    assert 'ccp(950, 420), "SECREATE_CLICK")' in text
+
+
+@needs_luajit
+def test_g12_old_price_group_starts_after_the_new_price() -> None:
+    # the update branch of G-12 on stand-ins: "Now" price ends at x 100,
+    # "Original Price:" (170 wide) ends at a stock x 200 -> starts 30, so
+    # the group moves 100 + 24 - 30 = 94; a short price leaves it in place
+    (patch,) = [p for p in ui_generic.PATCHES
+                if p.relpath.endswith("VIPGiftUI.lua") and "priceDes" in p.old]
+    body = patch.new.replace('\t\tself.oldPrice:setText("X"..priceDes)\n', "")
+    lua = r"""
+local function node(x, w) return {x = x, w = w,
+    getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
+    getContentSize = function(n) return {width = n.w} end} end
+local function run(newW)
+    local self = {newPrice = node(0, newW)}
+    local nodes = {node(200, 170), node(220, 40), node(240, 60), node(230, 50)}
+    self.loaOldGroup = {nodes = nodes, xs = {200, 220, 240, 230}}
+""" + body + r"""
+    return nodes[1].x .. "," .. nodes[3].x
+end
+io.write(run(100), " ", run(5))
+"""
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "294,334 200,240"
+
+
+# G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --
+
+
+def test_g24_tip_drop_not_sell_label_ends_12_inside_the_tip(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/framework/tips/TipDrop.lua")
+    fix = ("        self:addChild(notSellLabel)\n"
+           "        notSellLabel:setAnchorPoint(ccp(1, 0.5)); notSellLabel:setPositionX(440 - 12)\n")
+    assert text.count(fix) == 1
+    # before the soul-stone branch that sets other texts into the same label
+    assert text.index(fix) < text.index('notSellLabel:setString("(" .. myHadNum')
+
+
+def test_g24_tip_prop_not_sell_label_never_passes_the_tip_edge(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/framework/tips/TipProp.lua")
+    assert ("local w = notSellLabel:getContentSize().width; "
+            "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end") in text

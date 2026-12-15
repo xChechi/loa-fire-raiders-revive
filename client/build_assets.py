@@ -109,7 +109,7 @@ do
     -- measuring label does not have.
     local STROKE_PAD = LOA_TEXT_STROKE_PAD or 2
     local rawCreate = CCLabelTTF.create
-    local widthCache, heightCache = {}, {}
+    local widthCache, heightCache, blockCache = {}, {}, {}
 
     local function probe(s, font, size)
         return rawCreate(CCLabelTTF, s, font, size):getContentSize()
@@ -125,6 +125,18 @@ do
         local key = font .. "\1" .. size
         local h = heightCache[key]
         if h == nil then h = probe("Ag", font, size).height; heightCache[key] = h end
+        return h
+    end
+    -- n lines as the engine spaces them, which is wider than n x one line
+    -- (T-141: the mercenary note's fourth line fell off its 100-high box),
+    -- plus the outline above the first line and below the last.
+    local function blockHeight(font, size, n)
+        local key = font .. "\1" .. size .. "\1" .. n
+        local h = blockCache[key]
+        if h == nil then
+            h = probe(("Ag\n"):rep(n - 1) .. "Ag", font, size).height + 2 * STROKE_PAD
+            blockCache[key] = h
+        end
         return h
     end
 
@@ -177,7 +189,7 @@ do
         if longest > limit then s = math.max(MIN_SIZE, math.floor(s * limit / longest)) end
         local out, lines = wrap(text, font, s, limit)
         if maxh and maxh > 0 then
-            while s > MIN_SIZE and lines * lineHeight(font, s) > maxh do
+            while s > MIN_SIZE and blockHeight(font, s, lines) > maxh do
                 s = s - 1
                 out, lines = wrap(text, font, s, limit)
             end
@@ -253,8 +265,11 @@ do
                 return t2, s2
             end)
             if ok then
-                if s and s ~= self:getFontSize() then self:setFontSize(s) end
+                local resized = s and s ~= self:getFontSize()
+                if resized then self:setFontSize(s) end
                 if t then text = t end
+                -- The engine draws a new size only with a new text (T-154).
+                if resized then rawSetString(self, "") end
             end
         end
         return rawSetString(self, text, ...)
@@ -277,7 +292,14 @@ do
                 if not ok then t, s = nil, nil end
             end
             local size = s or i.size
-            if size and size ~= i.cur then rawSetFS(self, size); i.cur = size end
+            if size and size ~= i.cur then
+                rawSetFS(self, size); i.cur = size
+                -- A size change alone is not drawn until the text changes:
+                -- the mail subject fitted to the stock 360 box kept that
+                -- size in patch 25's narrower box, and the engine broke it
+                -- inside a word (T-154). Blank first, so the text is new.
+                if type(i.text) == "string" then rawSetText(self, "") end
+            end
             return rawSetText(self, t or i.text)
         end
         Label.setText = function(self, text)
@@ -312,7 +334,10 @@ MMS_BUTTON = "scripts/app/game/framework/components/button/MMSButton.lua"
 # 12 does (a bare probe label plus 2 px of stroke per glyph) and, when it is
 # wider than 0.85 of the button, lowers the font size: on one line, or on two
 # lines split at the space that balances them when that gives the larger size
-# and both lines fit 0.9 of the button's height. Below patch 12's minimum size
+# and both lines fit 0.65 of the button's height (the texture's height: its
+# drawn plate inside the rim is about 0.63 of it on common_big1.png, 53 of 84,
+# and 0.71 on btn_green.png, 47 of 66; at 0.9 "Summon / x1" and "Change /
+# Avatar" sat on the rim, N-01). Below patch 12's minimum size
 # 12 the title renderer is scaled down as a last resort. The size the caller
 # asked for is kept, so a later setTitleFontSize, loadTextureNormal (tabs,
 # changeDisplay) or setSize refits from it. Titles that fit and titles with
@@ -374,7 +399,7 @@ do
                 local two = {best[2], best[3]}
                 local s2 = shrink(two, font, base, limit)
                 local function tall(sz)
-                    return CCLabelTTF:create("Ag\nAg", font, sz):getContentSize().height > 0.9 * h
+                    return CCLabelTTF:create("Ag\nAg", font, sz):getContentSize().height > 0.65 * h
                 end
                 while s2 > MIN_SIZE and tall(s2) do s2 = s2 - 1 end
                 if s2 > s and not tall(s2) then return best[2] .. "\n" .. best[3], s2, 1 end
@@ -561,11 +586,17 @@ PATCHES: tuple[Patch, ...] = (
     # 18. MMPlayerUpgradePanel: each row's label starts at x 120 and its old
     #     value sits at a fixed x 320 (300 without a new value); "Alliance
     #     Level:" and "Max Stamina:" at size 36 run past it. Scale a label
-    #     wider than 170 down so it ends by x 290.
+    #     wider than 170 down so it ends by x 290. Every row's label takes
+    #     the scale of the widest of the five row names (T-248: scaled one
+    #     by one, "Stamina:" stayed full size between two shrunk rows),
+    #     measured as patch 12 does (probe plus 2 per glyph of outline).
     Patch("scripts/app/game/framework/MMPlayerUpgradePanel.lua",
           "\tbox:addNode(txt1);\n",
           "\tbox:addNode(txt1);\n"
-          "\tlocal w = txt1:getContentSize().width; if w > 170 then txt1:setScale(170 / w) end\n"),
+          '\tlocal w = 0; for _, k in ipairs({"d00273", "c00155", "c00156", "c00157", "c00158"}) do '
+          "local s = g_lan:getTxt(k); w = math.max(w, CCLabelTTF:create(s, txt1:getFontName(), 36)"
+          ":getContentSize().width + 2 * #s) end; "
+          "if w > 170 then txt1:setScale(170 / w) end\n"),
     # 19. RoleUI side tabs: the label box is 33 x 80, which patch 12 turns
     #     sideways; "Breakthrough" does not fit 80 even at the minimum size,
     #     so the engine breaks it ("Breakthro|ugh"), and f00380 "Awakening "
@@ -584,12 +615,15 @@ PATCHES: tuple[Patch, ...] = (
     # 20. NewGuideTalkPanel: the princess's line is fitted to a 300 x 120 box,
     #     but the engine's own wrap adds a line, and the vertically centred
     #     text then runs below the bubble. Fit to 100 high instead, centred on
-    #     the same line (bottom 10 higher in both facing directions).
+    #     the same line (bottom 10 higher in both facing directions). At 100 a
+    #     four-line text still put its last line on the bubble's bottom
+    #     border (T-240, run 38a `tut10`): 90 high, the top kept where the
+    #     stock box's was (bottom 30 higher, centre at -77).
     Patch(GUIDE_TALK,
           'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 120),nil,false);',
-          'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 100),nil,false);'),
-    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-50,-92));", "self.tf:setPosition(ccp(-50,-82));"),
-    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-245,-92));", "self.tf:setPosition(ccp(-245,-82));"),
+          'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 90),nil,false);'),
+    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-50,-92));", "self.tf:setPosition(ccp(-50,-77));"),
+    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-245,-92));", "self.tf:setPosition(ccp(-245,-77));"),
     # 21. RoleUIInfoPanel: the rebirth count ("0 Rebirths") starts after
     #     "Rebirth Lv:" (patch 13) and runs under the side-tab column, which
     #     begins near x 618 in the panel (measured on the AVD: one panel unit
@@ -684,6 +718,9 @@ PATCHES: tuple[Patch, ...] = (
     #     the price plate ends near y -79, the next row's slot starts near
     #     -131 and the scroll view clips the bottom row near -122. The name
     #     moves up to -100 and is scaled so its lines take at most 40.
+    #     Their height is measured on a probe of the same lines plus 4 of
+    #     outline (T-059: 1.37 of the size per line under-counted the
+    #     engine's line spacing and the bottom row's second line was cut).
     Patch("scripts/app/game/view/ui/normalShop/NormalShopRender.lua",
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -105));',
           'self.nameTfd = g_cocoGUI_creator:createMMLabel("", 22, ccp(102, -100), '
@@ -696,7 +733,8 @@ PATCHES: tuple[Patch, ...] = (
           'for line in (self.nameTfd:getString() .. "\\n"):gmatch("(.-)\\n") do '
           "lines = lines + 1; widest = math.max(widest, CCLabelTTF:create(line, "
           "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
-          "local h = lines * self.nameTfd:getFontSize() * 1.37; "
+          "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
+          "self.nameTfd:getFontSize()):getContentSize().height + 4; "
           "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))\n"),
     # 28. MMAwardDropItem: the reward popup puts the items 200 apart, each
     #     name one unbounded line under its icon ("Soul Stone (Rose Knight)"

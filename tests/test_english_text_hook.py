@@ -49,8 +49,8 @@ function Label:setTextAreaSize(s) self.area = s end
 """
 
 
-def run(lua: str) -> str:
-    script = FAKE_ENGINE + ENGLISH_TEXT_HOOK + lua
+def run(lua: str, engine: str = "") -> str:
+    script = FAKE_ENGINE + engine + ENGLISH_TEXT_HOOK + lua
     proc = subprocess.run(["luajit", "-"], input=script, capture_output=True, text=True,
                           encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
@@ -146,3 +146,68 @@ def test_existing_line_breaks_and_indent_are_kept():
         "io.write(l.text)"
     )
     assert out == "Rules:\n  i. one two"
+
+
+# The engine draws a label again only when its text or its box changes: a new
+# font size alone is kept for the next drawing. "drawn" is what is on screen.
+LAZY_ENGINE = r"""
+local function draw(self) self.drawn = {text = self.text, fs = self.fs} end
+local create = CCLabelTTF.create
+function CCLabelTTF.create(...) local l = create(...); draw(l); return l end
+function CCLabelTTF:getString() return self.text end
+function CCLabelTTF:setString(t) if t ~= self.text then self.text = t; draw(self) end end
+function Label.create(cls) return setmetatable({fs = 20}, Label) end
+function Label:setText(t) if t ~= self.text then self.text = t; draw(self) end end
+function Label:setTextAreaSize(s) self.area = s; draw(self) end
+"""
+
+
+def test_a_label_refitted_to_a_narrower_box_is_drawn_at_its_new_size():
+    # T-154: the mail subject is fitted to the stock 360 box, then patch 25
+    # narrows the box to about 298; the engine drew the new box at the old
+    # size and broke "Arena Daily Points Rewa|rd" inside the word.
+    out = run(
+        "local l = Label:create()\n"
+        'l:setText("Arena Daily Points Reward")\n'
+        "l:setFontSize(28)\n"
+        "l:setTextAreaSize({width = 360, height = 40})\n"
+        "local first = l.drawn.fs\n"
+        "l:setTextAreaSize({width = 298, height = 40})\n"
+        "io.write(first, ' ', l.drawn.fs, ' ', l.drawn.text)",
+        LAZY_ENGINE,
+    )
+    # one-line box: 350 px at 28; onto 309.6 -> 24, onto 256.28 -> 20
+    assert out == "24 20 Arena Daily Points Reward"
+
+
+def test_a_ttf_label_whose_size_changes_but_not_its_text_is_drawn_again():
+    # G-3 sets the same text again once a label gets its box.
+    out = run(
+        'local l = CCLabelTTF:create("Arena Daily Points Reward", "f", 28)\n'
+        "l.dims = {width = 298, height = 40}\n"
+        "l:setString(l:getString())\n"
+        "io.write(l.drawn.fs, ' ', l.drawn.text)",
+        LAZY_ENGINE,
+    )
+    assert out == "20 Arena Daily Points Reward"
+
+
+def test_the_height_of_several_lines_is_measured_as_the_engine_spaces_them():
+    # T-141: a multi-line label is spaced wider than one line's height, so
+    # n x one line let the last line of the mercenary note fall off its box.
+    out = run(
+        'local l = CCLabelTTF:create("aaaa bbbb cccc", "f", 20, {width = 100, height = 75})\n'
+        "io.write(l.fs, ' ', l.text)",
+        r"""
+function CCLabelTTF:getContentSize()
+    local longest, lines = 0, 0
+    for line in (self.text .. "\n"):gmatch("(.-)\n") do
+        lines = lines + 1
+        if #line > longest then longest = #line end
+    end
+    return size(longest * self.fs / 2, self.fs + (lines - 1) * 1.5 * self.fs)
+end
+""",
+    )
+    # 20: three lines take 80 > 75; 19: "aaaa bbbb" is 85.5 <= 86, two lines 47.5
+    assert out == "19 aaaa bbbb\ncccc"

@@ -484,7 +484,10 @@ def test_patch_18_shrinks_long_level_up_labels_to_end_before_the_value(assets: P
     panel = (assets / "scripts/app/game/framework/MMPlayerUpgradePanel.lua").read_text(
         encoding="utf-8"
     )
-    fit = ("local w = txt1:getContentSize().width; "
+    # one scale for every row: the widest of the five row names (T-248)
+    fit = ('local w = 0; for _, k in ipairs({"d00273", "c00155", "c00156", "c00157", "c00158"}) do '
+           "local s = g_lan:getTxt(k); w = math.max(w, CCLabelTTF:create(s, txt1:getFontName(), 36)"
+           ":getContentSize().width + 2 * #s) end; "
            "if w > 170 then txt1:setScale(170 / w) end")
     assert fit in panel
     assert panel.index("box:addNode(txt1);") < panel.index(fit) < panel.index("local txt2")
@@ -504,10 +507,11 @@ def test_patch_20_keeps_the_guide_talk_inside_its_bubble(assets: Path) -> None:
     talk = (assets / "scripts/app/game/manager/guide/NewGuideTalkPanel.lua").read_text(
         encoding="utf-8"
     )
-    assert 'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 100),nil,false);' in talk
-    # same centre line as the stock 120-high box: bottom 10 higher
-    assert "self.tf:setPosition(ccp(-50,-82));" in talk
-    assert "self.tf:setPosition(ccp(-245,-82));" in talk
+    assert 'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 90),nil,false);' in talk
+    # the stock 120-high box's top kept: bottom 30 higher (T-240: at 100 a
+    # fourth line sat on the bubble's bottom border)
+    assert "self.tf:setPosition(ccp(-50,-77));" in talk
+    assert "self.tf:setPosition(ccp(-245,-77));" in talk
     assert ",-92)" not in talk
 
 
@@ -575,7 +579,8 @@ def test_patch_27_wraps_shop_slot_names_to_the_slot_width(assets: Path) -> None:
     scale = ('for line in (self.nameTfd:getString() .. "\\n"):gmatch("(.-)\\n") do '
              "lines = lines + 1; widest = math.max(widest, CCLabelTTF:create(line, "
              "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
-             "local h = lines * self.nameTfd:getFontSize() * 1.37; "
+             "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
+             "self.nameTfd:getFontSize()):getContentSize().height + 4; "
              "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))")
     assert render.count(scale) == 1
     assert render.index("self.nameTfd:setString(itemData.itemVo.name);") < render.index(scale)
@@ -1252,7 +1257,8 @@ function CCLabelTTF:getFontName() return self.font end
 function CCLabelTTF:setScale(s) self.scale = s end
 CCLabelTTF.enableStrokeEx = noop
 -- the engine button: its title renderer is drawn by C++ and never measured
-PLATES = {{["plate.png"] = {{147, 60}}, ["wide.png"] = {{400, 60}}, ["small.png"] = {{80, 30}}}}
+PLATES = {{["plate.png"] = {{147, 60}}, ["wide.png"] = {{400, 60}}, ["small.png"] = {{80, 30}},
+          ["big.png"] = {{186, 90}}}}
 XButton = {{}}
 XButton.__index = XButton
 function XButton.create(cls)
@@ -1297,18 +1303,26 @@ show(w)
 local z = MMSButton.new("wide.png", 0, 0, "Upgrade Training Slot")
 z:setSize({{width = 147, height = 60}})
 show(z)
+-- N-01: two lines only when they fit 0.65 of the texture; "Summon x10" at 30
+-- is one line at 27, two lines would be 28 at 0.9 (the rim) but 20 at 0.65
+local n = MMSButton.new("big.png")
+n:setTitleText("Summon x10")
+n:setTitleFontSize(30)
+show(n)
 -- Chinese is left to the engine
 show(MMSButton.new("plate.png", 0, 0, "升级训练位升级训练位升级训练位"))
 """)
     assert out == (
-        "Upgrade|Training Slot 16 nil fits; "
-        "Upgrade|Training Slot 16 nil fits; "
+        # two lines at 13 (2.8 x 13 = 36.4 <= 0.65 x 60 = 39) beat one line at 12
+        "Upgrade|Training Slot 13 nil fits; "
+        "Upgrade|Training Slot 13 nil fits; "
         "OK 24 nil fits; "
         "Train 20 nil fits; "
         "Breakthroughs 16 nil fits; "
         "Supercalifragilistic 12 0.48850574712644 fits; "
         "Upgrade Training Slot 24 nil fits; "
-        "Upgrade|Training Slot 16 nil fits; "
+        "Upgrade|Training Slot 13 nil fits; "
+        "Summon x10 27 nil fits; "
         "升级训练位升级训练位升级训练位 24 nil OVER; "
     )
 
