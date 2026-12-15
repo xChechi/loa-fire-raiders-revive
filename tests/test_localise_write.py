@@ -4,6 +4,7 @@ The last tests compare the real output in data/en against .stock; they skip
 when `py -3.14 -m localise.write` has not been run.
 """
 
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -138,6 +139,10 @@ needs_output = pytest.mark.skipif(
 )
 
 
+# Vertical tab titles written one glyph per line in the stock (奖\n励\n兑\n换).
+GLYPH_PER_LINE = re.compile(r"^\s*([㐀-鿿]\s*\n\s*)+[㐀-鿿]\s*$")
+
+
 def _non_digit_placeholders(text: str) -> Counter:
     return Counter(p for p in PLACEHOLDER.findall(mask(text)[0]) if p != "#")
 
@@ -151,7 +156,14 @@ def test_english_lua_has_the_same_keys_in_the_same_order(name):
     for (k, _, _, zh), (_, _, _, e) in zip(cn, en):
         if CJK.search(zh):
             assert not CJK.search(e), k
-            assert _non_digit_placeholders(zh) == _non_digit_placeholders(e), k
+            want, got = _non_digit_placeholders(zh), _non_digit_placeholders(e)
+            if GLYPH_PER_LINE.match(zh):
+                # one glyph per line: English breaks between words instead
+                want.pop("\\n", None)
+                got.pop("\\n", None)
+                want.pop("\n", None)
+                got.pop("\n", None)
+            assert want == got, k
             for d in DIGITS.findall(zh):
                 assert d in e, (k, d)
 
@@ -489,8 +501,8 @@ def test_final_wave_requests_of_world_and_generic():
     assert zh["c00163"] == "时" and zh["h00002"] == "至尊签到"
     assert zh["ass000062"] == zh["ass000066"] == zh["ass000069"] == "次"
     # T-118: whole words, one per line
-    assert K["x06017"].split("\n") == ["To", "Prev", "Team"]
-    assert K["x06018"].split("\n") == ["To", "Next", "Team"]
+    assert K["x06017"].split("\n") == ["Prev", "Team"]
+    assert K["x06018"].split("\n") == ["Next", "Team"]
     # T-101: "1 hr" and "12 hr" both read right, and the next number stands apart
     assert K["c00163"] == " hr "
     assert K["h00002"] == "VIP Check-in"  # T-170
@@ -508,3 +520,34 @@ def test_nobility_star_suffix_reads_n_star(tmp_path: Path):
     dst = tmp_path / "Language_en.lua"
     write_lua(src, dst, Renderer({"星": "Star"}, set()), (set(), {"m00501"}))
     assert 'm00501 = "-Star",' in dst.read_text(encoding="utf-8")
+
+
+# Run 39 W2-1 / T-186 sweep: vertical tab titles whose English broke inside words.
+SWEPT_TAB_TITLES = {
+    "x15001": ["Reward", "Exchange"], "x15002": ["Summon"], "x15003": ["My", "Cards"],
+    "x06017": ["Prev", "Team"], "x06018": ["Next", "Team"],
+    "s00020": ["My", "Battle", "Stats"], "b00095": ["Send", "Red", "Envelope"],
+    "b00096": ["Grabbed", "Red", "Envelopes"], "b00097": ["My", "Own", "Rewards"],
+}
+
+
+def test_vertical_tab_titles_break_only_between_words():
+    path = STOCK / LANG / "Language_cn.lua"
+    if not path.exists():
+        pytest.skip(".stock missing")
+    from localise.write import KEY_OVERRIDES as K
+
+    zh = {k: v for k, _, _, v in lua_string_spans(path.read_bytes().decode("utf-8"))}
+    for key, words in SWEPT_TAB_TITLES.items():
+        assert GLYPH_PER_LINE.match(zh[key]), key
+        assert [w for w in K[key].strip().split("\n")] == words, key
+
+
+@needs_output
+def test_no_english_key_left_with_a_glyph_break_inside_a_word():
+    path = STOCK / LANG / "Language_cn.lua"
+    zh = {k: v for k, _, _, v in lua_string_spans(path.read_bytes().decode("utf-8"))}
+    en = lua_string_spans((EN_DIR / LANG / "Language_en.lua").read_bytes().decode("utf-8"))
+    for k, _, _, e in en:
+        if GLYPH_PER_LINE.match(zh.get(k, "")) and k != "f00203":  # f00203 spells R/A/N/K/S on purpose
+            assert not re.search(r"\w-?\n[a-z]", e) or k in ("b00098", "s00021"), (k, e)
