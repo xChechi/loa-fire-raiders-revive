@@ -216,10 +216,14 @@ KEY_OVERRIDES = {
     "c00164": "min",
     "c00171": " Hours ",
     "c00172": " min ",
+    # 分钟 before 前 in the "N min ago" lines (MMTools.lua:1187, 1216): ends in a
+    # space like c00162 天 / c00163 时 / c00171 小时, because c00165 前 is written
+    # as is (CONCAT_EXACT) and so would glue on ("5 minago", run 38b T-111).
+    "c00254": " min ",
     # --- Run 38a text sweep (14-12-2026): confusing or wrong English -------
     "h07011": "Rebirth now?",             # 您确定要转生吗? said "Reincarnate?" (T-022)
     "h07010": " Hero will be reset to Lv.$.",  # glued to "After Rebirth" on its left (T-022)
-    "c00165": "ago",                      # 前: "13 Days Before" (T-111)
+    "c00165": "ago",                      # 前: "13 Days Before" (T-111); see CONCAT_EXACT
     "x12010": "Enemy Teams: $",           # 对手$支队伍: "Opponent: 1 Teams" (T-081)
     "d00085": "Arena Points Rules:\nEach Arena challenge earns 2 points (points reset daily at 5:00)",  # stock indent (T-113)
     "m00106": "(Resets daily at %s)",     # spaces inside the brackets (T-156)
@@ -320,7 +324,35 @@ KEY_OVERRIDES = {
     "f00042": "Reach VIP6 to keep the Mystic Merchant",  # (T41)
     "d00037": "Binds to this Hero when equipped",  # (T52)
     "h20014": "Get Ascension Stones from Mystic Divination, Arena points and the Arena and Points Match Shops",  # (T31)
+    # --- final fix wave (fz-text, 15-12-2026): requests of fz-world / generic ----
+    # 上\n一\n队 / 下\n一\n队: side buttons of the three-team line-ups
+    # (CSPVPDefenceLine.lua:283/289, GuildBattleDefenceLine.lua:300/306); one
+    # word per line, the cache broke "Prev/ious" (run 38b T-118).
+    "x06017": "Prev\nTeam",
+    "x06018": "Next\nTeam",
+    # 时 after the hours of countdowns and "N hr ago" (MMTools.lua:999-1146,
+    # SevenActivityHeroNode1.lua:120) and the "/hr" rate of the mine panels
+    # (RBInfoLeftPanel1/3/4.lua): right for one hour and for many (T-101).
+    "c00163": " hr ",
+    # 至尊签到: the sign-in side tab; the page it opens is "VIP Sign-In Rewards"
+    # (SignUI2.lua:896, T-170).
+    "h00002": "VIP Check-in",
+    # 次 after the yellow count of the Angel Assistant log lines, a separate
+    # node of createContentNode with no space between ("Gold BOSS 1times",
+    # GoldTryDataCell.lua:107, HeroTry/Devil/GodTomb DataCell, T-177).
+    "ass000062": " times",
+    "ass000066": " times",
+    "ass000069": " times",
+    # 消耗突破石*: the * is the times sign before the stone count, a separate
+    # node (RoleBreakInfoPanel.lua:185, 260); "Breakthrough Stone* 105" (T-017).
+    "h12011": "Costs Breakthrough Stones x",
 }
+
+# Keys written exactly as KEY_OVERRIDES gives them, without the separating
+# space of space_for_concat: every key glued before c00165 前 ("ago") already
+# ends in a space (c00162 " Days ", c00171 " Hours ", c00254 " min "), so the
+# added one read "14 Days  ago" with a double gap (run 38b T-111).
+CONCAT_EXACT = {"c00165"}
 
 # Rule texts: a list number glued to its text ("1.Unlocks at Lv.64.", T-077),
 # and "Lv. 20" that the label wrapped at the space ("Lv." / "20.", T-086);
@@ -385,7 +417,9 @@ def write_lua(src: Path, dst: Path, render: Renderer,
         if en is None:
             left += 1
             continue
-        en = space_for_concat(tidy(en), key in concat[0], key in concat[1])
+        en = tidy(en)
+        if key not in CONCAT_EXACT:
+            en = space_for_concat(en, key in concat[0], key in concat[1])
         parts.append(raw[pos:start])
         parts.append(lua_quote(en))
         pos = end

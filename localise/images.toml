@@ -987,9 +987,10 @@ text = [34, 62, 128, 104]
 
 [[image]]
 preset = "screen_plate"
+# "Info": the 60 x 30 box beside the magnifier drew "Overview" at about 11 px (T-005).
 path = "ui/nslm_rolePanelUI/btnIcon.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [30, 4, 90, 38]
 text = [30, 6, 90, 36]
 
@@ -997,7 +998,7 @@ text = [30, 6, 90, 36]
 preset = "screen_plate"
 path = "ui/nslm_rolePanelUI/btnIconSeleted.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [30, 4, 90, 38]
 text = [30, 6, 90, 36]
 
@@ -1005,7 +1006,7 @@ text = [30, 6, 90, 36]
 preset = "screen_plate"
 path = "ui/nslm_rolePanelUI/currentIcon.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [50, 4, 108, 38]
 text = [44, 5, 114, 37]
 
@@ -1057,11 +1058,14 @@ text = [1, 1, 55, 27]
 # --- main city activity buttons (ui/mainSceneImg/activityBtn) ---------------------
 # Same style as the mainBtn icons; not in the inventory's name rules, but on the
 # main city screen. actBtn_3 (抢 on a red badge) is handled separately below.
+# max_size 18 on every caption: short words (Events, Packs, Diamond Slots) grew
+# to 24-28 px next to 16-18 px two-line captions (run 38a T-042).
 
 [[image]]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10100.png"
 zh = "首充"
 en = "First Top-Up"
@@ -1072,6 +1076,7 @@ text = [1, 56, 99, 99]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10210.png"
 zh = "签到"
 en = "Sign In"
@@ -1082,6 +1087,7 @@ text = [1, 43, 78, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10220.png"
 zh = "VIP礼包"
 en = "VIP Pack"
@@ -1092,6 +1098,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10360.png"
 zh = "活动"
 en = "Events"
@@ -1102,6 +1109,7 @@ text = [1, 48, 84, 85]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10410.png"
 zh = "礼包"
 en = "Packs"
@@ -1112,6 +1120,7 @@ text = [1, 43, 78, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_10610.png"
 zh = "开服狂欢"
 en = "Launch Carnival"
@@ -1122,6 +1131,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_60010.png"
 zh = "VIP周礼包"
 en = "VIP Weekly"
@@ -1132,6 +1142,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_70010.png"
 zh = "开服基金"
 en = "Launch Fund"
@@ -1142,6 +1153,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_70020.png"
 zh = "特价集市"
 en = "Bargain Market"
@@ -1152,6 +1164,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90010.png"
 zh = "卡牌大师"
 en = "Card Master"
@@ -1162,6 +1175,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90020.png"
 zh = "小助手"
 en = "Assistant"
@@ -1172,6 +1186,7 @@ text = [1, 43, 78, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90050.png"
 zh = "周年庆"
 en = "Anniversary"
@@ -1182,9 +1197,11 @@ text = [1, 43, 77, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90060.png"
 zh = "摇钻石"
-en = "Diamond Slots"
+# the window, its rules and the event name say Diamond Shake (run 38b T-198)
+en = "Diamond Shake"
 erase = [0, 65, 109, 109]
 text = [1, 61, 108, 108]
 
@@ -1192,6 +1209,7 @@ text = [1, 61, 108, 108]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90090.png"
 zh = "幸运轮"
 en = "Lucky Wheel"
@@ -1202,6 +1220,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90200.png"
 zh = "积分商店"
 en = "Points Shop"
@@ -1212,6 +1231,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90230.png"
 zh = "爱心捐赠"
 en = "Charity Donation"
@@ -1222,6 +1242,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90250.png"
 zh = "欢度佳节"
 en = "Festival"
@@ -1232,6 +1253,7 @@ text = [1, 48, 84, 85]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90270.png"
 zh = "女神翻牌"
 en = "Angel Card Flip"
@@ -1242,6 +1264,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90290.png"
 zh = "碰碰碰"
 en = "Bump Bump"
@@ -1252,6 +1275,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90310.png"
 zh = "实名认证"
 en = "Real-Name Verification"
@@ -1262,6 +1286,7 @@ text = [1, 56, 99, 99]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90320.png"
 zh = "合服狂欢"
 en = "Server Merge Carnival"
@@ -1272,6 +1297,7 @@ text = [1, 43, 78, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90330.png"
 zh = "限时精彩"
 en = "Limited-Time Highlights"
@@ -1282,6 +1308,7 @@ text = [1, 43, 78, 77]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90340.png"
 zh = "竞技榜"
 en = "Arena Ranks"
@@ -1292,6 +1319,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90360.png"
 zh = "魂匣转盘"
 en = "Soul Box Wheel"
@@ -1302,6 +1330,7 @@ text = [1, 48, 85, 85]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90370.png"
 zh = "女神圣堂"
 en = "Angel Sanctum"
@@ -1312,6 +1341,7 @@ text = [1, 48, 85, 85]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90380.png"
 zh = "超级福利"
 en = "Super Perks"
@@ -1322,6 +1352,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90390.png"
 zh = "资源阁"
 en = "Resources"
@@ -1332,6 +1363,7 @@ text = [1, 44, 79, 79]
 preset = "mainbtn"
 group = "main-city-activity-buttons"
 halo = 5
+max_size = 18
 path = "ui/mainSceneImg/activityBtn/actBtn_90400.png"
 zh = "超级折扣"
 en = "Super Discount"
@@ -3115,7 +3147,8 @@ stroke = 0.12
 
 [[image]]
 # Diamond Shake window (MoneyCatUI.lua): the title on the winged plate and the
-# blue slogan beside it; the diamond after 钻石 stays.
+# blue slogan beside it; the diamond after 钻石 stays. "Free Diamonds" ends 20 px
+# short of the stock slogan so it stays clear of the ? button (run 38b T-198).
 preset = "screen_plate"
 path = "ui/moneyCat/big_bg.png"
 zh = "钻石摇摇乐 狂送钻石 稳赚不赔！"
@@ -3127,7 +3160,7 @@ fill = ["#fff6a0", "#ff9a10"]
 outline = "#5a1c00"
 stroke = 0.12
 parts = [
-    {en = "Free Diamonds", text = [856, 88, 1036, 150], fill = ["#c8f8ff", "#2090ff"], outline = "#0a1a40"},
+    {en = "Free Diamonds", text = [836, 88, 1016, 150], fill = ["#c8f8ff", "#2090ff"], outline = "#0a1a40"},
     {en = "Sure Win!", text = [916, 148, 1118, 214], fill = ["#c8f8ff", "#2090ff"], outline = "#0a1a40"},
 ]
 
@@ -3435,3 +3468,510 @@ preset = "vip_ribbon"
 path = "ui/sign_VIP_23.png"
 zh = "V23双倍"
 en = "V23 x2"
+
+# --- final fix wave (fz-text, 15-12-2026): images still Chinese in run 38b --------
+
+[[image]]
+# T-039: the Train side column header (train/TrainPanel.lua:70 draws
+# train_speed_up_bg, not the unused train_speed_btn_bg); _bg2 is its twin.
+preset = "screen_plate"
+path = "ui/train_speed_up_bg.png"
+zh = "加速训练"
+en = "Speed Up"
+mask = "color"
+color = "#4e3a2c"
+tol = 50
+grow = 1
+erase = [16, 10, 124, 46]
+text = [12, 12, 130, 42]
+fill = ["#5a4030", "#3e2818"]
+outline = "#d8c4ae"
+stroke = 0.06
+
+[[image]]
+preset = "screen_plate"
+path = "ui/train_speed_up_bg2.png"
+zh = "加速训练"
+en = "Speed Up"
+mask = "color"
+color = "#4e3a2c"
+tol = 50
+grow = 1
+erase = [16, 10, 124, 46]
+text = [12, 12, 130, 42]
+fill = ["#5a4030", "#3e2818"]
+outline = "#d8c4ae"
+stroke = 0.06
+
+# T-094: Hero Trial card titles on the purple banner (heroTry/HeroTryTypeItem.lua:45
+# "hero_try_bg_"..id); English as the cache has them.
+[preset.hero_try_title]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 200
+grow = 2
+halo = 3
+lines = 1
+fill = ["#ffffff", "#ece4f4"]
+outline = "#2a1030"
+stroke = 0.14
+max_size = 26
+erase = [92, 24, 208, 58]
+text = [70, 24, 230, 58]
+
+[[image]]
+preset = "hero_try_title"
+path = "ui/hero_try_bg_1.png"
+zh = "战士斗场"
+en = "Warrior Arena"
+
+[[image]]
+preset = "hero_try_title"
+path = "ui/hero_try_bg_2.png"
+zh = "法师学院"
+en = "Mage Academy"
+
+[[image]]
+preset = "hero_try_title"
+path = "ui/hero_try_bg_3.png"
+zh = "射手丛林"
+en = "Marksman Jungle"
+
+# T-119: team ribbons of the three-team line-ups (topArena/team_N: cross-server
+# defence, peak battle, guild battle).
+[preset.team_ribbon]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 200
+grow = 3
+halo = 4
+lines = 1
+fill = ["#ffffff", "#e8e8e8"]
+outline = "#10200a"
+stroke = 0.14
+max_size = 18
+erase = [18, 10, 62, 38]
+text = [14, 10, 64, 37]
+
+[[image]]
+preset = "team_ribbon"
+path = "ui/topArena/team_1.png"
+zh = "1队"
+en = "Team 1"
+
+[[image]]
+preset = "team_ribbon"
+path = "ui/topArena/team_2.png"
+zh = "2队"
+en = "Team 2"
+outline = "#081840"
+
+[[image]]
+preset = "team_ribbon"
+path = "ui/topArena/team_3.png"
+zh = "3队"
+en = "Team 3"
+outline = "#400808"
+
+# T-246: Ancient Arena VS screen column tabs (highArena/ClashPanel.lua:91, 96).
+[[image]]
+preset = "screen_plate"
+path = "ui/topArena/selfIcon.png"
+zh = "我方"
+en = "Allies"
+grow = 3
+halo = 5
+erase = [120, 22, 190, 58]
+text = [104, 24, 206, 56]
+fill = ["#ffffff", "#e8fff0"]
+outline = "#0a3a1a"
+stroke = 0.14
+max_size = 26
+
+[[image]]
+preset = "screen_plate"
+path = "ui/topArena/enemyIcon.png"
+zh = "敌方"
+en = "Enemy"
+grow = 3
+halo = 5
+erase = [120, 22, 190, 58]
+text = [104, 24, 206, 56]
+fill = ["#ffffff", "#fff0e0"]
+outline = "#4a1a00"
+stroke = 0.14
+max_size = 26
+
+[[image]]
+# T-134: Guild Vault chapter chest button (GVELevelListUI.lua:287
+# MMNodeButton "guildGve/chapter_box_btn"), white label over the chest.
+preset = "mainbtn"
+group = "on-screen"
+path = "ui/guildGve/chapter_box_btn.png"
+zh = "章节宝箱"
+en = "Chapter Chest"
+grow = 3
+halo = 3
+erase = [12, 94, 116, 128]
+text = [2, 94, 126, 128]
+max_size = 20
+
+[[image]]
+# T-140: Mercenary Camp slot button (sociatycamp/SociatyCampSelfRender.lua:76),
+# green type under the green +.
+preset = "screen_text"
+path = "ui/sociaty/sociaty_btn_send1.png"
+zh = "派出佣兵"
+en = "Dispatch"
+erase = [0, 50, 104, 82]
+text = [0, 52, 104, 82]
+fill = ["#b0ff90", "#20d020"]
+outline = "#0a3a05"
+stroke = 0.14
+
+# T-136: Hall of Merit rank plates (BanneretDetailRender.lua:62
+# "sociaty/name_"..icon), gold type alone on the canvas; English as the
+# nobility_level_info names of the same icon.
+[preset.nobility_name]
+group = "on-screen"
+mode = "clear"
+mask = "opaque"
+lines = 1
+fill = ["#fff27a", "#ff9a10"]
+outline = "#4a1a00"
+stroke = 0.12
+max_size = 24
+text = [14, 34, 126, 72]
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1000.png"
+zh = "骑士"
+en = "Knight"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1100.png"
+zh = "男爵"
+en = "Baron"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1200.png"
+zh = "子爵"
+en = "Viscount"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1300.png"
+zh = "伯爵"
+en = "Count"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1400.png"
+zh = "侯爵"
+en = "Marquis"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1500.png"
+zh = "公爵"
+en = "Duke"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1600.png"
+zh = "将军"
+en = "General"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1700.png"
+zh = "督军"
+en = "Warlord"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1800.png"
+zh = "亲王"
+en = "Prince"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_1900.png"
+zh = "国王"
+en = "King"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_2000.png"
+zh = "帝王"
+en = "Emperor"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_2100.png"
+zh = "神使"
+en = "Herald"
+
+[[image]]
+preset = "nobility_name"
+path = "ui/sociaty/name_2200.png"
+zh = "天神"
+en = "Celestial"
+
+# T-219: Blessing > medal > Details, the power bonus label before the number
+# (protect/BlessMedalDataHelp.lua:571 "medal/addPower_"..index, by class/sex).
+[preset.power_bonus]
+group = "on-screen"
+mode = "clear"
+mask = "opaque"
+lines = 1
+fill = ["#fff27a", "#ffc020"]
+outline = "#7a1a00"
+stroke = 0.14
+text = [0, 1, 163, 28]
+
+[[image]]
+preset = "power_bonus"
+path = "ui/medal/addPower_1.png"
+zh = "战士战力加成:"
+en = "Warrior Power Bonus:"
+
+[[image]]
+preset = "power_bonus"
+path = "ui/medal/addPower_2.png"
+zh = "男性战力加成:"
+en = "Male Power Bonus:"
+
+[[image]]
+preset = "power_bonus"
+path = "ui/medal/addPower_3.png"
+zh = "法师战力加成:"
+en = "Mage Power Bonus:"
+
+[[image]]
+preset = "power_bonus"
+path = "ui/medal/addPower_4.png"
+zh = "女性战力加成:"
+en = "Female Power Bonus:"
+
+[[image]]
+preset = "power_bonus"
+path = "ui/medal/addPower_5.png"
+zh = "射手战力加成:"
+en = "Marksman Power Bonus:"
+
+# T-203: profile menu icons (myGroupInfo/PlayerSettingCell.lua:48
+# "ui/groupinfo/icon/"..id); 10600 is already "Invite Friends" in the stock.
+[preset.profile_menu]
+group = "on-screen"
+mode = "clear"
+mask = "opaque"
+lines = 2
+fill = ["#ffffff", "#f0ece4"]
+outline = "#2a1608"
+stroke = 0.14
+max_size = 20
+erase = [10, 109, 118, 138]
+text = [4, 106, 124, 148]
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10100.png"
+zh = "用户中心"
+en = "User Center"
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10200.png"
+zh = "声音设置"
+en = "Sound"
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10300.png"
+zh = "推送设置"
+en = "Notifications"
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10400.png"
+zh = "礼包兑换"
+en = "Gift Code"
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10500.png"
+zh = "分享"
+en = "Share"
+
+[[image]]
+preset = "profile_menu"
+path = "ui/groupinfo/icon/10700.png"
+zh = "论坛"
+en = "Forum"
+
+[[image]]
+# T-169: Top-Up Item icon (item_info icon 30000160, the sign-in day rewards):
+# the embossed 女神联盟 (League of Angels) under "iphone6" on the gold plaque
+# becomes the game's short name in the same orange.
+group = "on-screen"
+path = "img/icon/item/30000160.png"
+zh = "女神联盟"
+en = "LoA"
+mode = "inpaint"
+mask = "all"
+lines = 1
+erase = [22, 64, 70, 83]
+text = [24, 64, 70, 84]
+fill = ["#ffb020", "#d06010"]
+outline = "#6a3000"
+stroke = 0.1
+max_size = 17
+rotate = -8
+
+[[image]]
+# Line-up "cancel team change" button (highArena/ClashPanel.lua:586,
+# crossServerArena/CrossServerDefendPanel.lua:213, CrossServerStandToPanel.lua:314):
+# white type on the red pill.
+preset = "screen_plate"
+path = "ui/topArena/quxiao.png"
+zh = "取消"
+en = "Cancel"
+grow = 3
+halo = 4
+erase = [46, 22, 104, 54]
+text = [36, 22, 114, 54]
+fill = ["#ffffff", "#f4e8e8"]
+outline = "#4a0a10"
+stroke = 0.14
+max_size = 24
+
+[[image]]
+# Average team power label (topArena; its only Lua use, CrossServerDefendPanel.lua:103,
+# is commented out in the stock), gold type alone on the canvas.
+preset = "screen_text"
+path = "ui/topArena/averageIcon.png"
+zh = "平均战力:"
+en = "Avg. Power:"
+text = [0, 1, 200, 31]
+fill = ["#fff27a", "#ffc020"]
+outline = "#7a1a00"
+stroke = 0.14
+
+# --- fz-world requests (requests-world.md, 15-12-2026) -------------------------------
+
+[[image]]
+# REQ-world-1 (N-08): arena cooldown panel reset button (arena/CdPanel.lua:127,
+# no Lua title); the Ancient Arena's same button says Reset (f00236).
+preset = "screen_plate"
+path = "ui/arena_clearCdBtn1.png"
+zh = "重置"
+en = "Reset"
+grow = 3
+halo = 4
+erase = [24, 40, 92, 78]
+text = [14, 40, 102, 78]
+fill = ["#ffffff", "#e0f8f8"]
+outline = "#0a3a3a"
+stroke = 0.14
+max_size = 28
+
+# REQ-world-2 (T-090): Gold Trial tutorial pictures (GoldTryUI.lua:182
+# "coin_try_ui_img_"..i): the guide's green bubble on 1 and 2, the title
+# banner on 3.
+[preset.coin_try_bubble]
+group = "on-screen"
+mode = "inpaint"
+mask = "all"
+lines = 2
+fill = ["#ffffff", "#f0fff0"]
+outline = "#0a3a10"
+stroke = 0.12
+max_size = 22
+
+[[image]]
+preset = "coin_try_bubble"
+path = "ui/coin_try_ui_img_1.png"
+zh = "每次对敌人造成伤害，都能获得金币。"
+en = "Every hit on an enemy earns Gold."
+erase = [228, 62, 446, 132]
+text = [224, 60, 448, 134]
+
+[[image]]
+preset = "coin_try_bubble"
+path = "ui/coin_try_ui_img_2.png"
+zh = "今日累积伤害达到一定值，可以获得数量可观的金币哟！！"
+en = "Deal enough damage\ntoday to earn a big\npile of Gold!"
+erase = [226, 62, 440, 162]
+text = [222, 60, 444, 164]
+
+[[image]]
+preset = "screen_plate"
+path = "ui/coin_try_ui_img_3.png"
+zh = "今日推荐英雄："
+en = "Today's Featured Heroes:"
+mask = "lum"
+light = 150
+grow = 2
+halo = 3
+erase = [110, 48, 374, 96]
+text = [100, 50, 384, 94]
+fill = ["#fff6a0", "#ffb020"]
+outline = "#4a1000"
+stroke = 0.12
+max_size = 30
+
+# REQ-world-3 (T-092): the 限 (limited) badge baked into the guild chest reward
+# icons: guild_active_reward_info -> drop_group 1330000/1330100/1330200 ->
+# drop_base item 1230/1240/1250 (Rune Spirit Stones), icon = the item id.
+[preset.limited_badge]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 215
+grow = 2
+halo = 3
+lines = 1
+fill = ["#ffffff", "#fff0d0"]
+outline = "#3a1400"
+stroke = 0.14
+erase = [23, 19, 47, 43]
+text = [19, 20, 51, 44]
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1230.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1240.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1250.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+# REQ-world-5 (T-178): Events tab icon of the privilege cards
+# (WonderfulActTabRender.lua:39, icon 99999), gold type on the red band.
+preset = "screen_plate"
+path = "ui/wonderfulActivity/99999.png"
+zh = "特权"
+en = "Perks"
+mask = "all"
+erase = [58, 72, 158, 118]
+text = [50, 70, 166, 120]
+fill = ["#fff6c0", "#ffc030"]
+outline = "#5a1000"
+stroke = 0.14
+rotate = 4
