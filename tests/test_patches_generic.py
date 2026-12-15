@@ -462,3 +462,43 @@ def test_every_patched_file_compiles(patched: Path) -> None:
         proc = subprocess.run(["luajit", "-bl", str(patched / rel)], capture_output=True,
                               text=True, encoding="utf-8", errors="replace")
         assert proc.returncode == 0, (rel, proc.stderr)
+
+
+# G-6 .. G-23: per-screen fixes of the final wave (run 38a/38b rows) -------
+
+
+def test_every_generic_anchor_matches_the_english_overlay_too() -> None:
+    # Files that ship in the English overlay (localise.scripts) are patched
+    # on top of the overlay copy; data/ is gitignored, so this skips where
+    # the overlay is absent.
+    overlay = Path("data/en/assets")
+    if not overlay.is_dir():
+        pytest.skip("data/en overlay absent")
+    for p in ui_generic.PATCHES:
+        en = overlay / p.relpath
+        if en.is_file():
+            text = en.read_bytes().decode("utf-8").replace("\r\n", "\n")
+            assert text.count(p.old) == 1, p.relpath
+
+
+UI_DIR = "scripts/app/game/view/ui/"
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-6: the titles sit on their columns after creation and every tab change
+    ("top/TopRight.lua", "\tself:loaLayoutTitles();\n"),
+    ("top/TopRight.lua", "local cols, room = {0, 137, 300, 462}, {140, 140, 150, 160}"),
+    # G-7, G-8: the task text ends at x 650; the reward icons follow "Rewards:"
+    ("newtask/TaskBaseCell.lua",
+     "self.taskDesc:setDimensions(CCSize(math.max(120, 650 - self.taskDesc:getPositionX()), 58));"),
+    ("newtask/TaskBaseCell.lua", "self.rewardRender:setPosition(ccp(math.max(80, "),
+    # G-9, G-10, G-11: side tabs centred on their tabs; the tip in the list's width
+    ("newtask/NewTaskUI.lua", "28, ccp(-43, -52), CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
+    ("SignUI2.lua", "24, ccp(-24, -99), CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
+    ("SignUI2.lua", "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)"),
+])
+def test_final_wave_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    # the titles are laid out at creation and on every tab change; two log lines are scaled
+    twice = {"\tself:loaLayoutTitles();\n", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"}
+    assert _text(patched, UI_DIR + rel).count(needle) == (2 if needle in twice else 1)
+

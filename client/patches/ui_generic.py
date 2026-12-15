@@ -350,4 +350,100 @@ PATCHES: tuple[Patch, ...] = (
           "ui.TEXT_ALIGN_CENTER);",
           "createMMLabel(tempTabTxtAry[k], 28, ccp(-205 + 20,-56 + 58), CCSize(150, 42), "
           "ui.TEXT_ALIGN_CENTER);"),
+    # G-6. Leaderboard column headers (T-158 "Allian[Status]el", T-159 "Max
+    #      [Status]"). The four titles are strung one after the other by
+    #      their own width (mergerButtonItem, gap 75), which for the short
+    #      Chinese put them over the row columns, and a tab change only sets
+    #      new text; "Status" sits at a fixed x 610. Each title is centred
+    #      on its column, where the Chinese ones were (0, 137, 300, 462;
+    #      the rows' rank, name, guild and value), and scaled down to its
+    #      column's room (140, 140, 150, 160) after every text change.
+    Patch(UI + "top/TopRight.lua",
+          "\tg_tools:mergerButtonItem(self.titleArray,ccp(0,0),75);\n",
+          "\tself:loaLayoutTitles();\n"),
+    Patch(UI + "top/TopRight.lua",
+          "function TopRight:updateTitle(array_key)\n"
+          "\t--self.titleArray\n"
+          "\tlocal textAry = self.row_nav_items[array_key];\n"
+          "\tlocal i;\n"
+          "\tfor i=1,#textAry do\n"
+          "\t\tself.titleArray[i]:setString(textAry[i]);\n"
+          "\tend;\n",
+          "-- LOA private server (G-6): the column titles on their columns, see client/patches/ui_generic.py.\n"
+          "function TopRight:loaLayoutTitles()\n"
+          "\tlocal cols, room = {0, 137, 300, 462}, {140, 140, 150, 160}\n"
+          "\tfor i, t in ipairs(self.titleArray) do\n"
+          "\t\tt:setScale(1)\n"
+          "\t\tlocal w = t:getContentSize().width\n"
+          "\t\tlocal r = room[i] or room[#room]\n"
+          "\t\tt:setPosition(ccp(cols[i] or cols[#cols], 0))\n"
+          "\t\tt:setScale(w > r and r / w or 1)\n"
+          "\tend\n"
+          "end\n"
+          "\n"
+          "function TopRight:updateTitle(array_key)\n"
+          "\t--self.titleArray\n"
+          "\tlocal textAry = self.row_nav_items[array_key];\n"
+          "\tlocal i;\n"
+          "\tfor i=1,#textAry do\n"
+          "\t\tself.titleArray[i]:setString(textAry[i]);\n"
+          "\tend;\n"
+          "\tself:loaLayoutTitles();\n"),
+    # G-7. Quest and achievement rows (T-162 "Clear 10 Normal or Elite
+    #      St[2/10]", T-166 "Own 5 Her[Completed]"). The green task text
+    #      starts after the task name with no width and runs under the
+    #      yellow progress / "Completed" / "Claimable" label centred at x
+    #      740 (the button's column). It gets a box ending at x 650 and 58
+    #      high, centred on the name's line, so patch 12 wraps it onto two
+    #      lines between the name and the reward bar (its top is near y
+    #      101, the row's top near 162) and shrinks it when even two do not
+    #      fit. G-3 lays the text out again once the box is set.
+    Patch(UI + "newtask/TaskBaseCell.lua",
+          "\tself.taskDesc:setColor(g_colorManager.C3_GREEN);\n",
+          "\tself.taskDesc:setColor(g_colorManager.C3_GREEN);\n"
+          "\tself.taskDesc:setDimensions(CCSize(math.max(120, 650 - self.taskDesc:getPositionX()), 58));\n"
+          "\tself.taskDesc:setVerticalAlignment(kCCVerticalTextAlignmentCenter);\n"),
+    # G-8. Quest reward bar (T-163 "Rewar" under the first reward icon): the
+    #      icons start at a fixed x 80 of the bar, where the two-glyph 奖励：
+    #      ended; "Rewards:" is centred to end about 110. The icons now
+    #      start 8 after the label, never left of 80.
+    Patch(UI + "newtask/TaskBaseCell.lua",
+          "    self.rewardRender:setPosition(ccp(80,self.rewardTxt:getPositionY()))\n",
+          "    self.rewardRender:setPosition(ccp(math.max(80, self.rewardTxt:getPositionX() + "
+          "self.rewardTxt:getContentSize().width / 2 + 8),self.rewardTxt:getPositionY()))\n"),
+    # G-9. Quests side tabs (T-164): G-1 turns "Achievements" in its 35 x
+    #      100 box, but the turned text starts at the box's top, which sat
+    #      about 45 above the tab's centre and under the tab's red count
+    #      badge (run 38b `quests`). The box is centred on the tab (y -52,
+    #      17 left, inside the tab image) with the text centred along it, 90
+    #      long so it stays below the badge.
+    Patch(UI + "newtask/NewTaskUI.lua",
+          "local tabTfd1 = g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 28, ccp(-26, -8), "
+          "CCSize(35, 100), ui.TEXT_ALIGN_LEFT);",
+          "local tabTfd1 = g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 28, ccp(-43, -52), "
+          "CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
+    # G-10. Sign-in side tabs (T-168, T-170 "Daily Check-inSupreme
+    #       Check-in" as one line). The 200-long boxes are longer than the
+    #       tabs (170 apart, about 150 tall), the turned text starts at the
+    #       box top, about 70 above the tab's centre, and so ran into the
+    #       next tab's label. Each box is now 140 long, centred on its tab
+    #       (run 38b `signin`: the tab centre is about y -99 here) with the
+    #       text centred along it, and 50 thick, so G-1 sets "Daily /
+    #       Check-in" and "Supreme / Check-in" on two lines (about 0.76 of
+    #       24) rather than one line at about half the size.
+    Patch(UI + "SignUI2.lua",
+          "local tabTfd1 = g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24, ccp(-26, -30), "
+          "CCSize(35, 200), ui.TEXT_ALIGN_LEFT);",
+          "local tabTfd1 = g_cocoGUI_creator:createMMLabel(tempTabTxtAry[k], 24, ccp(-24, -99), "
+          "CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
+    # G-11. Supreme sign-in tip (T-171): h00018 is one unbounded line at 24
+    #       (about 1,016 wide) centred 50 under the reward list, so it ran
+    #       past both panel edges and its lower half off the screen. One
+    #       line in the list's width (patch 12 shrinks it to fit), centred
+    #       vertically 40 under the list.
+    Patch(UI + "SignUI2.lua",
+          "    local VIPtxt = g_cocoGUI_creator:createMMLabel(VIPstr, 24, ccp(VIPtxtPosX,-50))\n",
+          "    local VIPtxt = g_cocoGUI_creator:createMMLabel(VIPstr, 24, ccp(VIPtxtPosX,-40), "
+          "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)\n"
+          "    VIPtxt:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"),
 )
