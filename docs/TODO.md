@@ -67,26 +67,37 @@ Traceback 0. Register, frames and contact sheet: `C:/tmp/loa-run38b/` (`register
 `register-table.md`, `newproblems.txt`). Run 38a's 154 medium/low rows were not re-tested.
 None of these blocks play.
 
-- [ ] **Still (17):** T-094 Hero Trial card titles (Chinese image), T-095 Hero Trial "Opens ..." lines
-      overlap, T-118 peak "Prev/ious/Team" mid-word split, T-128 guild member menu "Dungeon Cle|Angel
-      Trial", T-140 Mercenary Camp "派出佣兵", T-143 guild mercenary name lines overlap, T-149 Academy
-      research texts split mid-word, T-154 mail subjects split mid-word, T-158 ranking headers "Alliance
-      Level"/"Status" overlap, T-162 quest text under the progress count, T-170 sign-in side tabs on one
-      line, T-174 VIP Weekly price over "Original Price:", T-175 Assistant checkboxes over the names,
-      T-186 Card Master side tabs split inside words, T-187 Card Master list rows overflow, T-203
-      profile menu "声音设置"/"推送设置"/"礼包兑换", T-208 push-settings labels under the toggles.
-- [ ] **Partly (20):** T-003 (rune window), T-017, T-027, T-049, T-111, T-132, T-134, T-136, T-137,
-      T-150, T-159, T-161, T-163, T-166, T-189, T-198, T-219 ("战士战力加成:"), T-228, T-242, T-246
-      ("我方"/"敌方" tabs, no overall result line). What is left of each: `register-table.md`.
-- [ ] **New in run 38b:** N-02 Merchant sign over the Card Master button (VIP 16 city), N-04
-      "Astral Hunter+3" cut under the window X in Breakthrough, N-07 three-line angel skill name under
-      "Lv1", N-08 arena cooldown "重置" and "Cooldow", N-09 ancient-arena cooldown line under the first
-      card (medium); N-01 summon button titles wrap, N-03 stored hero EXP above need until the next
-      grant, N-05 play.ps1 ignores a piped YES, N-06 second start of the day overwrites the console
-      log, N-10 guide replay after `pm clear` sends refused 5_2041 ids, N-11 ancient-arena best-rank
-      popup says "sent by mail" but the coins are paid at once (low).
-- [ ] Open from the audit: patch 12 measures text narrower than the engine draws it (T-141, T-154);
-      angel display power is not refreshed on xp-only level-ups.
+- [x] **Closed by the fz wave (15-12-2026, branch `fz-final`, five packages heroes / world / generic /
+      text / server in three rounds, 350 patches, 486 English images).** All 17 Still, 20 Partly and
+      N-01..N-11 rows above, the "untested" medium/low rows of 38a that the packages owned, and the two
+      open audit items (patch 12 now redraws a label whose size alone changed and measures lines as the
+      engine spaces them; angel power is pushed on xp level-ups) were fixed or closed with a reason.
+      Acceptance: run 39 (`C:/tmp/loa-run39/`, 92/107 PASS, 0 regressions of 38b's fixes) -> round 2 ->
+      run 40 (`C:/tmp/loa-run40/`, 0 FAIL) -> round 3 -> run 41 (`C:/tmp/loa-run41/`, 12/12 round-3
+      fixes PASS, one regression N41-04 fixed in 9279953) -> run 42 (peak tab + mail subject).
+      Full suite on round 3: 3629 passed, 35 skipped. Request / round files: `C:/tmp/loa-fix-final/`.
+- Closed with a reason, not changed: s60 x10 sweep button (stock VIP tip); mailbox 2-of-4 rows (built
+  one per frame by the stock); merchant device flags and 5_2020; "Requires VIP 0" on nobility train
+  slots (stock `train_info` vip_need 0 = no VIP need); "R/A/N/K/S" vertical title (f00203, deliberate).
+- Owner decisions taken in the wave (say if you want them otherwise): peak auto sign-up from VIP 16
+  (game table; the rules text says VIP 6), with the previous edition's line-up; patch 51 two-line
+  button titles at 0.65 of the plate (~15 pt); Launch Fund line kept short so Buy stays on screen;
+  power values above 10,000 read "112.7K", angel ranking above 10M "12.3M".
+- [ ] **Left after run 41 (first-seen screens, low/medium, none blocks play):**
+      N41-01 Guild Vault > Hidden Village > Rank: four side tabs in Chinese (个人单次积分 / 个人累计积分 /
+      公会最高进度 / 公会); N41-02 same board: right column headers and "X400"/"X1200" past the panel,
+      tab 4 "Position" column empty; N41-03 tab 3 footer "Chapter 1:0%" into "Rank: 1"; N41-05 first
+      Angels open from the city keeps the city currency bar on top ("Collected 3/30" over the clock);
+      N41-06 new-character intro: two speech bubbles overlap (maybe stock timing); N42-02 peak Upper /
+      Lower Bracket views: the clock over the right end of "Finals", a magnifier on the Division
+      Champion trophy.
+      Frames: `C:/tmp/loa-run41/frames/` (`g-vrank*`, `intro-bubbles`), `C:/tmp/loa-run42/frames/peak-upper.jpg`.
+- [ ] Not reached by any run yet: cross-server report tabs and red-envelope tabs (Showdown unlocks at
+      Lv 75), celestial merchant shop, T-045 Aura, T-046 Advance, T-233 First Top-Up, a bag item with
+      "Use Repeatedly", a train slot locked at Knight 1-Star, the 7-digit Midas Touch amount.
+- [ ] Device theory to confirm: the Academy donation error (N39-02) went away with X-13 (JIT off for
+      the stock 5_2462 listener, no `t[k] or {}` + insert). If it ever comes back, the JIT theory is
+      wrong — `client-errors.log` is the place to look, logcat does not show it.
 
 ## Next — in order
 
