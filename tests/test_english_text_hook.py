@@ -211,3 +211,25 @@ end
     )
     # 20: three lines take 80 > 75; 19: "aaaa bbbb" is 85.5 <= 86, two lines 47.5
     assert out == "19 aaaa bbbb\ncccc"
+
+
+def test_a_one_line_box_whose_text_does_not_fit_even_at_the_minimum_breaks_on_spaces():
+    # run 39 `g-merit-tip`: a 75-character tip in a 388 x 46 box is one line
+    # at the minimum size 12 and still wider than the box, so the engine broke
+    # it inside words ("a/nd"); patch 12 now breaks it on spaces itself.
+    out = run(
+        'local l = CCLabelTTF:create("aaaa bbbb cccc dddd eeee ffff", "f", 40, {width = 100, height = 40})\n'
+        "io.write(l.fs, ' ', l.text)"
+    )
+    # one line at 40 is 580 wide; floor(40 * 86 / 580) = 5 -> the minimum 12:
+    # 174 > 86 -> wrapped within 86 at 12 (6 px a character, 14 characters)
+    assert out == "12 aaaa bbbb cccc\ndddd eeee ffff"
+
+
+def test_a_one_line_box_that_fits_at_a_smaller_size_stays_one_line():
+    out = run(
+        'local l = CCLabelTTF:create("aaaa bbbb", "f", 40, {width = 200, height = 40})\n'
+        "io.write(l.fs, ' ', l.text)"
+    )
+    # 180 at 40 onto 172 -> floor(40 * 172 / 180) = 38, one line
+    assert out == "38 aaaa bbbb"

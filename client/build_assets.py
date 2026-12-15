@@ -179,6 +179,12 @@ do
         if maxh and maxh > 0 and maxh < 1.8 * lineHeight(font, s) and not text:find("\n") then
             local w = width(text, font, s)
             if w > limit then s = math.max(MIN_SIZE, math.floor(s * limit / w)) end
+            -- Still too wide at the minimum size: the engine would break the
+            -- line anywhere ("a|nd", run 39 g-merit-tip), so break it on
+            -- spaces here.
+            if s == MIN_SIZE and width(text, font, s) > limit then
+                return (wrap(text, font, s, limit)), s
+            end
             return text, s
         end
         local longest = 0
