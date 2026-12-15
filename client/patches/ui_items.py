@@ -415,4 +415,56 @@ PATCHES: tuple[Patch, ...] = (
           '\tlocal txt_free_tip = g_cocoGUI_creator:add_txt_mm(26,g_lan:getTxt("z00511"), x, y, '
           "self.bg, cc.size(230, 0), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)"
           " -- LOA private server (I-21)\n"),
+    # I-22 (T-040). Train, a hero or angel in training: "Lv60  Training"
+    #     plus an animated ".", "..", "..." is one unbounded 22-point line
+    #     centred on a card about 190 wide; at "..." it ran past the card's
+    #     edge. The line is scaled to at most 180 wide as drawn (2 of stroke
+    #     per glyph), measured with "..." whichever dot count is showing, so
+    #     the size holds still while the dots move: when it is built and
+    #     after each of the three places that set it.
+    Patch(TRAIN_CELL,
+          "function TrainCell:training()\n",
+          "-- LOA private server (I-22): the training line fits the card, see client/patches/ui_items.py.\n"
+          "local loaLevelW = {}\n"
+          "function TrainCell:loaFitLevel()\n"
+          "\tlocal l = self.levelLable\n"
+          "\tif l == nil then return end\n"
+          "\tpcall(function()\n"
+          "\t\tlocal s = (l:getString():gsub(\"%.+$\", \"\")) .. \"...\"\n"
+          "\t\tlocal w = loaLevelW[s]\n"
+          "\t\tif w == nil then\n"
+          "\t\t\tw = CCLabelTTF:create(s, DEFAULT_TEXT_FONT, 22):getContentSize().width + 2 * #s\n"
+          "\t\t\tloaLevelW[s] = w\n"
+          "\t\tend\n"
+          "\t\tl:setScale(w > 180 and 180 / w or 1)\n"
+          "\tend)\n"
+          "end\n"
+          "\n"
+          "function TrainCell:training()\n"),
+    Patch(TRAIN_CELL,
+          "\t\t\tself.levelLable = tf2;\n"
+          "\t\t\tself:startScheduler(1);\n",
+          "\t\t\tself.levelLable = tf2;\n"
+          "\t\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\t\tself:startScheduler(1);\n"),
+    Patch(TRAIN_CELL,
+          "\t\t\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\t\t\tself:startScheduler(1);\n",
+          "\t\t\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\t\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\t\t\tself:startScheduler(1);\n"),
+    Patch(TRAIN_CELL,
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\n"
+          "\t\tself:updateRebirthInfo()\n",
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\n"
+          "\t\tself:updateRebirthInfo()\n"),
+    Patch(TRAIN_CELL,
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself.lableIndex = self.lableIndex +1\n",
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\tself.lableIndex = self.lableIndex +1\n"),
 )

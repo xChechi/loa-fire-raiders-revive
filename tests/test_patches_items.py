@@ -392,3 +392,35 @@ def test_i21_free_draw_tip_wraps_to_two_lines_at_full_size(assets: Path) -> None
     fs, lines, widest = fit_case("First Draw Free Today", 26, 230, 0)
     # at the stock size, on two lines, both well inside the parchment
     assert (fs, lines) == (26, 2) and widest * 1.15 <= 260
+
+
+def test_i22_training_line_holds_one_size_inside_the_card(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+DEFAULT_TEXT_FONT = "msyh.ttf"
+PROBES = 0
+-- 0.5 x size per byte, as the fit harness
+CCLabelTTF = {{create = function(_, s, font, fs) PROBES = PROBES + 1
+    return {{getContentSize = function() return {{width = #s * fs * 0.5}} end}} end}}
+g_lan = {{getTxt = function(_, k) return ({{m00330 = "  Training "}})[k] or k end}}
+local Cell = loadfile("{lua_path(assets / ui_items.TRAIN_CELL)}")()
+local label = {{text = "", sc = 1}}
+function label:setText(t) self.text = t end
+function label:getString() return self.text end
+function label:setScale(k) self.sc = k end
+local o = setmetatable({{type = 4, levelLable = label, curLevel = 60, lableIndex = 1,
+    lableStr = {{".", "..", "..."}}}}, {{__index = Cell}})
+for _ = 1, 4 do
+    o:training()
+    io.write(string.format("%s|%.4f; ", label.text, label.sc))
+end
+io.write(PROBES)
+""")
+    *ticks, probes = out.split("; ")
+    texts = [t.split("|")[0] for t in ticks]
+    scales = {t.split("|")[1] for t in ticks}
+    assert texts == ["Lv60  Training .", "Lv60  Training ..", "Lv60  Training ...",
+                     "Lv60  Training ."]
+    # "Lv60  Training ..." is 18 bytes: 18 x 11 + 36 = 234 drawn, scaled to 180
+    # on every tick, whatever the dot count; one probe for the whole loop
+    assert scales == {f"{180 / 234:.4f}"} and probes == "1"
