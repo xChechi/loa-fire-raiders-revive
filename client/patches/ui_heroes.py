@@ -37,6 +37,7 @@ GROWTH_LIST = UI + "heroGrowth/HeroGrowthListView.lua"
 GODHEAD_CELL = UI + "godhead/GodHeadHeroCell.lua"
 PET_INFO = UI + "petGrowth/PetInfoPanel.lua"
 RUNE_HERO_CELL = UI + "rune/HeroCell.lua"
+SOUL_FUNC_PATH = UI + "roleUI/roleLeft/roleEquip/RoleEquipGetSoulPathPanel2.lua"
 
 # h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
 # word loses its final "s"; the Chinese has none, so it is unchanged.
@@ -591,4 +592,34 @@ PATCHES: tuple[Patch, ...] = (
             "offsetPos = ccp(10,0)},\n")
       # the guide sentence (showInfoDes) and a player record (getShowContent)
       for ind, name, fs in (("      ", "data.hero_name", 28), ("\t    ", "name", 24))],
+    # H-35 (T-029, reopened: run 38a's source guess was the stage rows, which
+    #     H-19 fixed, but the clipped "Cross-Server Showdo(wn)" is the
+    #     function card of the Mystic Soulstone tab). RoleEquipGetSoulPathPanel2:
+    #     the card (roleUISoulGetPlayBg1, 349 wide, centred at 210.5, so x 36
+    #     to 385) has its icon from x 64 to 184; the function name and the
+    #     "Tap to enter" / "75 Lv. to Unlock" line under it are unbounded
+    #     24-point lines centred at x 290, and both ran past the card and
+    #     under the side tab (run 38b hero-plus). Each is centred at 284,
+    #     between the icon and the card's right end (192 to 376), and scaled,
+    #     stroke included, to at most 172.
+    *[Patch(SOUL_FUNC_PATH, old, old + f"{ind}local loaW = {lbl}:getContentSize().width + 2 * "
+            f"#{lbl}:getString(); {lbl}:setPositionX(284); "
+            f"{lbl}:setScale(loaW > 172 and 172 / loaW or 1) -- LOA private server (H-35)\n")
+      for ind, lbl, old in (
+          ("    ", "playerName",
+           "    playerName:setColor(g_colorManager.C3_ORANGE);\n    self:addChild(playerName);\n"),
+          ("        ", "getInTfd",
+           "        getInTfd:setColor(g_colorManager.C3_GREEN);\n        self:addChild(getInTfd);\n"),
+          ("        ", "opeLvTfd", "        self:addChild(opeLvTfd);\n"))],
+    # H-36 (T-031, reopened). RoleGetSoulLevPathPanel (the inner panel of the
+    #     Soul Stone tab): the item name starts at x 140 (anchor bottom-left)
+    #     with no box, and the inner background ends at x 387; "Soul Stone
+    #     (Astral Hunter)" ran under the side tab ("Soul Stone (Astral Hun",
+    #     run 38b hero-plus2). Scaled, stroke included, to at most 236 on
+    #     each update. H-18 fixed the same name in the two outer panels.
+    Patch(UI + "roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua",
+          "    self.nameTfd:setString(itemVo.name);\n",
+          "    self.nameTfd:setString(itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #itemVo.name; "
+          "self.nameTfd:setScale(loaW > 236 and 236 / loaW or 1) -- LOA private server (H-36)\n"),
 )

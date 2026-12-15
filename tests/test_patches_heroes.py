@@ -443,3 +443,22 @@ end
     widths = [float(v) for v in out.split()]
     # drawn widths, stroke included: 6 free on each side of the 115 cell
     assert widths[0] <= 103.01 and widths[1] <= 103.01 and widths[2] < 103
+
+
+def test_h35_h36_soul_source_names_fit_their_card_and_panel(assets: Path) -> None:
+    card = patched(assets, ui_heroes.SOUL_FUNC_PATH)
+    for lbl in ("playerName", "getInTfd", "opeLvTfd"):
+        assert (f"{lbl}:setPositionX(284); {lbl}:setScale(loaW > 172 and 172 / loaW or 1)") in card
+    inner = patched(assets, ui_heroes.UI + "roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua")
+    assert "self.nameTfd:setScale(loaW > 236 and 236 / loaW or 1)" in inner
+    out = run_lua(LABEL + """
+for _, t in ipairs({"Cross-Server Showdown", "75 Lv. to Unlock", "Arena"}) do
+    local playerName = newLabel(t, 24)
+""" + ui_heroes.PATCHES[-4].new.split("self:addChild(playerName);\n")[1] + """
+    local a, b = edges(playerName)
+    io.write(string.format("%.2f %.2f;", a - 2 * #t * playerName.sc / 2, b + 2 * #t * playerName.sc / 2))
+end
+""")
+    for case in out.strip(";").split(";"):
+        left, right = (float(v) for v in case.split())
+        assert left >= 192 - 0.01 and right <= 376 + 0.01   # between the icon and the card's end
