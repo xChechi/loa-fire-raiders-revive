@@ -192,7 +192,7 @@ def test_h18_both_soulstone_panels_keep_their_lines_inside_the_background(assets
     for rel, key in ((ui_heroes.SOUL_TIP, "f00411"), (ui_heroes.BEST_SOUL, "f00410")):
         text = patched(assets, rel)
         assert (f'createMMLabel(g_lan:getTxt("{key}"), 22, '
-                "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));") in text
+                "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));") in text
         assert text.count("self.nameTfd:setScale(w > 255 and 255 / w or 1)") == 2
 
 
@@ -230,17 +230,23 @@ local function row(stageY)
     o.loaStageTfd:setAnchorPoint({{x = 1, y = 0}})
     o.loaStageTfd:setPosition(155, stageY)
     R.init(o, {{stageVo = {{entry = 1, unlock_level = 1, maxcount = 0}}}}, 1)
-    local _, statusRight = edges(STATUS)
-    local chapterLeft = edges(o.loaStageTfd)
-    io.write(string.format("%.0f %.0f %s; ", statusRight, chapterLeft, STATUS.text))
+    local statusLeft, statusRight = edges(STATUS)
+    local chapterLeft, chapterRight = edges(o.loaStageTfd)
+    io.write(string.format("%.2f %.2f %.2f %.2f %.4f %s; ", statusLeft, statusRight, chapterLeft,
+        chapterRight, STATUS.sc, STATUS.text))
 end
 row(-35)   -- chapter on the status line (type 2)
 row(4)     -- chapter on the name line: stock centring kept
 """)
     first, second = out.split("; ")[:2]
-    status_right, chapter_left = (float(v) for v in first.split()[:2])
-    assert status_right <= chapter_left - 8
-    assert second.split()[0] == "142"  # centred at 21, 242 wide: stock place
+    s_left, s_right, c_left, c_right, k = (float(v) for v in first.split()[:5])
+    # clear of the chapter picture (x -157 to -31), one scale for both texts,
+    # an 8 gap (scaled) between them, the line ending at 155
+    assert s_left == -25 and c_right == 155
+    assert s_right + 8 * k <= c_left + 1e-6
+    # drawn widths (stroke counted) plus the gap fill exactly 180
+    assert abs(k - 180 / (22 * 11 + 44 + 8 + 10 * 11 + 20)) < 1e-4
+    assert second.split()[1] == "142.00"  # centred at 21, 242 wide: stock place
 
 
 def test_h26_one_rebirth_is_singular(assets: Path) -> None:
@@ -309,3 +315,150 @@ def test_h28_h29_labels_are_scaled_to_their_room(assets: Path) -> None:
     cell = patched(assets, ui_heroes.GODHEAD_CELL)
     assert "name:setScale(w > 140 and 140 / w or 1)" in cell
     assert "label:setScale(w > 370 and 370 / w or 1)" in cell
+
+
+def test_h31_rune_select_hero_name_clears_the_class_badge(assets: Path) -> None:
+    text = patched(assets, ui_heroes.RUNE_HERO_CELL)
+    line = "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
+    fit = ("    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
+           "name:setScale(loaW > 136 and 136 / loaW or 1)")
+    assert text.index(line) < text.index(fit) < text.index("    name:setColor(color);")
+    out = run_lua(LABEL + """
+for _, t in ipairs({"Mage+3", "Dark Ringwraith+3"}) do
+    local name, tempHeroName = newLabel(t, 22), t
+""" + fit + """
+    local a, b = edges(name)
+    io.write(string.format("%.1f %.1f; ", (b - a) + 2 * #t * name.sc, 30 - (b - a) / 2))
+end
+""")
+    short, long = ([float(v) for v in c.split()] for c in out.split("; ")[:2])
+    assert short[0] < 136                 # a short name keeps its size
+    assert abs(long[0] - 136) < 1e-6      # drawn width, stroke included
+    assert long[1] >= 30 - 68             # starts 5 after the badge (73 left of centre)
+
+
+def test_h32_breakthrough_hero_name_fits_its_plate(assets: Path) -> None:
+    text = patched(assets, ui_heroes.BREAK)
+    assert ("\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, "
+            "math.floor(28 * 190 / loaW))) end\n") in text
+    # after the name is set, before the bounce animation can run
+    assert (text.index("\t\tself.heroName:setString(tempHeroName)")
+            < text.index("\t\tself.heroName:setFontSize(28)\n")
+            < text.index("\t\tif isShowAni then"))
+
+
+def test_h33_growth_bonus_rows_end_inside_the_cell(assets: Path) -> None:
+    out = run_lua(LABEL + f"""
+function LBL:setFontSize(s) self.size = s end
+g_tools = {{rateToPercent = function(_, v) return string.format("%.1f%%", v * 100) end}}
+g_cocoGUI_creator = {{createMMLabel = function(_, t, s, pos)
+    local l = newLabel(t, s); if pos then l:setPosition(pos) end; return l end}}
+local Item = loadfile("{lua_path(assets / ui_heroes.BREAK_ITEM)}")()
+local function row(name, value, add, later)
+    local o = setmetatable({{addNode = noop, ignoreContentAdaptWithSize = noop, setSize = noop}},
+                           {{__index = Item}})
+    o:init({{attrName = name, value = value, addValue = add}})
+    if later then o:updateValue(later) end
+    local nl, nr = edges(o.attrNameTfd)
+    local vl, vr = edges(o.attrTfd)
+    local al, ar = edges(o.attrTfd1)
+    io.write(string.format("%.1f %.1f %.1f %.1f %.1f %d %s; ", nr, vl, vr, al, ar, o.attrNameTfd.size,
+        tostring(o.attrPos2.x == o.attrTfd1.x and o.attrPos1.x == o.attrTfd.x)))
+end
+row("HP:", 0, 0.1)                       -- short: stock size 20
+row("Resistance:", 0, 0.1)               -- 11 + 4 + 4 bytes at 20 = 190 + 13 > 205
+row("Agility:", 0, 0.1, {{attrName = "Agility:", value = 0.3, addValue = 0.1}})
+""")
+    for case in out.split("; ")[:3]:
+        nr, vl, vr, al, ar, _size, pos = case.split()
+        assert float(nr) + 8 == float(vl) and float(vr) + 5 == float(al)
+        assert float(ar) <= 205
+        assert pos == "true"
+    sizes = [int(c.split()[5]) for c in out.split("; ")[:3]]
+    assert sizes[0] == 20 and sizes[1] < 20
+
+
+def test_h34_hero_name_and_break_through_words_have_a_gap(assets: Path) -> None:
+    out = run_lua(f"""
+g_colorManager = setmetatable({{}}, {{__index = function() return 0 end}})
+g_lan = {{getTxt = function(_, k) return ({{h12010 = "Player", h12011 = "Costs Breakthrough Stone*",
+    h12012 = ", will", h12013 = "Break Through To", h12007 = "Guide"}})[k] or k end}}
+g_dataManager = {{getTableData = function() return {{{{name = "Astral Hunter"}}}} end}}
+-- createContentNode: a run, then a space where offsetPos.x leaves a gap
+g_gameUI_Tools = {{createContentNode = function(_, tab)
+    local s = ""
+    for _, v in ipairs(tab) do s = s .. v.text .. ((v.offsetPos and v.offsetPos.x > 0) and " " or "") end
+    io.write(s, "|")
+    return {{setPosition = noop, setScale = noop}}, 0
+end}}
+local P = loadfile("{lua_path(assets / ui_heroes.BREAK_GUIDE)}")()
+local o = setmetatable({{rootNode = {{addChild = noop}}}}, {{__index = P}})
+P.getShowContent(o, {{entry = 1, nickname = "Bob", stone_amount = 105, breakthrough_level = 1}})
+P.showInfoDes(o, {{max_stone = 105, hero_name = "Astral Hunter", break_level = 1}})
+""")
+    record, guide = out.split("|")[:2]
+    assert "Astral Hunter Break Through To + 1" in record
+    assert "Astral Hunter Break Through To + 1" in guide
+
+
+@pytest.mark.parametrize("text", ["(Hero 6-Star Upgrade Materials)",
+                                  "(Hero 1-Star to 5-Star Upgrade Materials)"])
+def test_h18_materials_line_wraps_on_spaces_in_its_box(text: str) -> None:
+    from tests.test_patches_items import fit_case
+    fs, lines, widest = fit_case(text, 22, 225, 56)
+    # a two-line box: patch 12 breaks on spaces within 0.86 of the width,
+    # so the engine has nothing left to break mid-word
+    assert lines == 2 and widest <= 0.86 * 225 + 1 and fs >= 13
+    assert lines * fs * 1.375 <= 56 + 1
+
+
+def test_h16_ascension_note_wraps_and_fits_above_the_screen_edge(assets: Path) -> None:
+    from tests.test_patches_items import fit_case
+    text = patched(assets, ui_heroes.ASCEND)
+    assert "cc.size(900, 0),kCCTextAlignmentCenter)\n" in text
+    assert "bottomLabel:setScale(loaH > 44 and 44 / loaH or 1)" in text
+    # no height: patch 12 wraps on spaces at 20, the scale then fits 44
+    fs, lines, widest = fit_case("Get Ascension Stones from Mystic Divination, Arena points and "
+                                 "the Arena and Points Match Shops", 20, 900, 0)
+    assert (fs, lines) == (20, 2) and widest <= 0.86 * 900
+    scale = min(1, 44 / (lines * fs * 1.375))
+    assert scale * fs >= 15       # about 16 as drawn
+
+
+def test_h24_h25_divine_soul_button_and_captions(assets: Path) -> None:
+    assert "\tbtnPanel:setPosition(ccp(290,105))\n" in patched(assets, ui_heroes.PRAY)
+    fit = ("local loaW = self.soul_name:getContentSize().width + 2 * #name; "
+           "self.soul_name:setScale(loaW > self.cellSize.width - 12 and "
+           "(self.cellSize.width - 12) / loaW or 1)")
+    assert fit in patched(assets, ui_heroes.SOUL_ITEM)
+    out = run_lua(LABEL + """
+local self = {cellSize = {width = 115, height = 115}}
+for _, name in ipairs({"EXP Pool", "M.DEF Soul", "Hit"}) do
+    self.soul_name = newLabel(name, 24)
+""" + fit + """
+    local a, b = edges(self.soul_name)
+    io.write(string.format("%.2f ", (b - a) + 2 * #name * self.soul_name.sc))
+end
+""")
+    widths = [float(v) for v in out.split()]
+    # drawn widths, stroke included: 6 free on each side of the 115 cell
+    assert widths[0] <= 103.01 and widths[1] <= 103.01 and widths[2] < 103
+
+
+def test_h35_h36_soul_source_names_fit_their_card_and_panel(assets: Path) -> None:
+    card = patched(assets, ui_heroes.SOUL_FUNC_PATH)
+    for lbl in ("playerName", "getInTfd", "opeLvTfd"):
+        assert (f"{lbl}:setPositionX(284); {lbl}:setScale(loaW > 172 and 172 / loaW or 1)") in card
+    inner = patched(assets, ui_heroes.UI + "roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua")
+    assert "self.nameTfd:setScale(loaW > 236 and 236 / loaW or 1)" in inner
+    out = run_lua(LABEL + """
+for _, t in ipairs({"Cross-Server Showdown", "75 Lv. to Unlock", "Arena"}) do
+    local playerName = newLabel(t, 24)
+""" + ui_heroes.PATCHES[-4].new.split("self:addChild(playerName);\n")[1] + """
+    local a, b = edges(playerName)
+    io.write(string.format("%.2f %.2f;", a - 2 * #t * playerName.sc / 2, b + 2 * #t * playerName.sc / 2))
+end
+""")
+    for case in out.strip(";").split(";"):
+        left, right = (float(v) for v in case.split())
+        assert left >= 192 - 0.01 and right <= 376 + 0.01   # between the icon and the card's end

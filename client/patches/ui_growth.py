@@ -9,6 +9,10 @@ Rows of these screens fixed elsewhere: T-202, T-225..T-228 and the T-231 cost
 row (ui_heroes), T-214..T-217 and T-221 (ui_items), the images (images.toml)
 and T-230's button wording (localise/write.py). T-222's tab titles are
 MMSButton titles, which patch 51 fits to the 178-wide tab.
+
+The final fix wave (15-12-2026) adds the Guild Academy research screens
+(T-149, T-150) and the Angel Assistant list (T-175) here, the other two
+"grow your account" screens of the row list this module's owner was given.
 """
 
 from __future__ import annotations
@@ -21,6 +25,9 @@ STAR_LIST = UI + "heroStar/HeroStarListView.lua"
 MEDAL_INFO = UI + "protect/MedalInfoView.lua"
 MEDAL_NUMBERS = UI + "protect/NumericInfoPanel.lua"
 ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
+ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
+RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
+ASSIST_CELL = UI + "assistant/FunctionCell.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -167,6 +174,134 @@ end
 
 '''
 
+# X-7 (T-150 remainder). Guild > Academy, the building panel (labelBg, 260 x
+# 280, origin bottom-left): W-15 (ui_world) gave the white description and
+# the orange tips each a 244 x 130 box, but in run 38b both were cut by
+# their box (the engine's lines are taller than patch 12's measure, and a
+# box clips what overflows it) and the description's top lines sat under
+# the building's name banner, which covers the panel down to about y 238.
+# In English each text loses its box height (244 wide, no height), so patch
+# 12 wraps it on spaces at the stock 22 and nothing is clipped, loses the
+# description's leading indent, and the block as drawn is scaled to its
+# room and centred there: the description 128 to 232, the tips 6 to 122.
+_ACADEMY_TEXTS = r'''    -- LOA private server (X-7): the two texts fit their room, see client/patches/ui_growth.py.
+    pcall(function()
+        local key = "ad0_"..techs[1].building
+        for _, p in ipairs({{self.labelDesc, key.."_desc", 128, 232}, {self.labelTip, key.."_tips", 6, 122}}) do
+            local l, t = p[1], g_lan:getTxt(p[2])
+            if type(t) == "string" and t ~= "" and not t:find("[\227-\233]") then
+                l:setDimensions(cc.size(244, 0))
+                l:setString((t:gsub("^%s+", "")))
+                local h, room = l:getContentSize().height, p[4] - p[3]
+                l:setScale(h > room and room / h or 1)
+                l:setPositionY((p[3] + p[4]) / 2)
+            end
+        end
+    end)
+'''
+
+# X-8 (T-149). Guild > Academy, the research cards (SociatyResearchDonateBox,
+# 233 x 492, the next card 10 after it): the current- and next-level effect
+# texts are CCSRichText boxes 200 x 200 at x 19, top 309 and 200, which the
+# engine breaks after any character ("EXP g|iven", "speeding u" cut at the
+# card's edge), and the current text ran down over "Next Level:" (y 206).
+# In English the rich text's own runs (<text value=".." color=".."/>) are
+# laid out word by word instead, each word a label in its run's colour with
+# the card's dark stroke, wrapped at spaces within 186 (x 19 to 205), at 22,
+# one size smaller at a time (14 at least) until the block fits its room:
+# the current text from y 305 down to 221 (above "Next Level:"), the next
+# one from 194 down to 94 (above the Contribute button). The rich text stays
+# hidden; the words are rebuilt on every setData.
+_RICH_FLOW = r'''-- LOA private server (X-8): research effect texts wrap on spaces, see client/patches/ui_growth.py.
+local function loaFlowRich(parent, xml, top, maxH)
+    local runs, all = {}, ""
+    for attrs in xml:gmatch("<text(.-)/>") do
+        local v = attrs:match('value="(.-)"')
+        if v then
+            v = v:gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
+            runs[#runs + 1] = {v, tonumber(attrs:match('color="(%d+)"')) or 16777215}
+            all = all .. v
+        end
+    end
+    if #runs == 0 or all:find("[\227-\233]") then return nil end
+    -- each word with its colour and whether a space comes before it
+    local words, spaceBefore = {}, false
+    for _, r in ipairs(runs) do
+        local first = true
+        for sp, w in r[1]:gmatch("(%s*)(%S+)") do
+            words[#words + 1] = {w, r[2], sp ~= "" or (first and spaceBefore)}
+            first = false
+        end
+        if r[1]:find("%s$") then spaceBefore = true elseif r[1]:find("%S") then spaceBefore = false end
+    end
+    local function width(s, size)
+        return CCLabelTTF:create(s, DEFAULT_TEXT_FONT, size):getContentSize().width + 2 * #s
+    end
+    local function layout(size)
+        local space = width("a a", size) - width("aa", size)
+        local lh = CCLabelTTF:create("Ag", DEFAULT_TEXT_FONT, size):getContentSize().height
+        local x, line, at = 0, 0, {}
+        for i, w in ipairs(words) do
+            local ww = width(w[1], size)
+            local gap = (w[3] and x > 0) and space or 0
+            if gap > 0 and x + gap + ww > 186 then line, x, gap = line + 1, 0, 0 end
+            at[i] = {x + gap, line}
+            x = x + gap + ww
+        end
+        return (line + 1) * lh, at, lh
+    end
+    local size = 22
+    local h, at, lh = layout(size)
+    while h > maxH and size > 14 do
+        size = size - 1
+        h, at, lh = layout(size)
+    end
+    local node = display.newNode()
+    for i, w in ipairs(words) do
+        local l = CCLabelTTF:create(w[1], DEFAULT_TEXT_FONT, size)
+        l:enableStrokeEx(ccc3(0x34, 0x20, 0x12), 2)
+        local c = w[2]
+        l:setColor(ccc3(math.floor(c / 65536) % 256, math.floor(c / 256) % 256, c % 256))
+        l:setAnchorPoint(ccp(0, 1))
+        l:setPosition(ccp(19 + at[i][1], top - at[i][2] * lh))
+        node:addChild(l)
+    end
+    parent:addNode(node)
+    return node
+end
+
+local function loaDropNode(parent, node)
+    if node == nil then return end
+    pcall(function()
+        if parent.removeNode then parent:removeNode(node) else node:removeFromParent() end
+    end)
+end
+
+'''
+
+# X-8 (T-149), the research name on its banner: it starts at x 120 of the
+# card (after the icon) as one unbounded 22-point line, and the next card
+# covered what passed the card's edge ("EXP Bonu|s", "Assault Po|wer"); the
+# room is 94. An English name that fits stays as it is; one that fits at 0.7
+# or more is scaled onto its line; a longer one wraps on spaces in a box 108
+# wide (patch 12) and the block is scaled to the banner's 42 height.
+_RESEARCH_TITLE = r'''    pcall(function() -- LOA private server (X-8): the name fits its banner
+        local l, name = self.labelTitle, resultTable[1].name
+        if type(name) ~= "string" or name:find("[\227-\233]") then return end
+        l:setScale(1)
+        l:setDimensions(cc.size(0, 0))
+        l:setString(name)
+        local w = l:getContentSize().width + 2 * #name
+        if w <= 94 then return end
+        if 94 / w >= 0.7 then l:setScale(94 / w); return end
+        l:setHorizontalAlignment(kCCTextAlignmentLeft)
+        l:setDimensions(cc.size(108, 0))
+        l:setString(name)
+        local h = l:getContentSize().height
+        l:setScale(math.min(1, 42 / h))
+    end)
+'''
+
 PATCHES: tuple[Patch, ...] = (
     # X-1 (T-223), the radio list's items, which stock drops.
     Patch(GROWTH_INFO,
@@ -220,4 +355,73 @@ PATCHES: tuple[Patch, ...] = (
           '        self.attrTfd:setString("+" ..  data.value)\n',
           '        self.attrTfd:setString("+" ..  data.value)\n'
           "        loaFitAttr(self) -- LOA private server (X-6)\n"),
+    # X-7 (T-150), _ACADEMY_TEXTS after setData has set both texts.
+    Patch(ACADEMY,
+          '    local txt = g_lan:getTxt("ad0_"..techs[1].building.."_tips")\n'
+          "    self.labelTip:setString(txt)\n",
+          '    local txt = g_lan:getTxt("ad0_"..techs[1].building.."_tips")\n'
+          "    self.labelTip:setString(txt)\n" + _ACADEMY_TEXTS),
+    # X-8 (T-149): loaFlowRich and loaDropNode (_RICH_FLOW) before setData.
+    Patch(RESEARCH_CARD,
+          "function SociatyResearchDonateBox:setData(data, gold_donate_times,\n",
+          _RICH_FLOW + "function SociatyResearchDonateBox:setData(data, gold_donate_times,\n"),
+    # X-8 (T-149): the name on its banner (_RESEARCH_TITLE).
+    Patch(RESEARCH_CARD,
+          "    self.labelTitle:setString(resultTable[1].name)\n",
+          "    self.labelTitle:setString(resultTable[1].name)\n" + _RESEARCH_TITLE),
+    # X-8 (T-149): the current-level text, from y 305 down to 221.
+    Patch(RESEARCH_CARD,
+          "    self.labelCurLvInfo:reloadData()\n",
+          "    self.labelCurLvInfo:reloadData()\n"
+          "    loaDropNode(self, self.loaCurNode); self.loaCurNode = nil -- LOA private server (X-8)\n"
+          "    local loaOk, loaNode = pcall(loaFlowRich, self, txt, 305, 84)\n"
+          "    if loaOk and loaNode then self.loaCurNode = loaNode; "
+          "self.labelCurLvInfo:setVisible(false) end\n"),
+    # X-8 (T-149): the next-level text, from y 194 down to 94; the old words
+    #     go first, also when the research is at its top level.
+    Patch(RESEARCH_CARD,
+          "    self.labelTopLv:setVisible(topLv)\n",
+          "    self.labelTopLv:setVisible(topLv)\n"
+          "    loaDropNode(self, self.loaNextNode); self.loaNextNode = nil -- LOA private server (X-8)\n"),
+    Patch(RESEARCH_CARD,
+          "        self.labelNextLvInfo:reloadData()\n",
+          "        self.labelNextLvInfo:reloadData()\n"
+          "        local loaOk, loaNode = pcall(loaFlowRich, self, txt, 194, 100) -- LOA private server (X-8)\n"
+          "        if loaOk and loaNode then self.loaNextNode = loaNode; "
+          "self.labelNextLvInfo:setVisible(false) end\n"),
+    # X-9 (T-175). Angel Assistant, the list on the left (FunctionCell, 256 x
+    #     77 rows): the name is one unbounded 28-point line centred at x 95
+    #     when the row has its checkbox (46 wide, centred at x 200, so from
+    #     177) and at 115 when it has none; "Divine Ruins" and "Demon
+    #     Onslaught" ran under the checkbox and past the plank's left end.
+    #     With a checkbox the name is centred at 92 and scaled, stroke
+    #     included, to at most 164 (x 10 to 174); without one it keeps x 115
+    #     and gets at most 218.
+    Patch(ASSIST_CELL,
+          "    self.name:setPosition(ccp(posX, 30))\n"
+          "    self:addNode(self.name);\n",
+          "    self.name:setPosition(ccp(posX, 30))\n"
+          "    self:addNode(self.name);\n"
+          "    -- LOA private server (X-9): the name ends before the checkbox.\n"
+          "    if self.flag then self.name:setPositionX(92) end\n"
+          "    local loaW = self.name:getContentSize().width + 2 * #tostring(self.data)\n"
+          "    local loaRoom = self.flag and 164 or 218\n"
+          "    self.name:setScale(loaW > loaRoom and loaRoom / loaW or 1)\n"),
+    # X-10 (REQ-text-5, T-177 remainder). Angel Assistant logs: each line is
+    #     the mode's text, "-" and the difficulty name, but the name is ""
+    #     when the logged level matches no stage (nothing challenged), so the
+    #     line read "Warrior Arena-" before the count. The dash now comes only
+    #     with a name, in the four places that build such a line.
+    *[Patch(UI + "assistant/" + cell, f"{head} .. \"-\" .. name, fontSize = 22}},\n",
+            f"{head} .. (name and name ~= \"\" and \"-\" .. name or \"\"), fontSize = 22}},"
+            " -- LOA private server (X-10)\n")
+      for cell, head in (
+          ("HeroTryDataCell.lua",
+           '                {type = "text", text = g_lan:getTxt("ass000065", {v.name})'),
+          ("HeroTryDataCell.lua",
+           '            {type = "text", text = g_lan:getTxt("ass000065", {titleNames[title_index]})'),
+          ("DevilDataCell.lua",
+           '        {type = "text", text = g_lan:getTxt("ass000068", {chapterName})'),
+          ("GodTombDataCell.lua",
+           '        {type = "text", text = g_lan:getTxt("ass000068", {g_lan:getTxt("ass000007")})'))],
 )

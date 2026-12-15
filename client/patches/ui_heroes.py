@@ -36,6 +36,8 @@ ROLE_UI = UI + "RoleUI.lua"
 GROWTH_LIST = UI + "heroGrowth/HeroGrowthListView.lua"
 GODHEAD_CELL = UI + "godhead/GodHeadHeroCell.lua"
 PET_INFO = UI + "petGrowth/PetInfoPanel.lua"
+RUNE_HERO_CELL = UI + "rune/HeroCell.lua"
+SOUL_FUNC_PATH = UI + "roleUI/roleLeft/roleEquip/RoleEquipGetSoulPathPanel2.lua"
 
 # h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
 # word loses its final "s"; the Chinese has none, so it is unchanged.
@@ -267,12 +269,22 @@ PATCHES: tuple[Patch, ...] = (
           "    self:loaFitRebirthLine()\n"),
     # H-16 (T-025). RoleCostStonePanel: the Ascension Stones note is one line
     #     of about 1600 units at 24 under a 920-wide panel, cut at the
-    #     screen's right and bottom edges. Scaled to at most 900 wide, which
-    #     also brings its lower half back on screen.
+    #     screen's right and bottom edges. Scaling it to 900 wide (the first
+    #     fix) left it cut in run 38b: the engine itself breaks a line that
+    #     long and the second line fell below the screen. It now gets a
+    #     900-wide box with no height at 20, which patch 12 wraps on spaces
+    #     (two lines), and the block is scaled to the 44 between the circle
+    #     and the screen's bottom edge, centred 8 higher (y -292).
     Patch(ASCEND,
+          '    local  bottomLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20014"),24)\n'
+          "    bottomLabel:setColor(g_colorManager.C3_YELLOW)\n"
           "    bottomLabel:setPosition(0,-300)\n",
-          "    bottomLabel:setPosition(0,-300)\n"
-          "    " + _fit("bottomLabel", "900") + "\n"),
+          '    local  bottomLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20014"),20,nil,'
+          "cc.size(900, 0),kCCTextAlignmentCenter)\n"
+          "    bottomLabel:setColor(g_colorManager.C3_YELLOW)\n"
+          "    bottomLabel:setPosition(0,-292)\n"
+          "    local loaH = bottomLabel:getContentSize().height; "
+          "bottomLabel:setScale(loaH > 44 and 44 / loaH or 1) -- LOA private server (H-16)\n"),
     # H-17 withdrawn: T-026 (soulstone side tabs) is handled by the generic
     #     side-tab hook G-1 in ui_generic.py.
     # H-18 (T-027, T-031). The soulstone tip is two panels stacked: on the
@@ -283,9 +295,12 @@ PATCHES: tuple[Patch, ...] = (
     #     covered panel's line and name showed beyond its edge ("...erials)
     #     Materials)", the purple "(Hunter)" ghost) and the side tab covered
     #     the visible line. In both panels the name is scaled to at most 255
-    #     (it ends by x 405) and the materials line gets a 225 x 48 box (it
-    #     ends before the tab at x 380), wrapped and shrunk by patch 12,
-    #     2 lower; so the covered panel's copy stays behind the cover.
+    #     (it ends by x 405) and the materials line gets a 225 x 56 box (it
+    #     ends before the tab at x 380), wrapped and shrunk by patch 12, its
+    #     top 10 under the count line; so the covered panel's copy stays
+    #     behind the cover. 56 is above 1.8 lines at 22, so patch 12 wraps
+    #     on spaces: a 48-high box was a one-line box, which shrank the line
+    #     to size 12 and the engine still broke it ("Mater|ials", run 38b).
     Patch(SOUL_TIP,
           "    self.nameTfd:setString(self.itemVo.name);\n"
           "    self.nameTfd:setColor(g_colorManager:getQualityColor(self.itemVo.quality));\n"
@@ -302,7 +317,7 @@ PATCHES: tuple[Patch, ...] = (
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
           "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00411\"), 22, "
-          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+          "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));\n"),
     *[Patch(BEST_SOUL,
             "    self.nameTfd:setString(\"\");\n"
             "    self.nameTfd:setString(self.itemVo.name);\n" + after,
@@ -315,7 +330,7 @@ PATCHES: tuple[Patch, ...] = (
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
           "ccp(165-15,self.soulNumTfd:getPositionY()-32));\n",
           "        self.txt1 = g_cocoGUI_creator:createMMLabel(g_lan:getTxt(\"f00410\"), 22, "
-          "ccp(165-15,self.soulNumTfd:getPositionY()-34), cc.size(225, 48));\n"),
+          "ccp(165-15,self.soulNumTfd:getPositionY()-38), cc.size(225, 56));\n"),
     # H-19 (T-029). RoleUIEquipGetPathRender: the stage name starts at x -25
     #     of a 330-wide row whose text area ends at 155, with no box;
     #     "Cross-Server Showdown" ran out of the row and was clipped. Scaled
@@ -341,6 +356,12 @@ PATCHES: tuple[Patch, ...] = (
     #     line, and the two were drawn over each other. On those rows the
     #     status now starts at x -150 (over the lower edge of the chapter
     #     picture) and is scaled to end 8 before the chapter text.
+    #     (T-030 remainder) Run 38b: readable, but the red text lay over the
+    #     picture (x -157 to -31). The status now starts at x -25, under the
+    #     stage name and clear of the picture, and the status, an 8 gap and
+    #     the chapter text share one scale so the line fits -25 to 155;
+    #     widths count the stroke (2 per glyph). The status sits on the
+    #     chapter text's baseline (anchor bottom-left at y -35).
     Patch(PATH_ROW,
           "            tempTfd1:setString(g_lan:getTxt(\"d00193\"));--关卡未开启\n"
           "            tempTfd1:setColor(g_colorManager.C3_RED);\n"
@@ -357,9 +378,12 @@ PATCHES: tuple[Patch, ...] = (
           "        -- LOA private server (H-20): the status clears the chapter line.\n"
           "        local loaSt = self.loaStageTfd\n"
           "        if loaSt and loaSt:isVisible() and loaSt:getPositionY() < 0 then\n"
-          "            local room = 155 - loaSt:getContentSize().width - 8 + 150\n"
-          "            tempTfd1:setAnchorPoint(ccp(0, 0.5)); tempTfd1:setPosition(ccp(-150, -22))\n"
-          "            " + _fit("tempTfd1", "room") + "\n"
+          "            local ws = tempTfd1:getContentSize().width + 2 * #tempTfd1:getString()\n"
+          "            local wc = loaSt:getContentSize().width + 2 * #loaSt:getString()\n"
+          "            local k = math.min(1, 180 / (ws + 8 + wc))\n"
+          "            tempTfd1:setAnchorPoint(ccp(0, 0)); tempTfd1:setPosition(ccp(-25, -35)); "
+          "tempTfd1:setScale(k)\n"
+          "            loaSt:setScale(k)\n"
           "        end\n"),
     # H-21 (N-12). RoleEquipGetEquipPanel: the item-change listener is
     #     registered in the constructor and reads self.itemVo, which only
@@ -394,17 +418,23 @@ PATCHES: tuple[Patch, ...] = (
     #     of the tower row, the height of the fifth tower's name (tower at x
     #     405, name 80 below it); the English name ("... God's Blessing",
     #     about 325 wide) reaches x 242, under the button. The button moves
-    #     50 up, between the fourth and fifth towers, clear of the name.
+    #     50 up, between the fourth and fifth towers, clear of the name. Run
+    #     38b still showed the button's corner touching the start of the red
+    #     name; it goes 15 higher (y 105), a 30-unit gap above the name.
     Patch(PRAY,
           "\tbtnPanel:setPosition(ccp(290,40))\n",
-          "\tbtnPanel:setPosition(ccp(290,90))\n"),
+          "\tbtnPanel:setPosition(ccp(290,105))\n"),
     # H-25 (T-228). HeroUnEquippedSoulItem: the soul captions under the
     #     icons have no box and ran into each other ("EXP PoolHit SoulM.DEF
-    #     Soul"); scaled to the cell width less 4.
+    #     Soul"). Scaled to the 115 cell less 12, counting the stroke (2 per
+    #     glyph, which the label's own width leaves out): at "cell less 4"
+    #     without it, run 38b still showed "EXP Pool" and "Hit Soul" glued.
     Patch(SOUL_ITEM,
           "\t\tself.soul_name:setString(name)\n",
           "\t\tself.soul_name:setString(name)\n"
-          "\t\t" + _fit("self.soul_name", "(self.cellSize.width - 4)") + "\n"),
+          "\t\tlocal loaW = self.soul_name:getContentSize().width + 2 * #name; "
+          "self.soul_name:setScale(loaW > self.cellSize.width - 12 and "
+          "(self.cellSize.width - 12) / loaW or 1) -- LOA private server (H-25)\n"),
     # H-26 (T-041, T-022 "1 Rebirths"). The rebirth count is written as the
     #     number followed by h07008 (" Rebirths"), one key for every count, so
     #     the wording cannot give "1 Rebirth". A count of 1 now takes the word
@@ -479,4 +509,117 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tcostLabel:setScale(loaS); haveLabel:setScale(loaS)\n"
           "\t\thaveLabel:setPosition(ccp(costLabel:getPositionX() + "
           "costLabel:getContentSize().width * loaS, posY+30))\n"),
+    # H-31 (T-003, the runes2 location). rune/HeroCell (Runes > Add Hero >
+    #     Select Hero): the hero name is centred 30 right of the class strip's
+    #     centre, as in GodHeadHeroCell (H-29), and the badge ends about 73
+    #     left of the name's centre (run 38b runes2: badge to x 442, name
+    #     centre 515 at 1280 x 720); "Dark Ringwraith+3" ran over the badge.
+    #     Scaled, stroke included (2 per glyph), to at most 136 wide, so it
+    #     starts 5 after the badge.
+    Patch(RUNE_HERO_CELL,
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n",
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
+          "    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
+          "name:setScale(loaW > 136 and 136 / loaW or 1) -- LOA private server (H-31)\n"),
+    # H-32 (N-04). RoleBreakthroughPanel: the hero name is centred on the
+    #     name plate at 28 with no box; "Astral Hunter+3" (about 245 wide)
+    #     ran past the plate's right end under the window's X (run 38b
+    #     hero-brk: plate about 223 wide, the X from 100 right of the
+    #     centre). It gets a smaller font, at most 190 wide; a font size, not
+    #     a scale, because the level-up bounce sets the label's scale.
+    Patch(BREAK,
+          "\t\tself.heroName:setString(tempHeroName)\t\t\t\n",
+          "\t\tself.heroName:setString(tempHeroName)\t\t\t\n"
+          "\t\t-- LOA private server (H-32): the name fits its plate.\n"
+          "\t\tself.heroName:setFontSize(28)\n"
+          "\t\tlocal loaW = self.heroName:getContentSize().width\n"
+          "\t\tif loaW > 190 then self.heroName:setFontSize(math.max(12, math.floor(28 * 190 / loaW))) end\n"),
+    # H-33 (N-04). RoleBreakInfoItem (the Growth Bonus rows, 220-wide cells
+    #     from x 5): name, value and the green "+10%" ran to about x 217, the
+    #     "%" on the panel's edge ("Agility: 0.0% +10%"). Laid out in a row
+    #     (value 8 after the name, "+N%" 5 after the value) and, when the row
+    #     is wider than 205, all three get a smaller font; again after each
+    #     update, and the two positions the update animation moves between
+    #     follow. The font size again, since the animations set the scale.
+    Patch(BREAK_ITEM,
+          "function RoleBreakInfoItem:ctor(data, size)\n",
+          "-- LOA private server (H-33): the row fits its cell, see client/patches/ui_heroes.py.\n"
+          "local function loaFitBreakRow(self)\n"
+          "    pcall(function()\n"
+          "        local n, v, a = self.attrNameTfd, self.attrTfd, self.attrTfd1\n"
+          "        local base = self.loaSize or 20\n"
+          "        local function setSize(s) n:setFontSize(s); v:setFontSize(s); a:setFontSize(s) end\n"
+          "        setSize(base)\n"
+          "        local total = n:getContentSize().width + 8 + v:getContentSize().width + 5\n"
+          "            + a:getContentSize().width\n"
+          "        if total > 205 then setSize(math.max(12, math.floor(base * 205 / total))) end\n"
+          "        local vw, aw = v:getContentSize().width, a:getContentSize().width\n"
+          "        v:setPositionX(n:getContentSize().width + 8 + vw / 2)\n"
+          "        a:setPositionX(v:getPositionX() + vw / 2 + 5 + aw / 2)\n"
+          "        self.attrPos1 = ccp(v:getPosition())\n"
+          "        self.attrPos2 = ccp(a:getPosition())\n"
+          "    end)\n"
+          "end\n"
+          "\n"
+          "function RoleBreakInfoItem:ctor(data, size)\n"),
+    Patch(BREAK_ITEM,
+          "    self:ignoreContentAdaptWithSize(false);\n"
+          "    self:setSize(cc.size(100, 30));\n",
+          "    self.loaSize = size\n"
+          "    loaFitBreakRow(self) -- LOA private server (H-33)\n"
+          "    self:ignoreContentAdaptWithSize(false);\n"
+          "    self:setSize(cc.size(100, 30));\n"),
+    Patch(BREAK_ITEM,
+          "            self.attrTfd1:setString(\"\")\n"
+          "        end\n",
+          "            self.attrTfd1:setString(\"\")\n"
+          "        end\n"
+          "        loaFitBreakRow(self) -- LOA private server (H-33)\n"),
+    # H-34 (T-017 remainder). RoleBreakInfoPanel: the guide sentence and each
+    #     player record are runs laid end to end, a run's offsetPos.x being
+    #     the gap after it; the hero name and h12013 had none, so English
+    #     read "Astral HunterBreak Through To+ 1". Both get the 10 the other
+    #     words have (Chinese gets the same small gap). The "*" after "Stone"
+    #     is the wording of h12011 (a request to localise/write.py).
+    *[Patch(BREAK_GUIDE,
+            f"{ind}{{type = \"text\", text = {name},fontSize = {fs},color = g_colorManager.C3_GREEN}},\n"
+            "\n"
+            f"{ind}{{type = \"text\", text = g_lan:getTxt(\"h12013\"),fontSize = {fs}}},\n",
+            f"{ind}{{type = \"text\", text = {name},fontSize = {fs},color = g_colorManager.C3_GREEN,"
+            "offsetPos = ccp(10,0)},\n"
+            "\n"
+            f"{ind}{{type = \"text\", text = g_lan:getTxt(\"h12013\"),fontSize = {fs},"
+            "offsetPos = ccp(10,0)},\n")
+      # the guide sentence (showInfoDes) and a player record (getShowContent)
+      for ind, name, fs in (("      ", "data.hero_name", 28), ("\t    ", "name", 24))],
+    # H-35 (T-029, reopened: run 38a's source guess was the stage rows, which
+    #     H-19 fixed, but the clipped "Cross-Server Showdo(wn)" is the
+    #     function card of the Mystic Soulstone tab). RoleEquipGetSoulPathPanel2:
+    #     the card (roleUISoulGetPlayBg1, 349 wide, centred at 210.5, so x 36
+    #     to 385) has its icon from x 64 to 184; the function name and the
+    #     "Tap to enter" / "75 Lv. to Unlock" line under it are unbounded
+    #     24-point lines centred at x 290, and both ran past the card and
+    #     under the side tab (run 38b hero-plus). Each is centred at 284,
+    #     between the icon and the card's right end (192 to 376), and scaled,
+    #     stroke included, to at most 172.
+    *[Patch(SOUL_FUNC_PATH, old, old + f"{ind}local loaW = {lbl}:getContentSize().width + 2 * "
+            f"#{lbl}:getString(); {lbl}:setPositionX(284); "
+            f"{lbl}:setScale(loaW > 172 and 172 / loaW or 1) -- LOA private server (H-35)\n")
+      for ind, lbl, old in (
+          ("    ", "playerName",
+           "    playerName:setColor(g_colorManager.C3_ORANGE);\n    self:addChild(playerName);\n"),
+          ("        ", "getInTfd",
+           "        getInTfd:setColor(g_colorManager.C3_GREEN);\n        self:addChild(getInTfd);\n"),
+          ("        ", "opeLvTfd", "        self:addChild(opeLvTfd);\n"))],
+    # H-36 (T-031, reopened). RoleGetSoulLevPathPanel (the inner panel of the
+    #     Soul Stone tab): the item name starts at x 140 (anchor bottom-left)
+    #     with no box, and the inner background ends at x 387; "Soul Stone
+    #     (Astral Hunter)" ran under the side tab ("Soul Stone (Astral Hun",
+    #     run 38b hero-plus2). Scaled, stroke included, to at most 236 on
+    #     each update. H-18 fixed the same name in the two outer panels.
+    Patch(UI + "roleUI/roleLeft/roleEquip/RoleGetSoulLevPathPanel.lua",
+          "    self.nameTfd:setString(itemVo.name);\n",
+          "    self.nameTfd:setString(itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #itemVo.name; "
+          "self.nameTfd:setScale(loaW > 236 and 236 / loaW or 1) -- LOA private server (H-36)\n"),
 )

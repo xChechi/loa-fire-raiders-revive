@@ -24,7 +24,10 @@ ANGEL_SKILL_CELL = UI + "angel/AngelSkillCell.lua"
 ANGEL_CIRCLE_CELL = UI + "angel/AngelCircleCell.lua"
 ANGEL_ADVANCE = UI + "angel/AngelAdvance.lua"
 ANGEL_SHENGHUI = UI + "angel/AngelShengHui.lua"
+ANGEL_BASE = UI + "angel/AngelBasePanel.lua"
 TAVERN_PREVIEW = UI + "tavern/TavernPerviewPanel.lua"
+TAVERN_FACE = UI + "tavern/fg/TavernFace.lua"
+ANGEL_TAB = UI + "angel/AngelTab.lua"
 ALL_SHOP = UI + "AllShopUI.lua"
 STORE_TAB = UI + "allStore/StoreTabRender.lua"
 BARGAIN = UI + "normalShop/BargainPanel.lua"
@@ -36,6 +39,9 @@ MEDAL_ITEM = UI + "protect/MedalItem.lua"
 STAMP_TAB = UI + "stamp/TabRender.lua"
 
 _VCENTER = "setVerticalAlignment(kCCVerticalTextAlignmentCenter)"
+# I-20: scale label {l} to at most 148 wide as drawn (2 of stroke per glyph).
+_NAME_FIT = ("local loaW = {l}:getContentSize().width + 2 * #{l}:getString(); "
+             "{l}:setScale(loaW > 148 and 148 / loaW or 1)")
 
 PATCHES: tuple[Patch, ...] = (
     # I-1 (T-035). Bag > item > Details, Gear Crafting: BagCombinePanel puts
@@ -102,11 +108,21 @@ PATCHES: tuple[Patch, ...] = (
     #     left of the button, 96 x 52 from x -26, base 20 (52 is above 1.8
     #     lines at 20, so patch 12 wraps it instead of squeezing one line),
     #     centred 15 higher so a second line stays above "Lv.N".
+    #     (N-07) Run 38b: a three-line name ("Absolute / Zero / Storm") drew
+    #     its last line on "Lv1": the engine's lines are taller than patch
+    #     12's measure, and the box reached down to y 5 while "Lv1" (26)
+    #     reaches up to about 13. The box now has no height: patch 12 wraps
+    #     the name on spaces within the 96 width, and the block as drawn is
+    #     scaled to the 44 between "Lv1" and the panel's top rim (y 17 to
+    #     61), left edge kept at x -26.
     Patch(ANGEL_SKILL_CELL,
           "    local aura_name = g_cocoGUI_creator:add_txt_mm(22, curAuraInfo.name, 80 - 6, 27, "
           "self.bg, cc.size(200, 50), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n",
-          "    local aura_name = g_cocoGUI_creator:add_txt_mm(20, curAuraInfo.name, 22, 41, "
-          "self.bg, cc.size(96, 52), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"),
+          "    local aura_name = g_cocoGUI_creator:add_txt_mm(20, curAuraInfo.name, 22, 49, "
+          "self.bg, cc.size(96, 0), kCCTextAlignmentLeft, kCCVerticalTextAlignmentCenter)\n"
+          "    aura_name:setAnchorPoint(ccp(0, 0.5)); aura_name:setPositionX(-26)\n"
+          "    local loaH = aura_name:getContentSize().height; "
+          "aura_name:setScale(loaH > 44 and 44 / loaH or 1) -- LOA private server (N-07)\n"),
     # I-7 (T-045). Angel > Aura rows (568 x 122, origin bottom-left; + button
     #     from x 464): the name's 200 x 50 box starts at x 137 and "Lv.N"
     #     starts at x 263, so a name wider than 126 ran under the level
@@ -193,16 +209,57 @@ PATCHES: tuple[Patch, ...] = (
     #     ran below the panel. It is created with a 190 x 64 box (ends before
     #     the Light Up button at x 196), whose top stays under the cost bar,
     #     and patch 12 wraps it on spaces.
+    #     (T-049 remainder) Run 38b: three lines, the last ("bonus") half
+    #     under the panel's bottom rim; the engine's lines are taller than
+    #     patch 12's measure, so a box of the room's height still overflows.
+    #     The box now has no height and starts 12 further left (205 wide,
+    #     still ending before Light Up): patch 12 wraps on spaces, and the
+    #     block as drawn hangs from y 57 (under the cost bar) and is scaled
+    #     to the 54 above the rim.
     Patch(ANGEL_SHENGHUI,
           '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20)\n'
           "    desLabel:setPosition(0,20)\n"
           "    desLabel:setAnchorPoint(ccp(0,0.5))\n"
           "    desLabel:setDimensions(cc.size(145,0))\n",
           '    local desLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h30053"),20,nil,'
-          "cc.size(190,64))\n"
-          f"    desLabel:{_VCENTER}\n"
-          "    desLabel:setPosition(0,24)\n"
-          "    desLabel:setAnchorPoint(ccp(0,0.5))\n"),
+          "cc.size(205,0))\n"
+          "    desLabel:setPosition(-12,57)\n"
+          "    desLabel:setAnchorPoint(ccp(0,1))\n"
+          "    local loaH = desLabel:getContentSize().height; "
+          "desLabel:setScale(loaH > 54 and 54 / loaH or 1) -- LOA private server (T-049)\n"),
+    # I-19 (T-050). Holy Gleam, the round Inherit button: its title at 22 is
+    #     measured by patch 51 against the 120-wide texture, but the drawn
+    #     circle is 90 wide (pixels 13..103), so "Inherit" filled it edge to
+    #     edge. The button asks for 18: patch 51 fits any title from there.
+    Patch(ANGEL_SHENGHUI,
+          '\tlocal btn_chuan = g_cocoGUI_creator:add_btn(g_load_ui .. "angelAdvance/btn_ok.png", '
+          '"btn_chuan", 500, 20,\n'
+          '    \tnil, g_lan:getTxt("h30013"), 22);\n',
+          '\tlocal btn_chuan = g_cocoGUI_creator:add_btn(g_load_ui .. "angelAdvance/btn_ok.png", '
+          '"btn_chuan", 500, 20,\n'
+          '    \tnil, g_lan:getTxt("h30013"), 18); -- LOA private server (I-19)\n'),
+    # I-20 (N-07, the header). AngelBasePanel: the angel's name is a 200 x 50
+    #     one-line box centred 35 into the type bar (angel_type_bar_N), whose
+    #     badge ("Control") ends 40 left of that centre's origin and whose
+    #     bar ends at 120 (run 38b angel-frost); "Frost Goddess" started on
+    #     the badge. The name now has no box and is centred at x 40 between
+    #     the two, 10 higher (the box drew its one line at the box's top),
+    #     and scaled, stroke included, to at most 148 wide; again when an
+    #     advance changes it ("Goddess of Tomorrow+10" stays on one line,
+    #     where a one-line box would hit patch 12's minimum size and let the
+    #     engine break it).
+    Patch(ANGEL_BASE,
+          "  local angelName = g_cocoGUI_creator:add_txt_mm(25, "
+          "g_roleData.angelManager:curAngelInfo():getNameAndGLevel(), 35, 2, harm_bg, "
+          "cc.size(200, 50), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          "  local angelName = g_cocoGUI_creator:add_txt_mm(25, "
+          "g_roleData.angelManager:curAngelInfo():getNameAndGLevel(), 40, 12, harm_bg, "
+          "nil, kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n"
+          f"  {_NAME_FIT.format(l='angelName')} -- LOA private server (I-20)\n"),
+    Patch(ANGEL_BASE,
+          "          self.angelName:setString(g_roleData.angelManager:curAngelInfo():getNameAndGLevel())\n",
+          "          self.angelName:setString(g_roleData.angelManager:curAngelInfo():getNameAndGLevel())\n"
+          f"          {_NAME_FIT.format(l='self.angelName')} -- LOA private server (I-20)\n"),
     # I-10 (T-054, T-056). Summon > card > ? (pool preview): each name was
     #     one unbounded 24-point line under a 204-wide card, 258 apart, and
     #     the scroll view clips the left column at x 10; "Soul Stone
@@ -346,4 +403,79 @@ PATCHES: tuple[Patch, ...] = (
           "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24)\n",
           "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24, nil, "
           f"CCSize(110, 34), ui.TEXT_ALIGN_CENTER); renderName:{_VCENTER}\n"),
+    # I-21 (T-052). Summon card, "First Draw Free Today" (TavernFace:88, the
+    #     card's parchment at y -148 and the card back above the Summon
+    #     button at y 87): a 200 x 31 one-line box, so patch 12 shrank the
+    #     whole line to about 15 on a parchment about 260 wide. The box is
+    #     230 wide with no height: patch 12 wraps on spaces at 26 ("First
+    #     Draw / Free Today"), two lines that both places have room for; the
+    #     1.15 pulse stays inside the parchment.
+    Patch(TAVERN_FACE,
+          '\tlocal txt_free_tip = g_cocoGUI_creator:add_txt_mm(26,g_lan:getTxt("z00511"), x, y, '
+          "self.bg, cc.size(200, 31), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          '\tlocal txt_free_tip = g_cocoGUI_creator:add_txt_mm(26,g_lan:getTxt("z00511"), x, y, '
+          "self.bg, cc.size(230, 0), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)"
+          " -- LOA private server (I-21)\n"),
+    # I-22 (T-040). Train, a hero or angel in training: "Lv60  Training"
+    #     plus an animated ".", "..", "..." is one unbounded 22-point line
+    #     centred on a card about 190 wide; at "..." it ran past the card's
+    #     edge. The line is scaled to at most 180 wide as drawn (2 of stroke
+    #     per glyph), measured with "..." whichever dot count is showing, so
+    #     the size holds still while the dots move: when it is built and
+    #     after each of the three places that set it.
+    Patch(TRAIN_CELL,
+          "function TrainCell:training()\n",
+          "-- LOA private server (I-22): the training line fits the card, see client/patches/ui_items.py.\n"
+          "local loaLevelW = {}\n"
+          "function TrainCell:loaFitLevel()\n"
+          "\tlocal l = self.levelLable\n"
+          "\tif l == nil then return end\n"
+          "\tpcall(function()\n"
+          "\t\tlocal s = (l:getString():gsub(\"%.+$\", \"\")) .. \"...\"\n"
+          "\t\tlocal w = loaLevelW[s]\n"
+          "\t\tif w == nil then\n"
+          "\t\t\tw = CCLabelTTF:create(s, DEFAULT_TEXT_FONT, 22):getContentSize().width + 2 * #s\n"
+          "\t\t\tloaLevelW[s] = w\n"
+          "\t\tend\n"
+          "\t\tl:setScale(w > 180 and 180 / w or 1)\n"
+          "\tend)\n"
+          "end\n"
+          "\n"
+          "function TrainCell:training()\n"),
+    Patch(TRAIN_CELL,
+          "\t\t\tself.levelLable = tf2;\n"
+          "\t\t\tself:startScheduler(1);\n",
+          "\t\t\tself.levelLable = tf2;\n"
+          "\t\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\t\tself:startScheduler(1);\n"),
+    Patch(TRAIN_CELL,
+          "\t\t\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\t\t\tself:startScheduler(1);\n",
+          "\t\t\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\t\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\t\t\tself:startScheduler(1);\n"),
+    Patch(TRAIN_CELL,
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\n"
+          "\t\tself:updateRebirthInfo()\n",
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\n"
+          "\t\tself:updateRebirthInfo()\n"),
+    Patch(TRAIN_CELL,
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself.lableIndex = self.lableIndex +1\n",
+          "\t\tself.levelLable:setText(tf2Str);\n"
+          "\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
+          "\t\tself.lableIndex = self.lableIndex +1\n"),
+    # I-23 (NEW-advance-lv). AngelTab: the third side tab's title is
+    #     h08001 with no argument, but h08001 is the level template 进阶$级 /
+    #     "Advance Lv.$" (filled with the level in AngelAdvance and
+    #     AngelInheritancePanel), so the tab read "Advance Lv.$" (and 进阶$级
+    #     in Chinese). The tab now says "Advance" in English, and the Chinese
+    #     template without its "$级" (进阶) when the language is Chinese.
+    Patch(ANGEL_TAB,
+          'g_lan:getTxt("h08001"), g_lan:getTxt("h30006")}',
+          r'((g_lan:getTxt("h08001"):find("[\227-\233]") and g_lan:getTxt("h08001"):gsub("%$级", "")) '
+          r'or "Advance"), g_lan:getTxt("h30006")}'),
 )

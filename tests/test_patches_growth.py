@@ -325,3 +325,200 @@ def test_x6_stat_cell_value_follows_the_name_within_the_cell(assets: Path) -> No
     # Chinese: stock, the value centred 45 after the name at 26
     n_size, v_size, name_w, v_left, v_right = rows["防御:"]
     assert n_size == v_size == 26 and abs((v_left + v_right) / 2 - (name_w + 45)) < 1e-6
+
+
+# A measuring label for the Academy texts: 0.5 x size per byte, lines of
+# 1.375 x size, wrapped at the box width when the box has one.
+ACADEMY_LABEL = r"""
+function noop() end
+cc.size = function(w, h) return {width = w, height = h} end
+LBL = {}
+LBL.__index = LBL
+function newLabel(size) return setmetatable({text = "", size = size, w = 0, sc = 1, y = 0}, LBL) end
+function LBL:setDimensions(d) self.w = d.width end
+function LBL:setString(t) self.text = t end
+function LBL:getContentSize()
+    local lines = math.ceil(#self.text * self.size * 0.5 / self.w)
+    return {width = self.w, height = lines * self.size * 1.375}
+end
+function LBL:setScale(k) self.sc = k end
+function LBL:setPositionY(y) self.y = y end
+vardump = noop
+"""
+
+
+def test_x7_academy_texts_fit_their_room_below_the_banner(assets: Path) -> None:
+    out = run_lua(ACADEMY_LABEL + f"""
+g_lan = {{getTxt = function(_, k) return ({{
+    ad0_11000_desc = "    At the Training Grounds, members can speed up each other's training.",
+    ad0_11000_tips = "Upgrading tech improves training efficiency and the rewards for helping others.",
+}})[k] or k end}}
+local P = loadfile("{lua_path(assets / ui_growth.ACADEMY)}")()
+local item = {{setData = noop}}
+local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
+    research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
+    items = {{item}}}}, {{__index = P}})
+o:setData({{techs = {{{{building = 11000, effect_type = 1}}}}}})
+for _, l in ipairs({{o.labelDesc, o.labelTip}}) do
+    local h = l:getContentSize().height * l.sc
+    io.write(string.format("%.1f %.1f %s|", l.y - h / 2, l.y + h / 2, l.text:sub(1, 3)))
+end
+""")
+    desc, tips = (c.split() for c in out.split("|")[:2])
+    assert float(desc[0]) >= 128 - 0.01 and float(desc[1]) <= 232 + 0.01 and desc[2] == "At"
+    assert float(tips[0]) >= 6 - 0.01 and float(tips[1]) <= 122 + 0.01
+    # the description sits clear of the banner (y 238) and above the tips
+    assert float(tips[1]) < float(desc[0])
+
+
+# The research card with fake engine classes: labels 0.5 x size per byte
+# (plus 2 of stroke per glyph, as measured), 1.375 x size per line.
+RESEARCH_CARD = r"""
+function noop() end
+cc.size = function(w, h) return {width = w, height = h} end
+function ccc3(r, g, b) return {r = r, g = g, b = b} end
+DEFAULT_TEXT_FONT = "msyh.ttf"
+WORDS = {}
+LBL = {}
+LBL.__index = LBL
+CCLabelTTF = {create = function(_, s, font, size)
+    return setmetatable({text = s, size = size, w = 0, sc = 1, x = 0, y = 0}, LBL) end}
+function LBL:getContentSize()
+    if self.w > 0 then
+        local lines = math.ceil(#self.text * self.size * 0.5 / (self.w * 0.86))
+        return {width = self.w, height = lines * self.size * 1.375}
+    end
+    return {width = #self.text * self.size * 0.5, height = self.size * 1.375}
+end
+function LBL:setString(t) self.text = t end
+function LBL:getString() return self.text end
+function LBL:setDimensions(d) self.w = d.width end
+function LBL:setScale(k) self.sc = k end
+function LBL:setColor(c) self.color = c end
+function LBL:setPosition(p) self.x, self.y = p.x, p.y end
+LBL.enableStrokeEx, LBL.setAnchorPoint, LBL.setHorizontalAlignment = noop, noop, noop
+display = {newNode = function()
+    local n = {kids = {}}
+    function n:addChild(l) self.kids[#self.kids + 1] = l; WORDS[#WORDS + 1] = l end
+    return n end}
+local function rich()
+    local r = {visible = true}
+    function r:setVisible(v) self.visible = v end
+    r.setFontSize, r.setFontName, r.setShowTextFromTop, r.setAnchorPoint = noop, noop, noop, noop
+    r.setPosition, r.appendXmlContent, r.reloadData, r.removeFromParent = noop, noop, noop, noop
+    return r
+end
+CCSRichText = {create = rich}
+g_tools = {getImgTexture = noop}
+g_load_ui = ""
+function DES(level)
+    return '<text value="When speeding up training, EXP given to others increased by " '
+        .. 'color="16777215" tag="-1"/><text value="' .. (level * 5) .. '%" color="65280" tag="-1"/>'
+end
+g_SqlManager = {getRecords1 = function(_, _, _, key, out)
+    out[1] = {name = NAME, exp = 60, des = DES(key[3])}
+end}
+"""
+
+
+def test_x8_research_texts_wrap_on_spaces_inside_their_room(assets: Path) -> None:
+    out = run_lua(RESEARCH_CARD + f"""
+NAME = "EXP Bonus"
+local Box = loadfile("{lua_path(assets / ui_growth.RESEARCH_CARD)}")()
+local o = setmetatable({{labelTitle = CCLabelTTF:create("", nil, 22), labelLv = CCLabelTTF:create("", nil, 24),
+    labelExp = CCLabelTTF:create("", nil, 22), bar = {{setPercent = noop}},
+    labelTopLv = {{setVisible = noop}}, icon = {{setDisplayFrame = noop}},
+    addChild = noop, addNode = noop}}, {{__index = Box}})
+o:setData({{building = 11000, effect_type = 1, level = 1, exp = 0}})
+local first = #WORDS
+for i, w in ipairs(WORDS) do
+    local right = w.x + (#w.text * w.size * 0.5 + 2 * #w.text)
+    io.write(string.format("%s@%.1f@%.1f@%.1f@%d@%d;", w.text, w.x, right, w.y, w.size, w.color.g))
+end
+io.write("|", tostring(o.labelCurLvInfo.visible), " ", tostring(o.labelNextLvInfo.visible), " ", first)
+""")
+    words_part, flags = out.split("|")
+    words = [w.split("@") for w in words_part.strip(";").split(";")]
+    assert flags.split()[:2] == ["false", "false"]
+    texts = [w[0] for w in words]
+    # whole words only, in order, both texts; the value keeps its green
+    sentence = "When speeding up training, EXP given to others increased by".split()
+    assert texts == sentence + ["5%"] + sentence + ["10%"]
+    assert words[len(sentence)][5] == "255" and words[0][5] == "255"
+    assert int(words[len(sentence)][4]) >= 14
+    cur, nxt = words[:len(sentence) + 1], words[len(sentence) + 1:]
+    for block, top, bottom in ((cur, 305, 221), (nxt, 194, 94)):
+        assert all(float(w[1]) >= 19 and float(w[2]) <= 19 + 186 for w in block)
+        size = int(block[0][4])
+        lowest = min(float(w[3]) for w in block) - size * 1.375
+        assert float(block[0][3]) == top and lowest >= bottom - 0.01
+
+
+def test_x8_research_name_fits_its_banner(assets: Path) -> None:
+    out = run_lua(RESEARCH_CARD + f"""
+local Box = loadfile("{lua_path(assets / ui_growth.RESEARCH_CARD)}")()
+for _, name in ipairs({{"Speed", "EXP Bonus", "Rolling in Gold"}}) do
+    NAME = name
+    local o = setmetatable({{labelTitle = CCLabelTTF:create("", nil, 22), labelLv = CCLabelTTF:create("", nil, 24),
+        labelExp = CCLabelTTF:create("", nil, 22), bar = {{setPercent = noop}},
+        labelTopLv = {{setVisible = noop}}, icon = {{setDisplayFrame = noop}},
+        addChild = noop, addNode = noop}}, {{__index = Box}})
+    o:setData({{building = 11000, effect_type = 1, level = 1, exp = 0}})
+    local l = o.labelTitle
+    local s = l:getContentSize()
+    local w = l.w > 0 and s.width or s.width + 2 * #name
+    io.write(string.format("%.2f %.2f %d;", w * l.sc, s.height * l.sc, l.w))
+end
+""")
+    speed, exp, gold = ([float(v) for v in c.split()] for c in out.strip(";").split(";"))
+    assert speed[2] == 0 and speed[0] < 94                 # fits as it is
+    assert exp[2] == 0 and abs(exp[0] - 94) < 0.01         # one line, scaled to the room
+    assert gold[2] == 108 and gold[1] <= 42.01             # wrapped, scaled to the banner
+
+
+def test_x9_assistant_names_end_before_the_checkbox(assets: Path) -> None:
+    out = run_lua(f"""
+function noop() end
+cc.size = function(w, h) return {{width = w, height = h}} end
+g_load_ui, g_require_components = "", "components."
+LBL = {{}}
+LBL.__index = LBL
+function LBL:getContentSize() return {{width = #self.text * self.size * 0.5}} end
+function LBL:setAnchorPoint(p) self.ax = p.x end
+function LBL:setPosition(p) self.x = p.x end
+function LBL:setPositionX(x) self.x = x end
+function LBL:setScale(k) self.sc = k end
+LBL.setVisible, LBL.setSelected = noop, noop
+g_cocoGUI_creator = {{
+    createMMLabel = function(_, t, s) return setmetatable({{text = t, size = s, sc = 1}}, LBL) end,
+    createSprite = function() return setmetatable({{text = "", size = 0}}, LBL) end,
+}}
+LOADED["MMCheckBox"] = {{new = function() return setmetatable({{text = "", size = 0}}, LBL) end}}
+local Cell = loadfile("{lua_path(assets / ui_growth.ASSIST_CELL)}")()
+for _, case in ipairs({{{{"Hero Trial", true}}, {{"Demon Onslaught", true}}, {{"Demon Onslaught", false}}}}) do
+    local o = setmetatable({{data = case[1], flag = case[2], ignoreContentAdaptWithSize = noop,
+        setAnchorPoint = noop, setSize = noop, setMMContentSize = noop, setTouchEnabled = noop,
+        addNode = noop}}, {{__index = Cell}})
+    Cell.init(o)
+    local half = (#case[1] * 14 + 2 * #case[1]) * o.name.sc / 2
+    io.write(string.format("%.1f %.1f %.3f;", o.name.x - half, o.name.x + half, o.name.sc))
+end
+""")
+    short, long_box, long_free = ([float(v) for v in c.split()] for c in out.strip(";").split(";"))
+    assert short[2] == 1 and short[1] <= 174           # 10 x 14 + 20 = 160: unchanged
+    assert long_box[0] >= 10 - 0.01 and long_box[1] <= 174 + 0.01
+    assert long_free[0] >= 115 - 109 - 0.01 and long_free[1] <= 115 + 109 + 0.01
+
+
+def test_x10_assistant_log_dash_only_with_a_name(assets: Path) -> None:
+    patches = [p for p in ui_growth.PATCHES if "(X-10)" in p.new]
+    assert len(patches) == 4
+    for p in patches:
+        assert p.new in _text(assets / p.relpath) and '.. "-" .. name,' not in p.new
+    expr = 'g_lan:getTxt("m") .. (name and name ~= "" and "-" .. name or "")'
+    out = run_lua(f"""
+g_lan = {{getTxt = function() return "Warrior Arena" end}}
+for _, name in ipairs({{"", "Hard"}}) do io.write({expr}, ";") end
+""")
+    assert out == "Warrior Arena;Warrior Arena-Hard;"
+    assert all(expr.split(" .. ", 1)[1] in p.new for p in patches)

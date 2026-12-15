@@ -114,9 +114,6 @@ def lua_str(s: str) -> str:
     ("Consumables", 28, 112, 40, 12, 1),
     # I-5 training slot quality, one-line box
     ("Purple Training Slot", 22, 190, 40, 12, 1),
-    # I-6 angel skill name left of the + button (the longest angel spell)
-    ("Cupid's Arrow", 20, 96, 52, 14, 2),
-    ("Prayer of the Water God", 20, 96, 52, 12, 3),
     # I-7 aura name (the longest angel aura)
     ("Swiftness of the Water God", 22, 234, 58, 16, 2),
     ("Upgrade Cost", 20, 160, 44, 18, 1),
@@ -124,8 +121,6 @@ def lua_str(s: str) -> str:
     ("This Angel hasn't been Advanced yet. Go Advance it now!", 26, 520, 80, 18, 2),
     ("Advance Points reset every Monday at 5:00\\nThe higher the Advance value, the higher the "
      "Angel's Advance success rate", 26, 490, 80, 14, 4),
-    # I-9 Holy Gleam note
-    ("Note: Inactive auras receive no bonus", 20, 190, 64, 14, 3),
     # I-10 summon preview names
     ("Blackrobe Sorcerer", 20, 210, 58, 18, 2),
     ("Soul Stone (Blackrobe Sorcerer)", 20, 210, 58, 13, 3),
@@ -341,3 +336,107 @@ run(label("Lv:", 24))
         assert bar_right <= 650
     # a short label leaves the bar where stock put it
     assert rows[2][1] == 144
+
+
+# N-07 / T-049: boxes with no height. Patch 12 wraps on spaces within 0.86 of
+# the width (shrinking only a word that does not fit), and the patch scales
+# the block as drawn to its room, so the engine's taller lines cannot push it
+# out (the harness: 1.375 x size per line).
+@pytest.mark.parametrize(("text", "w", "room", "min_drawn"), [
+    ("Absolute Zero Storm", 96, 44, 9),        # N-07, three lines
+    ("Iceblade Judgment", 96, 44, 12),         # two lines
+    ("Cupid's Arrow", 96, 44, 14),
+    ("Note: Inactive auras receive no bonus", 205, 54, 13),   # T-049
+])
+def test_no_height_boxes_wrap_on_spaces_and_scale_to_the_room(text: str, w: int, room: int,
+                                                              min_drawn: float) -> None:
+    fs, lines, widest = fit_case(text, 20, w, 0)
+    # a word wider than the limit is shrunk in one step, which the fixed
+    # stroke allowance makes overshoot 0.86 a little (see the one-line boxes)
+    assert widest <= 0.9 * w
+    scale = min(1, room / (lines * fs * 1.375))
+    assert scale * fs >= min_drawn
+
+
+def test_n07_t049_t050_angel_patches_land(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    cell = patched(assets, ui_items.ANGEL_SKILL_CELL)
+    assert "cc.size(96, 0), kCCTextAlignmentLeft" in cell
+    assert "aura_name:setScale(loaH > 44 and 44 / loaH or 1)" in cell
+    gleam = patched(assets, ui_items.ANGEL_SHENGHUI)
+    assert ("cc.size(205,0))\n    desLabel:setPosition(-12,57)\n"
+            "    desLabel:setAnchorPoint(ccp(0,1))\n") in gleam
+    assert 'g_lan:getTxt("h30013"), 18);' in gleam
+    base = patched(assets, ui_items.ANGEL_BASE)
+    assert "getNameAndGLevel(), 40, 12, harm_bg, nil," in base
+    assert base.count("setScale(loaW > 148 and 148 / loaW or 1)") == 2
+
+
+def test_i20_angel_name_is_scaled_after_the_badge() -> None:
+    out = run_lua("""
+local function label(t, w) return {t = t, w = w, sc = 1,
+    getContentSize = function(self) return {width = self.w} end,
+    getString = function(self) return self.t end,
+    setScale = function(self, k) self.sc = k end} end
+""" + "\n".join(f"""
+do local angelName = label("{t}", {w}); {ui_items._NAME_FIT.format(l="angelName")}
+   io.write(string.format("%.3f ", (angelName.w + 2 * #angelName.t) * angelName.sc)) end"""
+                 for t, w in (("Mage", 50), ("Frost Goddess", 170), ("Goddess of Tomorrow+10", 280))))
+    short, mid, long = (float(v) for v in out.split())
+    assert short == 58 and mid == 148 and long == 148
+
+
+def test_i21_free_draw_tip_wraps_to_two_lines_at_full_size(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    assert "self.bg, cc.size(230, 0), kCCTextAlignmentCenter" in patched(assets, ui_items.TAVERN_FACE)
+    fs, lines, widest = fit_case("First Draw Free Today", 26, 230, 0)
+    # at the stock size, on two lines, both well inside the parchment
+    assert (fs, lines) == (26, 2) and widest * 1.15 <= 260
+
+
+def test_i22_training_line_holds_one_size_inside_the_card(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    out = run_lua(f"""
+DEFAULT_TEXT_FONT = "msyh.ttf"
+PROBES = 0
+-- 0.5 x size per byte, as the fit harness
+CCLabelTTF = {{create = function(_, s, font, fs) PROBES = PROBES + 1
+    return {{getContentSize = function() return {{width = #s * fs * 0.5}} end}} end}}
+g_lan = {{getTxt = function(_, k) return ({{m00330 = "  Training "}})[k] or k end}}
+local Cell = loadfile("{lua_path(assets / ui_items.TRAIN_CELL)}")()
+local label = {{text = "", sc = 1}}
+function label:setText(t) self.text = t end
+function label:getString() return self.text end
+function label:setScale(k) self.sc = k end
+local o = setmetatable({{type = 4, levelLable = label, curLevel = 60, lableIndex = 1,
+    lableStr = {{".", "..", "..."}}}}, {{__index = Cell}})
+for _ = 1, 4 do
+    o:training()
+    io.write(string.format("%s|%.4f; ", label.text, label.sc))
+end
+io.write(PROBES)
+""")
+    *ticks, probes = out.split("; ")
+    texts = [t.split("|")[0] for t in ticks]
+    scales = {t.split("|")[1] for t in ticks}
+    assert texts == ["Lv60  Training .", "Lv60  Training ..", "Lv60  Training ...",
+                     "Lv60  Training ."]
+    # "Lv60  Training ..." is 18 bytes: 18 x 11 + 36 = 234 drawn, scaled to 180
+    # on every tick, whatever the dot count; one probe for the whole loop
+    assert scales == {f"{180 / 234:.4f}"} and probes == "1"
+
+
+def test_i23_angel_advance_tab_has_no_level_placeholder(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    tab = patched(assets, ui_items.ANGEL_TAB)
+    expr = [p for p in ui_items.PATCHES if p.relpath == ui_items.ANGEL_TAB][0].new
+    assert expr in tab and 'g_lan:getTxt("h08001"), g_lan' not in tab
+    title = expr.split(', g_lan:getTxt("h30006")}')[0]
+    out = run_lua(f"""
+for _, t in ipairs({{"Advance Lv.$", "进阶$级"}}) do
+    g_lan = {{getTxt = function(_, k) return k == "h08001" and t or k end}}
+    local v = {{{title}}}
+    io.write(v[1], "|", #v, ";")
+end
+""")
+    assert out == "Advance|1;进阶|1;"
