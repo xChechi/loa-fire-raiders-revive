@@ -164,6 +164,7 @@ from server.config import Config
 from server.modules import (
     cardmaster, carnival, drops, hero, item, magic, mystery, notify, turntable, vip, wonderful,
 )
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.modules.godtower import full_mask, tier_price, var_int, vip_int
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
@@ -668,9 +669,8 @@ def handlers(
                         ),
                     )
             if angel_xp is not None and int(stage["angel_xp"] or 0) > 0:
-                notify.angel_changed(registry, session, angel, {
-                    "level": angel_xp[0], "exp": angel_xp[1],
-                })
+                notify.angel_changed(registry, session, angel,
+                                     angel_xp_fields(cfg, conn, pid, angel, *angel_xp))
         log.info("5_2691 stage %d group %d won by player %d (mask %d%s)", lvl, group, pid,
                  mask, f", cleared, prizes {drops.as_triples(rolled)}" if cleared else "")
         return _answer_end(res, pid, now)

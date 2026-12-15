@@ -45,6 +45,7 @@ from fractions import Fraction
 from server import db
 from server.config import Config
 from server.modules import events, hero, nobility, notify
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -231,7 +232,8 @@ def apply_xp(
     else:
         level, exp = db.add_angel_xp(conn, cfg, pid, entry, gain)
         if always or level != before_level:
-            notify.angel_changed(registry, session, int(entry), {"level": level, "exp": exp})
+            notify.angel_changed(registry, session, int(entry),
+                                 angel_xp_fields(cfg, conn, pid, int(entry), level, exp))
     return gain
 
 

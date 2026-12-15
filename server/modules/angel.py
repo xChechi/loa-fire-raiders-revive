@@ -98,6 +98,22 @@ def ability(cfg: Config, row: sqlite3.Row) -> int:
             + POWER_PER_ADVANCE * int(row["advance_level"]))
 
 
+def xp_notify_fields(
+    cfg: Config, conn: sqlite3.Connection, player_id: int, entry: int, level: int, exp: int,
+) -> dict:
+    """The ident-3 fields after an xp grant: level and exp, plus the power,
+    which 20 x star x level ties to the level (audit open question after
+    caad216: a level-up from xp alone left the shown power stale)."""
+    fields = {"level": int(level), "exp": int(exp)}
+    row = conn.execute(
+        "SELECT * FROM angels WHERE player_id = ? AND angel_entry = ?",
+        (int(player_id), int(entry)),
+    ).fetchone()
+    if row is not None:
+        fields["ability"] = ability(cfg, row)
+    return fields
+
+
 def build_client_angel(registry: Registry, cfg: Config, row: sqlite3.Row):
     entry, star = int(row["angel_entry"]), int(row["star"])
     info = cfg.angel_by_star(entry, star)

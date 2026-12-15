@@ -278,7 +278,14 @@ def test_upgrade_slot_costs_next_quality_row_and_top_refused_329217(reg, world) 
     ).fetchone()["diamond"]) == 5000 - 1880
 
 
-def test_angel_in_slot2_gains_angel_xp_and_pushes_ident3(reg, world) -> None:
+def _angel_power(cfg, conn, pid) -> int:
+    from server.modules import angel
+
+    row = conn.execute("SELECT * FROM angels WHERE player_id = ?", (pid,)).fetchone()
+    return angel.ability(cfg, row)
+
+
+def test_angel_in_slot2_gains_angel_xp_and_pushes_ident3(reg, cfg, world) -> None:
     """Guide 11206-11208 trains the angel in slot 2 (TrainList.lua:39-43)."""
     conn, pid, handlers, session, clock = world
     grant_angel(conn, pid, GODDESS, level=1, star=1)
@@ -297,7 +304,9 @@ def test_angel_in_slot2_gains_angel_xp_and_pushes_ident3(reg, world) -> None:
     assert (int(row["level"]), int(row["exp"])) == (11, 142)
     notes = _notes(session, 3)
     assert len(notes) == 1 and notes[0].refer == GODDESS
-    assert _decode(notes[0], notify.ANGEL_FIELDS) == {"level": 11, "exp": 142}
+    # the power follows the level (20 x star x level, owner ruling 14-12-2026)
+    assert _decode(notes[0], notify.ANGEL_FIELDS) == {
+        "level": 11, "exp": 142, "ability": _angel_power(cfg, conn, pid)}
 
 
 # --- Wave 2 A5: xp potions on a slot (5_2125) and buying them (5_2165) -------
@@ -428,7 +437,7 @@ def test_more_potions_than_owned_refused_327942(reg, world) -> None:
     assert int(heroes_of(conn, pid)[0]["xp"]) == 0
 
 
-def test_potion_on_an_angel_pushes_ident3(reg, world) -> None:
+def test_potion_on_an_angel_pushes_ident3(reg, cfg, world) -> None:
     from server.db import grant_item
 
     conn, pid, handlers, session, _ = world
@@ -440,7 +449,8 @@ def test_potion_on_an_angel_pushes_ident3(reg, world) -> None:
     res = _speed_up(reg, handlers, session, slot=2)
     assert res.status == 0
     assert (res.train.refer_type, res.train.level, res.train.exp) == (2, 3, 10)
-    assert _decode(_notes(session, 3)[0], notify.ANGEL_FIELDS) == {"level": 3, "exp": 10}
+    assert _decode(_notes(session, 3)[0], notify.ANGEL_FIELDS) == {
+        "level": 3, "exp": 10, "ability": _angel_power(cfg, conn, pid)}
 
 
 def test_buy_ten_1100_costs_3000_gold(reg, world) -> None:

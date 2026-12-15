@@ -203,3 +203,25 @@ def test_angel_responses_serialise(reg, world) -> None:
     _star_up(reg, handlers, session, entry=777).SerializeToString()
     for _s, _c, m in session.outbox:
         m.SerializeToString()
+
+
+def test_xp_notify_fields_carry_the_power_of_the_new_level(tmp_path) -> None:
+    """Audit question after caad216: a level-up from xp alone left the shown
+    power stale; the xp push now carries it."""
+    from server.config import Config
+    from server.db import add_angel_xp, connect, create_player, grant_angel
+    from server.modules import angel
+
+    cfg = Config.load(Path(".stock"))
+    try:
+        conn = connect(tmp_path / "player.db")
+        pid = create_player(conn, "stefan", "stefan", guide_id=0)
+        grant_angel(conn, pid, 500000, level=1, star=1)
+        row = conn.execute("SELECT * FROM angels WHERE player_id = ?", (pid,)).fetchone()
+        before = angel.ability(cfg, row)
+        level, exp = add_angel_xp(conn, cfg, pid, 500000, 50)   # 20 + 30: level 3
+        assert angel.xp_notify_fields(cfg, conn, pid, 500000, level, exp) == {
+            "level": 3, "exp": 0, "ability": before + 2 * angel.POWER_PER_STAR_LEVEL}
+        assert angel.xp_notify_fields(cfg, conn, pid, 500001, 1, 0) == {"level": 1, "exp": 0}
+    finally:
+        cfg.close()

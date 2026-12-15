@@ -64,6 +64,7 @@ from typing import Callable
 from server import db
 from server.config import Config
 from server.modules import drops, hero, herotrial, item, notify
+from server.modules.angel import xp_notify_fields as angel_xp_fields
 from server.net.registry import Registry
 from server.net.server import Handler, Session, fill_required
 from server.settings import Settings
@@ -341,9 +342,8 @@ def handlers(
                         ),
                     )
             if angel_xp is not None:
-                notify.angel_changed(registry, session, int(req.angel), {
-                    "level": angel_xp[0], "exp": angel_xp[1],
-                })
+                notify.angel_changed(registry, session, int(req.angel), angel_xp_fields(
+                    cfg, conn, pid, int(req.angel), *angel_xp))
             log.info(
                 "5_2731 stage %d won by player %d (%s), prizes %s",
                 lvl, pid, "first clear, no run used" if first else "one run used",
