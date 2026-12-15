@@ -546,4 +546,21 @@ PATCHES: tuple[Patch, ...] = (
           "            self.attrTfd1:setString(\"\")\n"
           "        end\n"
           "        loaFitBreakRow(self) -- LOA private server (H-33)\n"),
+    # H-34 (T-017 remainder). RoleBreakInfoPanel: the guide sentence and each
+    #     player record are runs laid end to end, a run's offsetPos.x being
+    #     the gap after it; the hero name and h12013 had none, so English
+    #     read "Astral HunterBreak Through To+ 1". Both get the 10 the other
+    #     words have (Chinese gets the same small gap). The "*" after "Stone"
+    #     is the wording of h12011 (a request to localise/write.py).
+    *[Patch(BREAK_GUIDE,
+            f"{ind}{{type = \"text\", text = {name},fontSize = {fs},color = g_colorManager.C3_GREEN}},\n"
+            "\n"
+            f"{ind}{{type = \"text\", text = g_lan:getTxt(\"h12013\"),fontSize = {fs}}},\n",
+            f"{ind}{{type = \"text\", text = {name},fontSize = {fs},color = g_colorManager.C3_GREEN,"
+            "offsetPos = ccp(10,0)},\n"
+            "\n"
+            f"{ind}{{type = \"text\", text = g_lan:getTxt(\"h12013\"),fontSize = {fs},"
+            "offsetPos = ccp(10,0)},\n")
+      # the guide sentence (showInfoDes) and a player record (getShowContent)
+      for ind, name, fs in (("      ", "data.hero_name", 28), ("\t    ", "name", 24))],
 )

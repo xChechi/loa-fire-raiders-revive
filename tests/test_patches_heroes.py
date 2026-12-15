@@ -370,3 +370,26 @@ row("Agility:", 0, 0.1, {{attrName = "Agility:", value = 0.3, addValue = 0.1}})
         assert pos == "true"
     sizes = [int(c.split()[5]) for c in out.split("; ")[:3]]
     assert sizes[0] == 20 and sizes[1] < 20
+
+
+def test_h34_hero_name_and_break_through_words_have_a_gap(assets: Path) -> None:
+    out = run_lua(f"""
+g_colorManager = setmetatable({{}}, {{__index = function() return 0 end}})
+g_lan = {{getTxt = function(_, k) return ({{h12010 = "Player", h12011 = "Costs Breakthrough Stone*",
+    h12012 = ", will", h12013 = "Break Through To", h12007 = "Guide"}})[k] or k end}}
+g_dataManager = {{getTableData = function() return {{{{name = "Astral Hunter"}}}} end}}
+-- createContentNode: a run, then a space where offsetPos.x leaves a gap
+g_gameUI_Tools = {{createContentNode = function(_, tab)
+    local s = ""
+    for _, v in ipairs(tab) do s = s .. v.text .. ((v.offsetPos and v.offsetPos.x > 0) and " " or "") end
+    io.write(s, "|")
+    return {{setPosition = noop, setScale = noop}}, 0
+end}}
+local P = loadfile("{lua_path(assets / ui_heroes.BREAK_GUIDE)}")()
+local o = setmetatable({{rootNode = {{addChild = noop}}}}, {{__index = P}})
+P.getShowContent(o, {{entry = 1, nickname = "Bob", stone_amount = 105, breakthrough_level = 1}})
+P.showInfoDes(o, {{max_stone = 105, hero_name = "Astral Hunter", break_level = 1}})
+""")
+    record, guide = out.split("|")[:2]
+    assert "Astral Hunter Break Through To + 1" in record
+    assert "Astral Hunter Break Through To + 1" in guide
