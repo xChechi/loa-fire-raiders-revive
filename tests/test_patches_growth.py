@@ -349,26 +349,50 @@ vardump = noop
 
 def test_x7_academy_texts_fit_their_room_below_the_banner(assets: Path) -> None:
     out = run_lua(ACADEMY_LABEL + f"""
-g_lan = {{getTxt = function(_, k) return ({{
-    ad0_11000_desc = "    At the Training Grounds, members can speed up each other's training.",
-    ad0_11000_tips = "Upgrading tech improves training efficiency and the rewards for helping others.",
-}})[k] or k end}}
+g_colorManager = {{C3_WHITE = "white"}}
+function ccc3(r, g, b) return r == 0xff and "orange" or "stroke" end
+function ccp(x, y) return {{x = x, y = y}} end
+MADE, PARENT = {{}}, {{addChild = noop}}
+function LBL:setVisible(v) self.visible = v end
+function LBL:getParent() return PARENT end
+function LBL:removeFromParent() self.removed = true end
+function LBL:setPosition(p) self.y = p.y; self.x = p.x end
+ui = {{TEXT_ALIGN_LEFT = 0}}
+DEFAULT_TEXT_FONT = "msyh.ttf"
+CCLabelTTF = {{create = function(_, t, font, s, box)
+    local l = newLabel(s); l.w = box.width; l.text = t; MADE[#MADE + 1] = l; return l end}}
+function LBL:enableStrokeEx() end
+function LBL:setColor(c) self.color = c end
+function LBL:setAnchorPoint(a) self.ay = a.y end
 local P = loadfile("{lua_path(assets / ui_growth.ACADEMY)}")()
-local item = {{setData = noop}}
-local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
-    research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
-    items = {{item}}}}, {{__index = P}})
-o:setData({{techs = {{{{building = 11000, effect_type = 1}}}}}})
-for _, l in ipairs({{o.labelDesc, o.labelTip}}) do
-    local h = l:getContentSize().height * l.sc
-    io.write(string.format("%.1f %.1f %s|", l.y - h / 2, l.y + h / 2, l.text:sub(1, 3)))
+local function open(key, desc, tips)
+    g_lan = {{getTxt = function(_, k) return ({{[key .. "_desc"] = desc, [key .. "_tips"] = tips}})[k] or k end}}
+    local item = {{setData = noop}}
+    local o = setmetatable({{labelDesc = newLabel(22), labelTip = newLabel(22),
+        research = {{setItemId = noop}}, scroll = {{getContentSize = function() return {{}} end}},
+        items = {{item}}}}, {{__index = P}})
+    o:setData({{techs = {{{{building = tonumber(key:sub(5)), effect_type = 1}}}}}})
+    local d, t = o.loaAcademy[1], o.loaAcademy[2]
+    io.write(string.format("%s %s %.1f %.1f %.1f %.1f %.3f %.3f %s %s %s %d %d|", d.color, t.color,
+        d.y, d.y - d:getContentSize().height * d.sc, t.y, t.y - t:getContentSize().height * t.sc,
+        d.sc, t.sc, d.text:sub(1, 3), tostring(o.labelDesc.visible), tostring(o.labelTip.visible),
+        d.size, t.size))
 end
+open("ad0_11000", "    At the Training Grounds, members can speed up each other's training.",
+     "Upgrading tech improves training efficiency and the rewards for helping others.")
+open("ad0_12000", "Members can set sail from the Docks aboard warships, enter embattled waters, "
+     .. "and fight warriors from other Guilds.", "Upgrading tech effectively boosts your stats in sea battles.")
 """)
-    desc, tips = (c.split() for c in out.split("|")[:2])
-    assert float(desc[0]) >= 128 - 0.01 and float(desc[1]) <= 232 + 0.01 and desc[2] == "At"
-    assert float(tips[0]) >= 6 - 0.01 and float(tips[1]) <= 122 + 0.01
-    # the description sits clear of the banner (y 238) and above the tips
-    assert float(tips[1]) < float(desc[0])
+    for case in out.split("|")[:2]:
+        dc, tc, d_top, d_bot, t_top, t_bot, dk, tk, first, dv, tv, ds, ts_ = case.split()
+        assert (dc, tc, dv, tv) == ("white", "orange", "false", "false")
+        # one size for both, the description first and clear of the banner
+        assert dk == tk and ds == ts_ and float(d_top) == 234 and first != "   "
+        assert float(t_top) <= float(d_bot) - 8 + 0.01 and float(t_bot) >= 14 - 0.01
+    sizes = [int(c.split()[11]) * float(c.split()[6]) for c in out.split("|")[:2]]
+    # Training Grounds at 22 or close; the Docks pair (the harness counts 11 per
+    # byte at 22 and lines of 1.375 x size, wider than the game) still at 15 or more
+    assert sizes[0] >= 19 and sizes[1] >= 15
 
 
 # The research card with fake engine classes: labels 0.5 x size per byte

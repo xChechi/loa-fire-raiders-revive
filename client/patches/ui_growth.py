@@ -174,29 +174,52 @@ end
 
 '''
 
-# X-7 (T-150 remainder). Guild > Academy, the building panel (labelBg, 260 x
-# 280, origin bottom-left): W-15 (ui_world) gave the white description and
-# the orange tips each a 244 x 130 box, but in run 38b both were cut by
-# their box (the engine's lines are taller than patch 12's measure, and a
-# box clips what overflows it) and the description's top lines sat under
-# the building's name banner, which covers the panel down to about y 238.
-# In English each text loses its box height (244 wide, no height), so patch
-# 12 wraps it on spaces at the stock 22 and nothing is clipped, loses the
-# description's leading indent, and the block as drawn is scaled to its
-# room and centred there: the description 128 to 232, the tips 6 to 122.
+# X-7 (T-150 remainder, H2-3). Guild > Academy, the building panel (labelBg,
+# 260 x 280, origin bottom-left): W-15 (ui_world) gave the white description
+# and the orange tips each a 244 x 130 box, but in run 38b both were cut by
+# their box and the description's top lines sat under the building's name
+# banner, which covers the panel down to about y 238. The first fix reset
+# the box height and set the text again on the same labels; run 39 showed
+# it wrapped for 22 but drew at the size the earlier fit had shrunk the
+# label to (Docks: about 8 px, lines a third of the width, g-docks).
+# In English the two stock labels are now hidden and two new labels are
+# created with the text (CCLabelTTF directly, as MMLabel never goes below
+# 20; the create hook wraps on spaces, 244 wide, no height), white and
+# orange with the panel's dark stroke, one font size for both: 22, or one
+# point smaller at a time (14 at least) until, stacked from y 234 down with
+# 8 between, they end by y 14; a pair still too tall at 14 is scaled to fit.
+# Re-wrapping at the smaller size uses the width, where scaling would not
+# (Docks, the longest pair: about 18, as large as the tip was in run 39).
 _ACADEMY_TEXTS = r'''    -- LOA private server (X-7): the two texts fit their room, see client/patches/ui_growth.py.
     pcall(function()
         local key = "ad0_"..techs[1].building
-        for _, p in ipairs({{self.labelDesc, key.."_desc", 128, 232}, {self.labelTip, key.."_tips", 6, 122}}) do
-            local l, t = p[1], g_lan:getTxt(p[2])
-            if type(t) == "string" and t ~= "" and not t:find("[\227-\233]") then
-                l:setDimensions(cc.size(244, 0))
-                l:setString((t:gsub("^%s+", "")))
-                local h, room = l:getContentSize().height, p[4] - p[3]
-                l:setScale(h > room and room / h or 1)
-                l:setPositionY((p[3] + p[4]) / 2)
+        local desc, tips = g_lan:getTxt(key.."_desc"), g_lan:getTxt(key.."_tips")
+        if type(desc) ~= "string" or type(tips) ~= "string" then return end
+        if (desc .. tips):find("[\227-\233]") then return end
+        for _, l in ipairs(self.loaAcademy or {}) do l:removeFromParent() end
+        self.loaAcademy = nil
+        self.labelDesc:setVisible(false)
+        self.labelTip:setVisible(false)
+        local parent, specs = self.labelDesc:getParent(),
+            {{(desc:gsub("^%s+", "")), g_colorManager.C3_WHITE}, {(tips:gsub("^%s+", "")), ccc3(0xff, 0xa8, 0x05)}}
+        local made, h1, h2
+        for size = 22, 14, -1 do
+            made = {}
+            for i, spec in ipairs(specs) do
+                local l = CCLabelTTF:create(spec[1], DEFAULT_TEXT_FONT, size, cc.size(244, 0), ui.TEXT_ALIGN_LEFT)
+                l:enableStrokeEx(ccc3(0x34, 0x20, 0x12), 2)
+                l:setColor(spec[2])
+                l:setAnchorPoint(ccp(0.5, 1))
+                made[i] = l
             end
+            h1, h2 = made[1]:getContentSize().height, made[2]:getContentSize().height
+            if h1 + h2 <= 234 - 14 - 8 then break end
         end
+        parent:addChild(made[1]); parent:addChild(made[2])
+        local k = math.min(1, (234 - 14 - 8) / (h1 + h2))
+        made[1]:setScale(k); made[1]:setPosition(ccp(130, 234))
+        made[2]:setScale(k); made[2]:setPosition(ccp(130, 234 - h1 * k - 8))
+        self.loaAcademy = made
     end)
 '''
 
