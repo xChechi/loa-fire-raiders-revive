@@ -29,6 +29,7 @@ ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
 RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
 ASSIST_CELL = UI + "assistant/FunctionCell.lua"
 ACADEMY_BOX = UI + "sociaty/sociatyResearch/SociatyResearchBox.lua"
+ASSIST_PANEL = UI + "assistant/AssistantPanel.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -481,4 +482,36 @@ PATCHES: tuple[Patch, ...] = (
           "        end\n"
           "        loaFit(label)\n"
           "    end)\n"),
+    # X-12 (H2-5, N39-17). Angel Assistant side tabs (AssistantPanel): each
+    #     title is a 28-point label in a 40 x 200 box hung off the tab at
+    #     (-21, -65), a box taller than the 125-high tab, where Chinese
+    #     stacks its two glyphs at the box's top. In English the side-tab
+    #     hook (G-1) turns the title and fills that box, so on screen (run 39
+    #     assist) "Settings" ran from y 70 to 190 above the selected tab
+    #     (145 to 258) and "Log" hid behind the first tab, its "g" showing.
+    #     In English the stock label is hidden and the title is a plain
+    #     label (no box, so neither patch 12 nor G-1 touches it) turned 90
+    #     degrees, added to the tab group in the same space as the tabs
+    #     themselves, centred on the tab's body: the tab is anchored at its
+    #     right-middle at (0, 390 - k * 150) and its body is the right 65 of
+    #     the image, so the centre is (-32, 390 - k * 150). Scaled, stroke
+    #     included, to at most 100 long (the body is about 113 high).
+    Patch(ASSIST_PANEL,
+          "        tepmTab:addNode(tabTfd1, 200);\n",
+          "        tepmTab:addNode(tabTfd1, 200);\n"
+          "        -- LOA private server (X-12): an English title sits on its tab.\n"
+          "        pcall(function()\n"
+          "            local t = tempTabTxtAry[k]\n"
+          "            if type(t) ~= \"string\" or t:find(\"[\\227-\\233]\") then return end\n"
+          "            tabTfd1:setVisible(false)\n"
+          "            local l = CCLabelTTF:create(t, DEFAULT_TEXT_FONT, 28)\n"
+          "            l:enableStrokeEx(g_colorManager.C3_BLACK2, 2)\n"
+          "            l:setColor(g_colorManager.C3_WHITE)\n"
+          "            l:setAnchorPoint(ccp(0.5, 0.5))\n"
+          "            l:setRotation(90)\n"
+          "            local w = l:getContentSize().width + 2 * #t\n"
+          "            l:setScale(w > 100 and 100 / w or 1)\n"
+          "            l:setPosition(ccp(-32, 390 - k * 150))\n"
+          "            self.tabGroup:addChild(l, 1000)\n"
+          "        end)\n"),
 )

@@ -587,3 +587,53 @@ io.write(string.format("%.2f;", drawn(label)))
     assert float(grounds) == 200.0
     assert lobby.split() == ["85.00", "1.00"]       # a name that fits keeps its size
     assert float(locked) <= 200.0                    # longest line of the locked text
+
+
+def test_x12_assistant_side_titles_sit_on_their_tab(assets: Path) -> None:
+    out = run_lua(f"""
+function noop() end
+g_require_components, g_require_utils, g_require_ui = "components.", "utils.", "ui."
+DEFAULT_TEXT_FONT = "msyh.ttf"
+g_load_assets = ""
+ui = {{TEXT_ALIGN_LEFT = 0}}
+function CCSize(w, h) return {{width = w, height = h}} end
+g_colorManager = {{C3_WHITE = "white", C3_BLACK2 = "black2"}}
+g_lan = {{getTxt = function(_, k) return ({{ass000002 = "Settings", ass000003 = "Log"}})[k] end}}
+local function node()
+    local n = {{sc = 1, visible = true}}
+    function n:setAnchorPoint(a) self.a = a end
+    function n:setPosition(p) self.x, self.y = p.x, p.y end
+    function n:setColor() end
+    function n:setVisible(v) self.visible = v end
+    function n:addNode() end
+    return n
+end
+TITLES, STOCK = {{}}, {{}}
+CCLabelTTF = {{create = function(_, t, font, s)
+    local l = node(); l.text = t
+    function l:getContentSize() return {{width = #self.text * 14}} end
+    function l:enableStrokeEx() end
+    function l:setRotation(r) self.rot = r end
+    function l:setScale(k) self.sc = k end
+    TITLES[#TITLES + 1] = l; return l end}}
+g_cocoGUI_creator = {{createMMLabel = function() local l = node(); STOCK[#STOCK + 1] = l; return l end}}
+LOADED["MMSTabGroup"] = {{new = function()
+    local g = node(); g.kids = {{}}
+    function g:addWidgetTab(tab, name, x, y) tab.x, tab.y = x, y end
+    function g:addChild(c, z) self.kids[#self.kids + 1] = {{c, z}} end
+    g.setSelectIndex = noop
+    return g end}}
+LOADED["MMSBtnWithNum"] = {{new = function() return node() end}}
+local P = loadfile("{lua_path(assets / ui_growth.ASSIST_PANEL)}")()
+local o = setmetatable({{bg = {{addChild = noop}}}}, {{__index = P}})
+P.initTabGroup(o)
+for i, l in ipairs(TITLES) do
+    io.write(string.format("%s %.0f %.0f %d %.2f %s %s;", l.text, l.x, l.y, l.rot,
+        (#l.text * 14 + 2 * #l.text) * l.sc, tostring(STOCK[i].visible), tostring(o.tabGroup.kids[i][2])))
+end
+""")
+    rows = [c.split() for c in out.strip(";").split(";")]
+    # centred on each tab's body (right-middle anchor at (0, 390 - k * 150))
+    assert [r[:4] for r in rows] == [["Settings", "-32", "240", "90"], ["Log", "-32", "90", "90"]]
+    assert all(float(r[4]) <= 100.01 for r in rows) and float(rows[0][4]) == 100.0
+    assert all(r[5] == "false" and r[6] == "1000" for r in rows)
