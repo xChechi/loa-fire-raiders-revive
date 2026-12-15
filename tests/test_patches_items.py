@@ -384,3 +384,11 @@ do local angelName = label("{t}", {w}); {ui_items._NAME_FIT.format(l="angelName"
                  for t, w in (("Mage", 50), ("Frost Goddess", 170), ("Goddess of Tomorrow+10", 280))))
     short, mid, long = (float(v) for v in out.split())
     assert short == 58 and mid == 148 and long == 148
+
+
+def test_i21_free_draw_tip_wraps_to_two_lines_at_full_size(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    assert "self.bg, cc.size(230, 0), kCCTextAlignmentCenter" in patched(assets, ui_items.TAVERN_FACE)
+    fs, lines, widest = fit_case("First Draw Free Today", 26, 230, 0)
+    # at the stock size, on two lines, both well inside the parchment
+    assert (fs, lines) == (26, 2) and widest * 1.15 <= 260

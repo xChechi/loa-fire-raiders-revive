@@ -26,6 +26,7 @@ ANGEL_ADVANCE = UI + "angel/AngelAdvance.lua"
 ANGEL_SHENGHUI = UI + "angel/AngelShengHui.lua"
 ANGEL_BASE = UI + "angel/AngelBasePanel.lua"
 TAVERN_PREVIEW = UI + "tavern/TavernPerviewPanel.lua"
+TAVERN_FACE = UI + "tavern/fg/TavernFace.lua"
 ALL_SHOP = UI + "AllShopUI.lua"
 STORE_TAB = UI + "allStore/StoreTabRender.lua"
 BARGAIN = UI + "normalShop/BargainPanel.lua"
@@ -401,4 +402,17 @@ PATCHES: tuple[Patch, ...] = (
           "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24)\n",
           "\tlocal renderName = g_cocoGUI_creator:createMMLabel(self.data.name , 24, nil, "
           f"CCSize(110, 34), ui.TEXT_ALIGN_CENTER); renderName:{_VCENTER}\n"),
+    # I-21 (T-052). Summon card, "First Draw Free Today" (TavernFace:88, the
+    #     card's parchment at y -148 and the card back above the Summon
+    #     button at y 87): a 200 x 31 one-line box, so patch 12 shrank the
+    #     whole line to about 15 on a parchment about 260 wide. The box is
+    #     230 wide with no height: patch 12 wraps on spaces at 26 ("First
+    #     Draw / Free Today"), two lines that both places have room for; the
+    #     1.15 pulse stays inside the parchment.
+    Patch(TAVERN_FACE,
+          '\tlocal txt_free_tip = g_cocoGUI_creator:add_txt_mm(26,g_lan:getTxt("z00511"), x, y, '
+          "self.bg, cc.size(200, 31), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          '\tlocal txt_free_tip = g_cocoGUI_creator:add_txt_mm(26,g_lan:getTxt("z00511"), x, y, '
+          "self.bg, cc.size(230, 0), kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)"
+          " -- LOA private server (I-21)\n"),
 )
