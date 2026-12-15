@@ -580,6 +580,54 @@ def test_login_during_a_stay_resends_5_2020_for_both_merchants(reg, settings, cf
     assert [m for s, c, m in session.outbox if (s, c) == (5, 2022)] == []
 
 
+def _legacy_stay(conn, pid, vip_level: int, diamond: int) -> int:
+    """A pre-Wave-19 free stay (O-W21-3): stay 0, appear > 0, bought 0."""
+    import time
+
+    from server.modules import vip
+
+    appear = int(time.time()) - 86400
+    conn.execute(
+        "UPDATE players SET vip = ?, vip_xp = ?, diamond = ?, mystery_appear = ?,"
+        " mystery_stay = 0, mystery_bought = 0 WHERE id = ?",
+        (vip_level, vip.VIP_EXP[vip_level - 1], diamond, appear, pid),
+    )
+    conn.commit()
+    return appear
+
+
+def test_login_converts_a_legacy_free_stay_without_charge(reg, settings, cfg) -> None:
+    """REQ-generic-5 (TODO Open Wave 21 "Cost 6880"): the Purchase panel
+    prints store_info(2).buy_cost from the client's table, so a legacy free
+    stay is marked bought at login, free of charge, and 5_2020 {store 2,
+    stay_time 0} goes out as after the free 5_2133."""
+    from server.modules import player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    appear = _legacy_stay(conn, pid, 14, diamond=100)
+    session.outbox.clear()
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")())
+    row = find_player(conn, "stefan")
+    assert int(row["mystery_bought"]) == 1
+    assert int(row["diamond"]) == 100
+    assert (int(row["mystery_appear"]), int(row["mystery_stay"])) == (appear, 0)
+    shown = [m for s, c, m in session.outbox if (s, c) == (5, 2020) and m.store.store == 2]
+    assert len(shown) == 1
+    assert (shown[0].store.lastappear, shown[0].store.stay_time) == (appear, 0)
+    assert len(shown[0].store.merchandise) == int(cfg.store(2)["merchandise_amount"])
+
+
+def test_login_leaves_a_legacy_stay_below_vip14_alone(reg, settings, cfg) -> None:
+    from server.modules import player
+
+    conn, pid, _h, session = _merchant_world(reg, settings, cfg, 0)
+    _legacy_stay(conn, pid, 13, diamond=100)
+    player.handlers(reg, settings, conn, cfg)[(5, 2005)](
+        session, reg.message_class("QueryMyselfReq")())
+    assert int(find_player(conn, "stefan")["mystery_bought"]) == 0
+
+
 def test_login_after_the_stay_resends_no_5_2020(reg, settings, cfg) -> None:
     import random
     import time
