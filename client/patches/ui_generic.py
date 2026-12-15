@@ -722,4 +722,40 @@ PATCHES: tuple[Patch, ...] = (
           "    local loaW = self.nameTfd:getContentSize().width + 2 * #self.nameTfd:getString() "
           "-- LOA private server (G-28)\n"
           "    self.nameTfd:setScale(loaW > 184 and 184 / loaW or 1)\n"),
+    # G-29. Ten-thousand units (fz-text R2-text-1, T2-3, run 39 N39-04
+    #       `rank-player`, `rank-guild`): Chinese counts big numbers in 万
+    #       (10,000), and these places print value / 10000 followed by b00088
+    #       or c00184 万, which English writes " 10K": 112,700 power read
+    #       "11.3 10K". English counts in thousands, so each prints value /
+    #       1000 with "K" (one decimal, ".0" dropped: "112.7K", "50K"); the
+    #       Angel ranking, which switches above 10,000,000, prints millions
+    #       ("12.3M"). MMTools:getNum1's spelled-out Chinese numerals
+    #       (MMTools.lua:1615-1625) are a different thing and stay.
+    Patch(UI + "top/TopRightRow.lua",
+          '\t\t\tgdata.score = string.format("%.1f",gdata.score/10000)..g_lan:getTxt("b00088");\n',
+          '\t\t\tgdata.score = (string.format("%.1fK", gdata.score / 1000):gsub("%.0K$", "K"));'
+          " -- LOA private server (G-29)\n"),
+    Patch("scripts/app/game/utils/MMTools.lua",
+          '    return (math.floor(num/1000)*0.1)..g_lan:getTxt("c00184");\n',
+          '    return (string.format("%.1fK", num / 1000):gsub("%.0K$", "K")); -- LOA private server (G-29)\n'),
+    Patch(UI + "angelPeng/AngelPengInfoPanel.lua",
+          'strAry[3] = string.format("%.1f" .. g_lan:getTxt("c00184"),data.score/10000)\n',
+          'strAry[3] = string.format("%.1fM", data.score / 1000000) -- LOA private server (G-29)\n'),
+    Patch(UI + "guildGve/GVERankUI.lua",
+          'value = string.format("%.1f", value / 10000)..g_lan:getTxt("c00184")\n',
+          'value = (string.format("%.1fK", value / 1000):gsub("%.0K$", "K")) -- LOA private server (G-29)\n'),
+    Patch(UI + "guildGve/rank/GveRankRightRow.lua",
+          'valStr = string.format("%.1f", toint(gdata.values[1]) / 10000)..g_lan:getTxt("c00184")\n',
+          'valStr = (string.format("%.1fK", toint(gdata.values[1]) / 1000):gsub("%.0K$", "K"))'
+          " -- LOA private server (G-29)\n"),
+    Patch(UI + "wonderfulactivity2/CardRewardRender.lua",
+          '\t\ttempRewardItem.numTfd:setString(wan .. g_lan:getTxt("c00184"))\n',
+          '\t\ttempRewardItem.numTfd:setString((string.format("%.1fK", tonumber(data.amount) / 1000)'
+          ':gsub("%.0K$", "K"))) -- LOA private server (G-29)\n'),
+    *[Patch(UI + f"{d}/WonderfulActRewardRender.lua",
+            f'\n{tabs}tempRewardItem.numTfd:setString(wan .. g_lan:getTxt("c00184"))\n',
+            f'\n{tabs}tempRewardItem.numTfd:setString((string.format("%.1fK", '
+            'tempRewardData.amount / 1000):gsub("%.0K$", "K"))) -- LOA private server (G-29)\n')
+      for d in ("wonderfulactivity2", "wonderfulactivity3") for tabs in ("\t\t\t\t", "\t\t\t")],
+
 )

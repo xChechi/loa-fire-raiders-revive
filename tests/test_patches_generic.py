@@ -630,3 +630,29 @@ io.write(run("Flamespirit Spell Ring", 223), " ", run("Doom Bell", 100))
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == "0.689 1.000"
+
+
+@needs_luajit
+def test_g29_power_reads_in_thousands() -> None:
+    # run 39 `rank-player`: 112,700 read "11.3 10K"
+    (patch,) = [p for p in ui_generic.PATCHES if p.relpath.endswith("top/TopRightRow.lua")
+                and "b00088" in p.old]
+    lua = ("local out = {}\nfor _, v in ipairs({112700, 50000, 1234567}) do\n"
+           "local gdata = {score = v}\n" + patch.new + "out[#out + 1] = gdata.score\nend\n"
+           'io.write(table.concat(out, " "))')
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "112.7K 50K 1234.6K"
+
+
+def test_g29_every_ten_thousand_unit_place_is_patched(patched: Path) -> None:
+    for rel in ("top/TopRightRow.lua", "angelPeng/AngelPengInfoPanel.lua", "guildGve/GVERankUI.lua",
+                "guildGve/rank/GveRankRightRow.lua", "wonderfulactivity2/CardRewardRender.lua",
+                "wonderfulactivity2/WonderfulActRewardRender.lua",
+                "wonderfulactivity3/WonderfulActRewardRender.lua"):
+        text = _text(patched, UI_DIR + rel)
+        assert 'g_lan:getTxt("c00184")' not in text.replace('--c00184', ''), rel
+        assert 'getTxt("b00088")' not in text, rel
+    tools = _text(patched, "scripts/app/game/utils/MMTools.lua")
+    assert 'return (string.format("%.1fK", num / 1000):gsub("%.0K$", "K"));' in tools
+
