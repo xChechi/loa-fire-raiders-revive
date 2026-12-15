@@ -575,13 +575,13 @@ def test_patch_27_wraps_shop_slot_names_to_the_slot_width(assets: Path) -> None:
             "CCSize(216, 56), ui.TEXT_ALIGN_CENTER); "
             "self.nameTfd:setVerticalAlignment(kCCVerticalTextAlignmentCenter);") in render
     # the wrapped lines are scaled to the 40 between the price plate and the
-    # clip below, and the widest line to the 168 inside the store's clip edge
+    # clip below, and the widest line to the 126 inside the store's clip edge (run 39)
     scale = ('for line in (self.nameTfd:getString() .. "\\n"):gmatch("(.-)\\n") do '
              "lines = lines + 1; widest = math.max(widest, CCLabelTTF:create(line, "
              "self.nameTfd:getFontName(), self.nameTfd:getFontSize()):getContentSize().width + 2 * #line) end; "
              "local h = CCLabelTTF:create(self.nameTfd:getString(), self.nameTfd:getFontName(), "
              "self.nameTfd:getFontSize()):getContentSize().height + 4; "
-             "self.nameTfd:setScale(math.min(1, 40 / h, 168 / math.max(widest, 1)))")
+             "self.nameTfd:setScale(math.min(1, 40 / h, 126 / math.max(widest, 1)))")
     assert render.count(scale) == 1
     assert render.index("self.nameTfd:setString(itemData.itemVo.name);") < render.index(scale)
 

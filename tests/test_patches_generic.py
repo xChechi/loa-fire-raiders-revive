@@ -496,8 +496,8 @@ UI_DIR = "scripts/app/game/view/ui/"
     ("newtask/NewTaskUI.lua", "28, ccp(-43, -52), CCSize(35, 90), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "24, ccp(-24, -99), CCSize(50, 140), ui.TEXT_ALIGN_CENTER);"),
     ("SignUI2.lua", "CCSize(self.signBg:getContentSize().width-10, 36), ui.TEXT_ALIGN_CENTER)"),
-    # G-12: the old-price group follows the new price
-    ("VIPGiftUI.lua", "for i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end"),
+    # G-12: the price row is centred on the panel and scaled to its inside
+    ("VIPGiftUI.lua", "local r, L, R = self.loaRow, -550, 30"),
     # G-13, G-14: long log lines and the privilege-card lines are scaled
     ("assistant/GoldTryDataCell.lua", "if loaW and loaW > 515 then node:setScale(515 / loaW) end"),
     ("wonderfulactivity2/WonderActInfoPanel.lua", "if w > 780 then t:setScale(780 / w) end"),
@@ -529,33 +529,41 @@ def test_g20_guide_speaker_name_size_follows_its_width(patched: Path) -> None:
 def test_g23_merchant_sign_leaves_the_activity_rows(patched: Path) -> None:
     text = _text(patched, "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua")
     assert "ccp(725, 565)" not in text
-    assert 'ccp(950, 420), "SECREATE_CLICK")' in text
+    assert 'ccp(940, 320), "SECREATE_CLICK")' in text
 
 
 @needs_luajit
-def test_g12_old_price_group_starts_after_the_new_price() -> None:
-    # the update branch of G-12 on stand-ins: "Now" price ends at x 100,
-    # "Original Price:" (170 wide) ends at a stock x 200 -> starts 30, so
-    # the group moves 100 + 24 - 30 = 94; a short price leaves it in place
+def test_g12_price_row_fits_the_panel() -> None:
+    # the update branch of G-12 on stand-ins measured on run 39 `vipweekly16`
+    # (this parent's x 0 is at 898 of the 1280 frame): "Now:" 71 wide ending
+    # at -430, its icon, the new price from -383, "Original Price:" 187 wide
+    # ending at -160, its icon, the old price 112 wide, the strike line 214.
+    # VIP 16 (new price 121 wide) makes a 602 row: scaled to the 580 inside.
+    # VIP 12 (new price 75 wide) is 556: centred at scale 1.
     (patch,) = [p for p in ui_generic.PATCHES
                 if p.relpath.endswith("VIPGiftUI.lua") and "priceDes" in p.old]
     body = patch.new.replace('\t\tself.oldPrice:setText("X"..priceDes)\n', "")
     lua = r"""
-local function node(x, w) return {x = x, w = w,
+local function node(x, w) return {x = x, w = w, s = 1,
     getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
+    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v end,
     getContentSize = function(n) return {width = n.w} end} end
 local function run(newW)
-    local self = {newPrice = node(0, newW)}
-    local nodes = {node(200, 170), node(220, 40), node(240, 60), node(230, 50)}
-    self.loaOldGroup = {nodes = nodes, xs = {200, 220, 240, 230}}
+    local nodes = {node(-430, 71), node(-407, 47), node(-383, newW), node(-160, 187),
+                   node(-136, 47), node(-112, 112), node(-130, 214)}
+    local self = {loaRow = {nodes = nodes, xs = {}, sc = {}}}
+    for i, n in ipairs(nodes) do self.loaRow.xs[i] = n.x; self.loaRow.sc[i] = 1 end
 """ + body + r"""
-    return nodes[1].x .. "," .. nodes[3].x
+    local left = nodes[1].x - nodes[1].w * nodes[1].s
+    local right = math.max(nodes[6].x + nodes[6].w * nodes[6].s, nodes[7].x + nodes[7].w * nodes[7].s / 2)
+    local gap = (nodes[4].x - nodes[4].w * nodes[4].s) - (nodes[3].x + nodes[3].w * nodes[3].s)
+    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap)
 end
-io.write(run(100), " ", run(5))
+io.write(run(121), " ", run(75))
 """
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == "294,334 200,240"
+    assert proc.stdout == "-550,30,0.963,15.4 -538,18,1.000,16.0"
 
 
 # G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --
@@ -574,3 +582,81 @@ def test_g24_tip_prop_not_sell_label_never_passes_the_tip_edge(patched: Path) ->
     text = _text(patched, "scripts/app/game/framework/tips/TipProp.lua")
     assert ("local w = notSellLabel:getContentSize().width; "
             "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end") in text
+
+
+# Round 2 (run 39) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-15 (N39-09): the column art loses one 69-high bubble per missing box
+    ("luckTurntable/LuckyBoxPanel.lua", "\tself.loaBoxBg = boxBg2 -- LOA private server (G-15)\n"),
+    ("luckTurntable/LuckyBoxPanel.lua",
+     "local cut = 69 * (#self.btnAry - math.min(#data.boxes, #self.btnAry))"),
+    ("luckTurntable/LuckyBoxPanel.lua", "self.loaBoxBg:setPositionY(300 - cut / 2)"),
+    # G-25 (N39-08): the bag's effect text fits the 122-high scroll panel
+    ("bag/BagLeftPanel.lua", "createMMLabel(itemVo.description1, 24, ccp(0,0), cc.size(310, 118),"),
+    # G-27 (N39-12): the store sign's name box is 176 wide
+    ("allStore/StoreTabRender.lua",
+     "self.titleTxt:setDimensions(CCSize(176, 40)); self.titleTxt:setString(self.data.name)"),
+])
+def test_round2_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    assert _text(patched, UI_DIR + rel).count(needle) == 1
+
+
+def test_g26_guide_talk_panel_is_drawn_30_higher(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/manager/guide/NewGuideTalkPanel.lua")
+    head = "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n"
+    assert head + "\tty = (tonumber(ty) or 0) + 30 -- LOA private server (G-26)\n" in text
+
+
+@needs_luajit
+@pytest.mark.parametrize("rel", ["mystery/MysteryItem.lua", "legendsUI/LegendsItem.lua"])
+def test_g28_mystic_shop_names_are_scaled_to_184_drawn(rel: str) -> None:
+    # run 39 `mystic-shop`: "Flamespirit Spell Ring" drew 267 wide (about
+    # 223 of label plus 2 per glyph of outline, 22 glyphs); a short name stays
+    (patch,) = [p for p in ui_generic.PATCHES if p.relpath == UI_DIR + rel]
+    body = patch.new.replace(patch.old, "")
+    lua = r"""
+local function run(name, w)
+    local self = {nameTfd = {s = name,
+        getContentSize = function(n) return {width = w} end,
+        getString = function(n) return n.s end,
+        setScale = function(n, k) n.k = k end}}
+""" + body + r"""
+    return string.format("%.3f", self.nameTfd.k)
+end
+io.write(run("Flamespirit Spell Ring", 223), " ", run("Doom Bell", 100))
+"""
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "0.689 1.000"
+
+
+@needs_luajit
+def test_g29_power_reads_in_thousands() -> None:
+    # run 39 `rank-player`: 112,700 read "11.3 10K"
+    (patch,) = [p for p in ui_generic.PATCHES if p.relpath.endswith("top/TopRightRow.lua")
+                and "b00088" in p.old]
+    lua = ("local out = {}\nfor _, v in ipairs({112700, 50000, 1234567}) do\n"
+           "local gdata = {score = v}\n" + patch.new + "out[#out + 1] = gdata.score\nend\n"
+           'io.write(table.concat(out, " "))')
+    proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "112.7K 50K 1234.6K"
+
+
+def test_g29_every_ten_thousand_unit_place_is_patched(patched: Path) -> None:
+    for rel in ("top/TopRightRow.lua", "angelPeng/AngelPengInfoPanel.lua", "guildGve/GVERankUI.lua",
+                "guildGve/rank/GveRankRightRow.lua", "wonderfulactivity2/CardRewardRender.lua",
+                "wonderfulactivity2/WonderfulActRewardRender.lua",
+                "wonderfulactivity3/WonderfulActRewardRender.lua"):
+        text = _text(patched, UI_DIR + rel)
+        assert 'g_lan:getTxt("c00184")' not in text.replace('--c00184', ''), rel
+        assert 'getTxt("b00088")' not in text, rel
+    tools = _text(patched, "scripts/app/game/utils/MMTools.lua")
+    assert 'return (string.format("%.1fK", num / 1000):gsub("%.0K$", "K"));' in tools
+
+
+def test_g30_profile_title_has_a_space_before_the_star_count(patched: Path) -> None:
+    text = _text(patched, UI_DIR + "MyGroupInfoUI.lua")
+    assert 'local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");' in text

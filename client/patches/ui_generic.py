@@ -450,31 +450,44 @@ PATCHES: tuple[Patch, ...] = (
     #       "Now:" group ends where its price text ends, and the "Original
     #       Price:" label is right-aligned to end at a fixed x -160, so the
     #       wider English label began left of the end of the new price. The
-    #       two price Labels and "Original Price:" drop their 320 box so
-    #       they measure their own text (both keep their anchor and
-    #       alignment side), and whenever the prices are set the whole
-    #       old-price group (label, icon, price, strike line) moves right by
-    #       what it takes to start 24 after the new price, never left of
-    #       the stock place.
+    #       price Labels, "Now:" and "Original Price:" drop their 320 box so
+    #       they measure their own text (each keeps its anchor side). Whenever
+    #       the prices are set, the old-price group (label, icon, price,
+    #       strike line) starts 16 after the new price, and the whole row is
+    #       centred on the panel and scaled down when it is wider than the
+    #       panel's inside, x -550 to 30 here (run 39 `vipweekly16`: the panel
+    #       runs about 340-940 of 1280 and this parent's x 0 is at 898; at
+    #       VIP 16 "X108888 ... X588888" made a row of about 602 that ended
+    #       at 1012, past the window frame).
     Patch(UI + "VIPGiftUI.lua",
           '    g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
           "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n",
           '    local loaDelLine = g_cocoGUI_creator:add_img(g_load_ui.."vip_gift_del_line.png","",'
           "oldPrice:getPositionX()+30,oldPrice:getPositionY()+12, parent)\n"
-          "    -- LOA private server (G-12): the old-price group follows the new price.\n"
-          "    oldPrice:setTextAreaSize(CCSize(0, 0)); self.newPrice:setTextAreaSize(CCSize(0, 0)); "
-          "self.oldPrice:setTextAreaSize(CCSize(0, 0))\n"
-          "    self.loaOldGroup = {nodes = {oldPrice, oldPriceIcon, self.oldPrice, loaDelLine}, xs = {}}\n"
-          "    for i, n in ipairs(self.loaOldGroup.nodes) do self.loaOldGroup.xs[i] = n:getPositionX() end\n"),
+          "    -- LOA private server (G-12): the price row fits the panel.\n"
+          "    newPrice:setTextAreaSize(CCSize(0, 0)); oldPrice:setTextAreaSize(CCSize(0, 0)); "
+          "self.newPrice:setTextAreaSize(CCSize(0, 0)); self.oldPrice:setTextAreaSize(CCSize(0, 0))\n"
+          "    self.loaRow = {nodes = {newPrice, newPriceIcon, self.newPrice, oldPrice, oldPriceIcon, "
+          "self.oldPrice, loaDelLine}, xs = {}, sc = {}}\n"
+          "    for i, n in ipairs(self.loaRow.nodes) do self.loaRow.xs[i] = n:getPositionX(); "
+          "self.loaRow.sc[i] = n:getScaleX() end\n"),
     Patch(UI + "VIPGiftUI.lua",
           '\t\tself.oldPrice:setText("X"..priceDes)\n',
           '\t\tself.oldPrice:setText("X"..priceDes)\n'
-          "\t\tif self.loaOldGroup then\n"
-          "\t\t\tlocal g = self.loaOldGroup\n"
-          "\t\t\tlocal start = g.xs[1] - g.nodes[1]:getContentSize().width\n"
-          "\t\t\tlocal dx = math.max(0, self.newPrice:getPositionX() + "
-          "self.newPrice:getContentSize().width + 24 - start)\n"
-          "\t\t\tfor i, n in ipairs(g.nodes) do n:setPositionX(g.xs[i] + dx) end\n"
+          "\t\tif self.loaRow then\n"
+          "\t\t\tlocal r, L, R = self.loaRow, -550, 30\n"
+          "\t\t\tlocal x = {}\n"
+          "\t\t\tfor i, n in ipairs(r.nodes) do n:setScale(r.sc[i]); x[i] = r.xs[i] end\n"
+          "\t\t\tlocal function w(i) return r.nodes[i]:getContentSize().width * r.sc[i] end\n"
+          "\t\t\tlocal dx = x[3] + w(3) + 16 - (x[4] - w(4))\n"
+          "\t\t\tfor i = 4, 7 do x[i] = x[i] + dx end\n"
+          "\t\t\tlocal left = x[1] - w(1)\n"
+          "\t\t\tlocal right = math.max(x[6] + w(6), x[7] + w(7) / 2)\n"
+          "\t\t\tlocal k = math.min(1, (R - L) / (right - left))\n"
+          "\t\t\tlocal mid = (left + right) / 2\n"
+          "\t\t\tfor i, n in ipairs(r.nodes) do\n"
+          "\t\t\t\tn:setScale(r.sc[i] * k); n:setPositionX((L + R) / 2 + (x[i] - mid) * k)\n"
+          "\t\t\tend\n"
           "\t\tend\n"),
     # G-13. Angel Assistant gold-trial log (T-177): the last line
     #       "Obtained (incl. cumulative damage rewards):" and the "You
@@ -525,7 +538,21 @@ PATCHES: tuple[Patch, ...] = (
           "\tfor i = 1, #self.btnAry do\n"
           "\t\tself.btnAry[i]:setVisible(data.boxes[i] ~= nil)\n"
           "\t\tself.boxScoreAry[i]:setVisible(data.boxes[i] ~= nil)\n"
+          "\tend\n"
+          # Run 39 (N39-09): the column art box_bg.png (80 x 415) draws six
+          # bubbles 69 apart, so the hidden chest left an empty orange bubble
+          # on top. The art is cut by 69 per missing box from its top and
+          # moved down by half the cut, so the bubbles left stay in place.
+          "\tif self.loaBoxBg then\n"
+          "\t\tlocal sz = self.loaBoxBg:getTexture():getContentSize()\n"
+          "\t\tlocal cut = 69 * (#self.btnAry - math.min(#data.boxes, #self.btnAry))\n"
+          "\t\tself.loaBoxBg:setTextureRect(CCRectMake(0, cut, sz.width, sz.height - cut))\n"
+          "\t\tself.loaBoxBg:setPositionY(300 - cut / 2)\n"
           "\tend\n"),
+    Patch(UI + "luckTurntable/LuckyBoxPanel.lua",
+          "\tboxBg2:setPosition(ccp(-15,300))\n",
+          "\tboxBg2:setPosition(ccp(-15,300))\n"
+          "\tself.loaBoxBg = boxBg2 -- LOA private server (G-15)\n"),
     # G-16. Push settings rows (T-208 "Claim Stamin[On]", "Stamina fully
     #       [On]ore[Tutorial]"): each name is one unbounded label from x 0
     #       and its switch is centred at x 200 (from about 170), the next
@@ -611,12 +638,18 @@ PATCHES: tuple[Patch, ...] = (
     # G-23. The mystery merchant's "Merchant" sign (run 38b N-02) is a
     #       button at a fixed (725, 565), inside the city's activity button
     #       rows: with many events open (VIP 16) it covered Card Master. It
-    #       moves to the free stairs right of the princess.
+    #       moves to the free stairs right of the princess. Run 39
+    #       (`rich-city`, N39-07): at (950, 420) the sign (156 x 131, drawn
+    #       about 932-1088 x 235-365 of the frame) still had its top right
+    #       under the Launch Fund button, which W-1 now puts at the right end
+    #       of row 2 (bottom near 280). At (940, 320) it is drawn about
+    #       922-1078 x 335-465, below the button row and right of the
+    #       princess (to about 920).
     Patch("scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua",
           '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
           'ccp(725, 565), "SECREATE_CLICK")\n',
           '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
-          'ccp(950, 420), "SECREATE_CLICK")\n'),
+          'ccp(940, 320), "SECREATE_CLICK")\n'),
     # G-24. "Cannot be sold" in the item tips (T-169, run 38a `signin-tip`).
     #       TipDrop centres all11002 at x 375 of a 440-wide tip, so the
     #       English line (about 180 at 20) ended on the tip's right border;
@@ -633,4 +666,102 @@ PATCHES: tuple[Patch, ...] = (
           "        self:addChild(notSellLabel)\n"
           "        local w = notSellLabel:getContentSize().width; "
           "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end\n"),
+    # G-25. Bag item effect text (run 39 N39-08, `bag-use`): the green
+    #       description is laid out with an open height (310 x 0) in a 320 x
+    #       122 scroll panel that shows the top 122 of it. Four English lines
+    #       at 24 (about 136) lost the bottom half of the last line ("(stacks
+    #       up to 99)"). The label gets a 310 x 118 box, so patch 12 shrinks
+    #       the text until its lines fit.
+    Patch(UI + "bag/BagLeftPanel.lua",
+          "    self.midInfoTfd = g_cocoGUI_creator:createMMLabel(itemVo.description1, 24, ccp(0,0), "
+          "cc.size(310, 0),kCCTextAlignmentLeft);\n",
+          "    self.midInfoTfd = g_cocoGUI_creator:createMMLabel(itemVo.description1, 24, ccp(0,0), "
+          "cc.size(310, 118),kCCTextAlignmentLeft);\n"),
+    # G-26. Guide talk panel (run 39 N39-14, `story10`, `story10-right`): the
+    #       speaker's name plate (the bar of the portrait art with the name
+    #       on it) sat on the top rims of the battle's hero cards, about 540
+    #       of the 720 frame with the card tops near 535. The whole panel is
+    #       drawn 30 higher than the guide's point, in both facing
+    #       directions; the name, the line and the portrait move with it.
+    Patch("scripts/app/game/manager/guide/NewGuideTalkPanel.lua",
+          "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n",
+          "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n"
+          "\tty = (tonumber(ty) or 0) + 30 -- LOA private server (G-26)\n"),
+    # G-27. Store list signs (run 39 N39-12, `shop-vault`): I-12 (ui_items)
+    #       fits the name into a 196-wide box centred at x -23; drawn,
+    #       "Guild Vault Shop" ran about 108-283 of the 1280 frame and the
+    #       list's clip at about 110 took its "G". The box is 176 wide (patch
+    #       12 refits the name on setString), so the widest name ends about
+    #       79 either side of the sign's centre (196 of the frame).
+    Patch(UI + "allStore/StoreTabRender.lua",
+          "\tself.titleTxt:setPosition(ccp(-23,7))\n",
+          "\tself.titleTxt:setPosition(ccp(-23,7))\n"
+          "\tif self.titleTxt:getDimensions().width > 0 then -- LOA private server (G-27)\n"
+          "\t\tself.titleTxt:setDimensions(CCSize(176, 40)); self.titleTxt:setString(self.data.name)\n"
+          "\tend\n"),
+    # G-28. Mystic Merchant shop names (run 39 N39-03, high; `mystic-shop`,
+    #       `low-merch`): each name is one unbounded 22-point label centred
+    #       over its item frame, and the frames are 188 wide, 245 apart
+    #       (measured on the 1280 frame: 297-485, 542-730), so "Azure Shade
+    #       Robe Scroll" (about 280 drawn) and "Flamespirit Spell Ring"
+    #       (748-1015, 267) ran into the next names. Every name is scaled to
+    #       at most 184 drawn, measured as the engine draws it: the label's
+    #       width plus 2 per glyph of outline. One line stays: the frame's
+    #       top band holds no second line above the icon.
+    Patch(UI + "mystery/MysteryItem.lua",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #self.nameTfd:getString() "
+          "-- LOA private server (G-28)\n"
+          "    self.nameTfd:setScale(loaW > 184 and 184 / loaW or 1)\n"),
+    #       The celestial merchant's shop (LegendsItem) is the same cell: the
+    #       same 196 x 204 frame art and the same name label.
+    Patch(UI + "legendsUI/LegendsItem.lua",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n",
+          "    self.nameTfd:setString(itemData.itemVo.name);\n"
+          "    local loaW = self.nameTfd:getContentSize().width + 2 * #self.nameTfd:getString() "
+          "-- LOA private server (G-28)\n"
+          "    self.nameTfd:setScale(loaW > 184 and 184 / loaW or 1)\n"),
+    # G-29. Ten-thousand units (fz-text R2-text-1, T2-3, run 39 N39-04
+    #       `rank-player`, `rank-guild`): Chinese counts big numbers in 万
+    #       (10,000), and these places print value / 10000 followed by b00088
+    #       or c00184 万, which English writes " 10K": 112,700 power read
+    #       "11.3 10K". English counts in thousands, so each prints value /
+    #       1000 with "K" (one decimal, ".0" dropped: "112.7K", "50K"); the
+    #       Angel ranking, which switches above 10,000,000, prints millions
+    #       ("12.3M"). MMTools:getNum1's spelled-out Chinese numerals
+    #       (MMTools.lua:1615-1625) are a different thing and stay.
+    Patch(UI + "top/TopRightRow.lua",
+          '\t\t\tgdata.score = string.format("%.1f",gdata.score/10000)..g_lan:getTxt("b00088");\n',
+          '\t\t\tgdata.score = (string.format("%.1fK", gdata.score / 1000):gsub("%.0K$", "K"));'
+          " -- LOA private server (G-29)\n"),
+    Patch("scripts/app/game/utils/MMTools.lua",
+          '    return (math.floor(num/1000)*0.1)..g_lan:getTxt("c00184");\n',
+          '    return (string.format("%.1fK", num / 1000):gsub("%.0K$", "K")); -- LOA private server (G-29)\n'),
+    Patch(UI + "angelPeng/AngelPengInfoPanel.lua",
+          'strAry[3] = string.format("%.1f" .. g_lan:getTxt("c00184"),data.score/10000)\n',
+          'strAry[3] = string.format("%.1fM", data.score / 1000000) -- LOA private server (G-29)\n'),
+    Patch(UI + "guildGve/GVERankUI.lua",
+          'value = string.format("%.1f", value / 10000)..g_lan:getTxt("c00184")\n',
+          'value = (string.format("%.1fK", value / 1000):gsub("%.0K$", "K")) -- LOA private server (G-29)\n'),
+    Patch(UI + "guildGve/rank/GveRankRightRow.lua",
+          'valStr = string.format("%.1f", toint(gdata.values[1]) / 10000)..g_lan:getTxt("c00184")\n',
+          'valStr = (string.format("%.1fK", toint(gdata.values[1]) / 1000):gsub("%.0K$", "K"))'
+          " -- LOA private server (G-29)\n"),
+    Patch(UI + "wonderfulactivity2/CardRewardRender.lua",
+          '\t\ttempRewardItem.numTfd:setString(wan .. g_lan:getTxt("c00184"))\n',
+          '\t\ttempRewardItem.numTfd:setString((string.format("%.1fK", tonumber(data.amount) / 1000)'
+          ':gsub("%.0K$", "K"))) -- LOA private server (G-29)\n'),
+    *[Patch(UI + f"{d}/WonderfulActRewardRender.lua",
+            f'\n{tabs}tempRewardItem.numTfd:setString(wan .. g_lan:getTxt("c00184"))\n',
+            f'\n{tabs}tempRewardItem.numTfd:setString((string.format("%.1fK", '
+            'tempRewardData.amount / 1000):gsub("%.0K$", "K"))) -- LOA private server (G-29)\n')
+      for d in ("wonderfulactivity2", "wonderfulactivity3") for tabs in ("\t\t\t\t", "\t\t\t")],
+    # G-30. Profile title (fz-text R2-text-2, T2-4, run 39 N39-10
+    #       `profile`): the nobility name was glued to its star count
+    #       ("Knight1-Star" once m00501 reads "-Star"); a space between them
+    #       gives "Knight 1-Star", the Hall of Merit's wording.
+    Patch(UI + "MyGroupInfoUI.lua",
+          '    local str = temp.name .. temp.star .. g_lan:getTxt("m00501");\n',
+          '    local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");\n'),
 )
