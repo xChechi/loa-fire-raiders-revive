@@ -677,6 +677,8 @@ def test_g30_profile_title_has_a_space_before_the_star_count(patched: Path) -> N
     ("mystery/PurchasePanel.lua", "t:setDimensions(CCSize(390, 72))"),
     # G-32 (N40-08): the profile title fits the room right of its icon
     ("MyGroupInfoUI.lua", "nobilityName:setScale(loaW > 168 and 168 / loaW or 1)"),
+    # G-33 (N40-12): the gold amount starts past the coin
+    ("DigUI.lua", "self.goldNum:setTextHorizontalAlignment(kCCTextAlignmentLeft)"),
 ])
 def test_round3_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
     assert _text(patched, UI_DIR + rel).count(needle) == 1

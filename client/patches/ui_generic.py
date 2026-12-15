@@ -817,4 +817,25 @@ PATCHES: tuple[Patch, ...] = (
           "    nobilityName:setPositionX(197) -- LOA private server (G-32)\n"
           "    local loaW = nobilityName:getContentSize().width + 2 * #str\n"
           "    nobilityName:setScale(loaW > 168 and 168 / loaW or 1)\n"),
+    # G-33. Midas Touch exchange row (run 40 N40-12, `alchemy-multi`): the
+    #       gold amount is centred in a 200 box at x 130 of the 408-wide band
+    #       (txtbg.png, x -204..204), so a six-digit amount ("549600", about
+    #       118 drawn, 75-193) started on the coin (costIcon1 at x 60, the
+    #       coin drawn about 44-76). The diamond icon, the diamond amount,
+    #       the arrow and the coin move 12 left, and the gold amount is
+    #       left-aligned from 6 past the coin's 45-wide icon box: "549600"
+    #       then runs about 76-195, 11 clear of the drawn coin and inside the
+    #       band.
+    Patch(UI + "DigUI.lua",
+          '  self.goldNum=g_cocoGUI_creator:add_txt(30, "", 130, 0, bg, cc.size(200, 60),'
+          "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          '  self.goldNum=g_cocoGUI_creator:add_txt(30, "", 130, 0, bg, cc.size(200, 60),'
+          "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n"
+          "  for _, n in ipairs({self.diamondIcon, self.diamondNum, self.changeIcon, self.goldIcon}) do"
+          " -- LOA private server (G-33)\n"
+          "    n:setPositionX(n:getPositionX() - 12)\n"
+          "  end\n"
+          "  self.goldNum:setTextHorizontalAlignment(kCCTextAlignmentLeft)\n"
+          "  self.goldNum:setPositionX(self.goldIcon:getPositionX() + "
+          "self.goldIcon:getContentSize().width / 2 + 6 + 100)\n"),
 )
