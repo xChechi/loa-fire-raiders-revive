@@ -230,17 +230,23 @@ local function row(stageY)
     o.loaStageTfd:setAnchorPoint({{x = 1, y = 0}})
     o.loaStageTfd:setPosition(155, stageY)
     R.init(o, {{stageVo = {{entry = 1, unlock_level = 1, maxcount = 0}}}}, 1)
-    local _, statusRight = edges(STATUS)
-    local chapterLeft = edges(o.loaStageTfd)
-    io.write(string.format("%.0f %.0f %s; ", statusRight, chapterLeft, STATUS.text))
+    local statusLeft, statusRight = edges(STATUS)
+    local chapterLeft, chapterRight = edges(o.loaStageTfd)
+    io.write(string.format("%.2f %.2f %.2f %.2f %.4f %s; ", statusLeft, statusRight, chapterLeft,
+        chapterRight, STATUS.sc, STATUS.text))
 end
 row(-35)   -- chapter on the status line (type 2)
 row(4)     -- chapter on the name line: stock centring kept
 """)
     first, second = out.split("; ")[:2]
-    status_right, chapter_left = (float(v) for v in first.split()[:2])
-    assert status_right <= chapter_left - 8
-    assert second.split()[0] == "142"  # centred at 21, 242 wide: stock place
+    s_left, s_right, c_left, c_right, k = (float(v) for v in first.split()[:5])
+    # clear of the chapter picture (x -157 to -31), one scale for both texts,
+    # an 8 gap (scaled) between them, the line ending at 155
+    assert s_left == -25 and c_right == 155
+    assert s_right + 8 * k <= c_left + 1e-6
+    # drawn widths (stroke counted) plus the gap fill exactly 180
+    assert abs(k - 180 / (22 * 11 + 44 + 8 + 10 * 11 + 20)) < 1e-4
+    assert second.split()[1] == "142.00"  # centred at 21, 242 wide: stock place
 
 
 def test_h26_one_rebirth_is_singular(assets: Path) -> None:

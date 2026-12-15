@@ -355,6 +355,12 @@ PATCHES: tuple[Patch, ...] = (
     #     line, and the two were drawn over each other. On those rows the
     #     status now starts at x -150 (over the lower edge of the chapter
     #     picture) and is scaled to end 8 before the chapter text.
+    #     (T-030 remainder) Run 38b: readable, but the red text lay over the
+    #     picture (x -157 to -31). The status now starts at x -25, under the
+    #     stage name and clear of the picture, and the status, an 8 gap and
+    #     the chapter text share one scale so the line fits -25 to 155;
+    #     widths count the stroke (2 per glyph). The status sits on the
+    #     chapter text's baseline (anchor bottom-left at y -35).
     Patch(PATH_ROW,
           "            tempTfd1:setString(g_lan:getTxt(\"d00193\"));--关卡未开启\n"
           "            tempTfd1:setColor(g_colorManager.C3_RED);\n"
@@ -371,9 +377,12 @@ PATCHES: tuple[Patch, ...] = (
           "        -- LOA private server (H-20): the status clears the chapter line.\n"
           "        local loaSt = self.loaStageTfd\n"
           "        if loaSt and loaSt:isVisible() and loaSt:getPositionY() < 0 then\n"
-          "            local room = 155 - loaSt:getContentSize().width - 8 + 150\n"
-          "            tempTfd1:setAnchorPoint(ccp(0, 0.5)); tempTfd1:setPosition(ccp(-150, -22))\n"
-          "            " + _fit("tempTfd1", "room") + "\n"
+          "            local ws = tempTfd1:getContentSize().width + 2 * #tempTfd1:getString()\n"
+          "            local wc = loaSt:getContentSize().width + 2 * #loaSt:getString()\n"
+          "            local k = math.min(1, 180 / (ws + 8 + wc))\n"
+          "            tempTfd1:setAnchorPoint(ccp(0, 0)); tempTfd1:setPosition(ccp(-25, -35)); "
+          "tempTfd1:setScale(k)\n"
+          "            loaSt:setScale(k)\n"
           "        end\n"),
     # H-21 (N-12). RoleEquipGetEquipPanel: the item-change listener is
     #     registered in the constructor and reads self.itemVo, which only
