@@ -424,3 +424,19 @@ io.write(PROBES)
     # "Lv60  Training ..." is 18 bytes: 18 x 11 + 36 = 234 drawn, scaled to 180
     # on every tick, whatever the dot count; one probe for the whole loop
     assert scales == {f"{180 / 234:.4f}"} and probes == "1"
+
+
+def test_i23_angel_advance_tab_has_no_level_placeholder(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    tab = patched(assets, ui_items.ANGEL_TAB)
+    expr = [p for p in ui_items.PATCHES if p.relpath == ui_items.ANGEL_TAB][0].new
+    assert expr in tab and 'g_lan:getTxt("h08001"), g_lan' not in tab
+    title = expr.split(', g_lan:getTxt("h30006")}')[0]
+    out = run_lua(f"""
+for _, t in ipairs({{"Advance Lv.$", "进阶$级"}}) do
+    g_lan = {{getTxt = function(_, k) return k == "h08001" and t or k end}}
+    local v = {{{title}}}
+    io.write(v[1], "|", #v, ";")
+end
+""")
+    assert out == "Advance|1;进阶|1;"

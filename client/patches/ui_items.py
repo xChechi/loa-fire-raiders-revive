@@ -27,6 +27,7 @@ ANGEL_SHENGHUI = UI + "angel/AngelShengHui.lua"
 ANGEL_BASE = UI + "angel/AngelBasePanel.lua"
 TAVERN_PREVIEW = UI + "tavern/TavernPerviewPanel.lua"
 TAVERN_FACE = UI + "tavern/fg/TavernFace.lua"
+ANGEL_TAB = UI + "angel/AngelTab.lua"
 ALL_SHOP = UI + "AllShopUI.lua"
 STORE_TAB = UI + "allStore/StoreTabRender.lua"
 BARGAIN = UI + "normalShop/BargainPanel.lua"
@@ -467,4 +468,14 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tself.levelLable:setText(tf2Str);\n"
           "\t\tself:loaFitLevel() -- LOA private server (I-22)\n"
           "\t\tself.lableIndex = self.lableIndex +1\n"),
+    # I-23 (NEW-advance-lv). AngelTab: the third side tab's title is
+    #     h08001 with no argument, but h08001 is the level template 进阶$级 /
+    #     "Advance Lv.$" (filled with the level in AngelAdvance and
+    #     AngelInheritancePanel), so the tab read "Advance Lv.$" (and 进阶$级
+    #     in Chinese). The tab now says "Advance" in English, and the Chinese
+    #     template without its "$级" (进阶) when the language is Chinese.
+    Patch(ANGEL_TAB,
+          'g_lan:getTxt("h08001"), g_lan:getTxt("h30006")}',
+          r'((g_lan:getTxt("h08001"):find("[\227-\233]") and g_lan:getTxt("h08001"):gsub("%$级", "")) '
+          r'or "Advance"), g_lan:getTxt("h30006")}'),
 )
