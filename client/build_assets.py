@@ -583,11 +583,17 @@ PATCHES: tuple[Patch, ...] = (
     # 18. MMPlayerUpgradePanel: each row's label starts at x 120 and its old
     #     value sits at a fixed x 320 (300 without a new value); "Alliance
     #     Level:" and "Max Stamina:" at size 36 run past it. Scale a label
-    #     wider than 170 down so it ends by x 290.
+    #     wider than 170 down so it ends by x 290. Every row's label takes
+    #     the scale of the widest of the five row names (T-248: scaled one
+    #     by one, "Stamina:" stayed full size between two shrunk rows),
+    #     measured as patch 12 does (probe plus 2 per glyph of outline).
     Patch("scripts/app/game/framework/MMPlayerUpgradePanel.lua",
           "\tbox:addNode(txt1);\n",
           "\tbox:addNode(txt1);\n"
-          "\tlocal w = txt1:getContentSize().width; if w > 170 then txt1:setScale(170 / w) end\n"),
+          '\tlocal w = 0; for _, k in ipairs({"d00273", "c00155", "c00156", "c00157", "c00158"}) do '
+          "local s = g_lan:getTxt(k); w = math.max(w, CCLabelTTF:create(s, txt1:getFontName(), 36)"
+          ":getContentSize().width + 2 * #s) end; "
+          "if w > 170 then txt1:setScale(170 / w) end\n"),
     # 19. RoleUI side tabs: the label box is 33 x 80, which patch 12 turns
     #     sideways; "Breakthrough" does not fit 80 even at the minimum size,
     #     so the engine breaks it ("Breakthro|ugh"), and f00380 "Awakening "

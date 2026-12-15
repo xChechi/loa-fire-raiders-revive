@@ -484,7 +484,10 @@ def test_patch_18_shrinks_long_level_up_labels_to_end_before_the_value(assets: P
     panel = (assets / "scripts/app/game/framework/MMPlayerUpgradePanel.lua").read_text(
         encoding="utf-8"
     )
-    fit = ("local w = txt1:getContentSize().width; "
+    # one scale for every row: the widest of the five row names (T-248)
+    fit = ('local w = 0; for _, k in ipairs({"d00273", "c00155", "c00156", "c00157", "c00158"}) do '
+           "local s = g_lan:getTxt(k); w = math.max(w, CCLabelTTF:create(s, txt1:getFontName(), 36)"
+           ":getContentSize().width + 2 * #s) end; "
            "if w > 170 then txt1:setScale(170 / w) end")
     assert fit in panel
     assert panel.index("box:addNode(txt1);") < panel.index(fit) < panel.index("local txt2")
