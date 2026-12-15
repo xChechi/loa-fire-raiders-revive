@@ -404,3 +404,16 @@ def test_h18_materials_line_wraps_on_spaces_in_its_box(text: str) -> None:
     # so the engine has nothing left to break mid-word
     assert lines == 2 and widest <= 0.86 * 225 + 1 and fs >= 13
     assert lines * fs * 1.375 <= 56 + 1
+
+
+def test_h16_ascension_note_wraps_and_fits_above_the_screen_edge(assets: Path) -> None:
+    from tests.test_patches_items import fit_case
+    text = patched(assets, ui_heroes.ASCEND)
+    assert "cc.size(900, 0),kCCTextAlignmentCenter)\n" in text
+    assert "bottomLabel:setScale(loaH > 44 and 44 / loaH or 1)" in text
+    # no height: patch 12 wraps on spaces at 20, the scale then fits 44
+    fs, lines, widest = fit_case("Get Ascension Stones from Mystic Divination, Arena points and "
+                                 "the Arena and Points Match Shops", 20, 900, 0)
+    assert (fs, lines) == (20, 2) and widest <= 0.86 * 900
+    scale = min(1, 44 / (lines * fs * 1.375))
+    assert scale * fs >= 15       # about 16 as drawn

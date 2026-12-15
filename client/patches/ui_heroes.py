@@ -268,12 +268,22 @@ PATCHES: tuple[Patch, ...] = (
           "    self:loaFitRebirthLine()\n"),
     # H-16 (T-025). RoleCostStonePanel: the Ascension Stones note is one line
     #     of about 1600 units at 24 under a 920-wide panel, cut at the
-    #     screen's right and bottom edges. Scaled to at most 900 wide, which
-    #     also brings its lower half back on screen.
+    #     screen's right and bottom edges. Scaling it to 900 wide (the first
+    #     fix) left it cut in run 38b: the engine itself breaks a line that
+    #     long and the second line fell below the screen. It now gets a
+    #     900-wide box with no height at 20, which patch 12 wraps on spaces
+    #     (two lines), and the block is scaled to the 44 between the circle
+    #     and the screen's bottom edge, centred 8 higher (y -292).
     Patch(ASCEND,
+          '    local  bottomLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20014"),24)\n'
+          "    bottomLabel:setColor(g_colorManager.C3_YELLOW)\n"
           "    bottomLabel:setPosition(0,-300)\n",
-          "    bottomLabel:setPosition(0,-300)\n"
-          "    " + _fit("bottomLabel", "900") + "\n"),
+          '    local  bottomLabel = g_cocoGUI_creator:createMMLabel(g_lan:getTxt("h20014"),20,nil,'
+          "cc.size(900, 0),kCCTextAlignmentCenter)\n"
+          "    bottomLabel:setColor(g_colorManager.C3_YELLOW)\n"
+          "    bottomLabel:setPosition(0,-292)\n"
+          "    local loaH = bottomLabel:getContentSize().height; "
+          "bottomLabel:setScale(loaH > 44 and 44 / loaH or 1) -- LOA private server (H-16)\n"),
     # H-17 withdrawn: T-026 (soulstone side tabs) is handled by the generic
     #     side-tab hook G-1 in ui_generic.py.
     # H-18 (T-027, T-031). The soulstone tip is two panels stacked: on the
