@@ -28,6 +28,7 @@ ATTR_ITEM = UI + "godhead/GodHeadHeroItem.lua"
 ACADEMY = UI + "sociaty/sociatyResearch/SociatyResearchDonatePanel.lua"
 RESEARCH_CARD = UI + "sociaty/sociatyResearch/SociatyResearchDonateBox.lua"
 ASSIST_CELL = UI + "assistant/FunctionCell.lua"
+ACADEMY_BOX = UI + "sociaty/sociatyResearch/SociatyResearchBox.lua"
 
 # X-1 (T-223). Stars, "Training Mode: [ ] Basic Training [ ] Diamond
 # Training": the label starts at x 30 of the 698-wide panel and the radios
@@ -447,4 +448,37 @@ PATCHES: tuple[Patch, ...] = (
            '        {type = "text", text = g_lan:getTxt("ass000068", {chapterName})'),
           ("GodTombDataCell.lua",
            '        {type = "text", text = g_lan:getTxt("ass000068", {g_lan:getTxt("ass000007")})'))],
+    # X-11 (H2-4, N39-16). Guild > Academy, the building boxes
+    #     (SociatyResearchBox, also the big box on each building's panel):
+    #     the name is an unbounded 30-point line centred on the purple ribbon
+    #     (research_labelBg, 267 wide with its tails). Run 39 g-acad: the
+    #     ribbon draws about 252 px wide, its flat face about 196 (Lobby:
+    #     272 to 468), and "Training Grounds" drew 275 (513 to 788), touching
+    #     "Mercenary Camp". The name is scaled, stroke included (2 per glyph
+    #     of its longest line), to at most 200 ribbon units (about 189 px),
+    #     on creation and after every later setString (setItemId, setData,
+    #     the locked text); a name that fits keeps scale 1.
+    Patch(ACADEMY_BOX,
+          "    self.labelTitle = label\n"
+          "    table.insert(grayCtrls, label)\n",
+          "    self.labelTitle = label\n"
+          "    table.insert(grayCtrls, label)\n"
+          "    -- LOA private server (X-11): the name fits the ribbon's face.\n"
+          "    pcall(function()\n"
+          "        local function loaFit(l)\n"
+          "            local longest = 0\n"
+          "            for line in (tostring(l:getString()) .. \"\\n\"):gmatch(\"(.-)\\n\") do\n"
+          "                longest = math.max(longest, #line)\n"
+          "            end\n"
+          "            local w = l:getContentSize().width + 2 * longest\n"
+          "            l:setScale(w > 200 and 200 / w or 1)\n"
+          "        end\n"
+          "        local loaRaw = label.setString\n"
+          "        label.setString = function(l, ...)\n"
+          "            local r = loaRaw(l, ...)\n"
+          "            pcall(loaFit, l)\n"
+          "            return r\n"
+          "        end\n"
+          "        loaFit(label)\n"
+          "    end)\n"),
 )

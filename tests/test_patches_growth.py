@@ -546,3 +546,44 @@ for _, name in ipairs({{"", "Hard"}}) do io.write({expr}, ";") end
 """)
     assert out == "Warrior Arena;Warrior Arena-Hard;"
     assert all(expr.split(" .. ", 1)[1] in p.new for p in patches)
+
+
+def test_x11_academy_building_names_fit_the_ribbon(assets: Path) -> None:
+    text = _text(assets / ui_growth.ACADEMY_BOX)
+    patch = [p for p in ui_growth.PATCHES if p.relpath == ui_growth.ACADEMY_BOX][0]
+    assert patch.new in text
+    body = patch.new.split("table.insert(grayCtrls, label)\n", 1)[1]
+    out = run_lua("""
+local function newLabel(t)
+    local l = {text = t, sc = 1}
+    function l:getString() return self.text end
+    function l:setString(s) self.text = s end
+    -- 15 per byte of the longest line; drawn with 2 of stroke per glyph: 17
+    function l:getContentSize()
+        local w = 0
+        for line in (self.text .. "\\n"):gmatch("(.-)\\n") do w = math.max(w, #line * 15) end
+        return {width = w}
+    end
+    function l:setScale(k) self.sc = k end
+    return l
+end
+local label = newLabel("Training Grounds")
+""" + body + """
+local function drawn(l)
+    local w, n = 0, 0
+    for line in (l.text .. "\\n"):gmatch("(.-)\\n") do
+        if #line * 17 > w then w, n = #line * 17, #line end
+    end
+    return w * l.sc
+end
+io.write(string.format("%.2f;", drawn(label)))
+label:setString("Lobby")
+io.write(string.format("%.2f %.2f;", drawn(label), label.sc))
+label:setString("3 Tech unlocks\\nat Guild Lv.12")
+io.write(string.format("%.2f;", drawn(label)))
+""")
+    grounds, lobby, locked = out.strip(";").split(";")
+    # run 39: "Training Grounds" drew 275 px on a ribbon whose face is ~196 px
+    assert float(grounds) == 200.0
+    assert lobby.split() == ["85.00", "1.00"]       # a name that fits keeps its size
+    assert float(locked) <= 200.0                    # longest line of the locked text
