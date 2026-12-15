@@ -212,6 +212,26 @@ def test_a_burst_id_that_is_the_saved_steps_next_is_saved(reg, settings, cfg) ->
         assert int(find_player(conn, "stefan")["guide_id"]) == after
 
 
+def test_a_burst_replay_logs_no_warning_for_its_rowless_ids(
+    reg, settings, cfg, caplog
+) -> None:
+    """Run 38b N-10: with saved step 14304 (nextid 99999, no row) every fight
+    end takes the isFirst branch and sends all eight burst ids. Five of them
+    (10159, 10330, 10500, 10540, 10580) have no new_player_guide_info row and
+    were logged as WARNING refusals. They are the client's own burst, not a
+    broken guide: ignored at INFO like the other three, and never saved."""
+    rowless = {10159, 10330, 10500, 10540, 10580}
+    assert {g for g in BATTLE_END_BURST if cfg.guide(g) is None} == rowless
+    conn = connect(settings.db_path)
+    pid = create_player(conn, "stefan", "stefan", guide_id=0)
+    set_guide_id(conn, pid, 14304)
+    with caplog.at_level("INFO"):
+        for gid in BATTLE_END_BURST:
+            assert _save(reg, settings, conn, cfg, pid, gid).status == 1
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+    assert int(find_player(conn, "stefan")["guide_id"]) == 14304
+
+
 def test_a_lower_guide_id_outside_the_burst_is_still_saved(reg, settings, cfg) -> None:
     """Guide ids are not ordered in play: run 10 went 11208 -> 10400 -> 10410
     legitimately (the achievement guide after the train guide), so the

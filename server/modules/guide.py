@@ -48,16 +48,6 @@ def handlers(
         if player_id is None:
             log.warning("5_2041 guide_id %d before any character exists", req.guide_id)
             return registry.message_class("SaveGuideIdRes")(status=1)
-        # CLIENT input: NewGuideManager:check resumes by looking the row up, so
-        # an id with no new_player_guide_info row would strand the tutorial.
-        # Refused, not raised. No monotonicity check: the guide legitimately
-        # jumps backwards through jump_id.
-        if cfg.guide(int(req.guide_id)) is None:
-            log.warning(
-                "5_2041 guide_id %d has no new_player_guide_info row, refused",
-                req.guide_id,
-            )
-            return registry.message_class("SaveGuideIdRes")(status=1)
         gid = int(req.guide_id)
         if gid in BATTLE_END_GUIDE_IDS:
             # The test the client skips: a burst id is progress only when it
@@ -72,6 +62,19 @@ def handlers(
                     " step of %d, not saved", gid, saved,
                 )
                 return registry.message_class("SaveGuideIdRes")(status=1)
+        # Run 38b N-10: the burst test runs first, so the burst's row-less ids
+        # (10159, 10330, 10500, 10540, 10580; no row's nextid names one) are
+        # ignored at INFO above instead of logged as refusals below.
+        # CLIENT input: NewGuideManager:check resumes by looking the row up, so
+        # an id with no new_player_guide_info row would strand the tutorial.
+        # Refused, not raised. No monotonicity check: the guide legitimately
+        # jumps backwards through jump_id.
+        if cfg.guide(gid) is None:
+            log.warning(
+                "5_2041 guide_id %d has no new_player_guide_info row, refused",
+                req.guide_id,
+            )
+            return registry.message_class("SaveGuideIdRes")(status=1)
         db.set_guide_id(conn, player_id, gid)
         log.info("guide_id %d saved for player %d", req.guide_id, player_id)
         return registry.message_class("SaveGuideIdRes")(status=0)
