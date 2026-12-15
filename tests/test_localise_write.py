@@ -489,8 +489,8 @@ def test_final_wave_requests_of_world_and_generic():
     assert zh["c00163"] == "时" and zh["h00002"] == "至尊签到"
     assert zh["ass000062"] == zh["ass000066"] == zh["ass000069"] == "次"
     # T-118: whole words, one per line
-    assert K["x06017"].split("\n") == ["Prev", "Team"]
-    assert K["x06018"].split("\n") == ["Next", "Team"]
+    assert K["x06017"].split("\n") == ["To", "Prev", "Team"]
+    assert K["x06018"].split("\n") == ["To", "Next", "Team"]
     # T-101: "1 hr" and "12 hr" both read right, and the next number stands apart
     assert K["c00163"] == " hr "
     assert K["h00002"] == "VIP Check-in"  # T-170

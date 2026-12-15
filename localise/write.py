@@ -327,9 +327,10 @@ KEY_OVERRIDES = {
     # --- final fix wave (fz-text, 15-12-2026): requests of fz-world / generic ----
     # 上\n一\n队 / 下\n一\n队: side buttons of the three-team line-ups
     # (CSPVPDefenceLine.lua:283/289, GuildBattleDefenceLine.lua:300/306); one
-    # word per line, the cache broke "Prev/ious" (run 38b T-118).
-    "x06017": "Prev\nTeam",
-    "x06018": "Next\nTeam",
+    # word per line, the cache broke "Prev/ious" (run 38b T-118). Three lines
+    # like the stock, so the source's line breaks stay the same in number.
+    "x06017": "To\nPrev\nTeam",
+    "x06018": "To\nNext\nTeam",
     # 时 after the hours of countdowns and "N hr ago" (MMTools.lua:999-1146,
     # SevenActivityHeroNode1.lua:120) and the "/hr" rate of the mine panels
     # (RBInfoLeftPanel1/3/4.lua): right for one hour and for many (T-101).
