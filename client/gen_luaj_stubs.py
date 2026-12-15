@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         methods = merged.get(cls, {})
         path = args.dest / (cls + ".java")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render(cls, methods), encoding="utf-8")
+        path.write_text(render(cls, methods), encoding="utf-8", newline="\n")
         print(f"{cls}: {len(methods)} methods -> {path}")
     return 0
 
