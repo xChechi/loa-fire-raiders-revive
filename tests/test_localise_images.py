@@ -462,7 +462,7 @@ def test_real_name_images_use_the_translated_game_names():
 def test_images_still_chinese_in_run_38b_are_in_the_table():
     entries = {e.path: e for e in load_table()}
     fz = TABLE.read_text(encoding="utf-8").split("final fix wave (fz-text", 1)[1]
-    assert fz.count("[[image]]") == 39
+    assert fz.count("[[image]]") == 47
     # T-039: TrainPanel.lua draws train_speed_up_bg (the _btn_bg entry is unused)
     assert entries["ui/train_speed_up_bg.png"].en == entries["ui/train_speed_up_bg2.png"].en == "Speed Up"
     # T-094: the three Hero Trial cards, names as the cache has them
@@ -529,3 +529,17 @@ def test_nobility_plates_carry_the_nobility_table_names():
         icon = Path(p).stem.split("_")[1]
         key = int(icon) if int(icon) in names[STOCK] else icon
         assert (entries[p].zh, entries[p].en) == (names[STOCK][key], names[Path("data/en")][key]), p
+
+
+def test_requests_of_world_and_heroes_are_in_the_table():
+    entries = {e.path: e for e in load_table()}
+    assert entries["ui/arena_clearCdBtn1.png"].en == "Reset"                        # N-08
+    assert entries["ui/coin_try_ui_img_1.png"].en == "Every hit on an enemy earns Gold."  # T-090
+    assert "Gold" in entries["ui/coin_try_ui_img_2.png"].en
+    assert entries["ui/coin_try_ui_img_3.png"].en == "Today's Featured Heroes:"
+    # T-092: the guild chest rewards are items 1230/1240/1250, icon = item id
+    assert [entries[f"img/icon/item/{n}.png"].en for n in (1230, 1240, 1250)] == ["Ltd"] * 3
+    assert entries["ui/wonderfulActivity/99999.png"].en == "Perks"                  # T-178
+    # T-005: the hero window pill, all three states
+    for name in ("btnIcon", "btnIconSeleted", "currentIcon"):
+        assert entries[f"ui/nslm_rolePanelUI/{name}.png"].en == "Info", name

@@ -987,9 +987,10 @@ text = [34, 62, 128, 104]
 
 [[image]]
 preset = "screen_plate"
+# "Info": the 60 x 30 box beside the magnifier drew "Overview" at about 11 px (T-005).
 path = "ui/nslm_rolePanelUI/btnIcon.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [30, 4, 90, 38]
 text = [30, 6, 90, 36]
 
@@ -997,7 +998,7 @@ text = [30, 6, 90, 36]
 preset = "screen_plate"
 path = "ui/nslm_rolePanelUI/btnIconSeleted.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [30, 4, 90, 38]
 text = [30, 6, 90, 36]
 
@@ -1005,7 +1006,7 @@ text = [30, 6, 90, 36]
 preset = "screen_plate"
 path = "ui/nslm_rolePanelUI/currentIcon.png"
 zh = "总览"
-en = "Overview"
+en = "Info"
 erase = [50, 4, 108, 38]
 text = [44, 5, 114, 37]
 
@@ -3861,3 +3862,116 @@ text = [0, 1, 200, 31]
 fill = ["#fff27a", "#ffc020"]
 outline = "#7a1a00"
 stroke = 0.14
+
+# --- fz-world requests (requests-world.md, 15-12-2026) -------------------------------
+
+[[image]]
+# REQ-world-1 (N-08): arena cooldown panel reset button (arena/CdPanel.lua:127,
+# no Lua title); the Ancient Arena's same button says Reset (f00236).
+preset = "screen_plate"
+path = "ui/arena_clearCdBtn1.png"
+zh = "重置"
+en = "Reset"
+grow = 3
+halo = 4
+erase = [24, 40, 92, 78]
+text = [14, 40, 102, 78]
+fill = ["#ffffff", "#e0f8f8"]
+outline = "#0a3a3a"
+stroke = 0.14
+max_size = 28
+
+# REQ-world-2 (T-090): Gold Trial tutorial pictures (GoldTryUI.lua:182
+# "coin_try_ui_img_"..i): the guide's green bubble on 1 and 2, the title
+# banner on 3.
+[preset.coin_try_bubble]
+group = "on-screen"
+mode = "inpaint"
+mask = "all"
+lines = 2
+fill = ["#ffffff", "#f0fff0"]
+outline = "#0a3a10"
+stroke = 0.12
+max_size = 22
+
+[[image]]
+preset = "coin_try_bubble"
+path = "ui/coin_try_ui_img_1.png"
+zh = "每次对敌人造成伤害，都能获得金币。"
+en = "Every hit on an enemy earns Gold."
+erase = [228, 62, 446, 132]
+text = [224, 60, 448, 134]
+
+[[image]]
+preset = "coin_try_bubble"
+path = "ui/coin_try_ui_img_2.png"
+zh = "今日累积伤害达到一定值，可以获得数量可观的金币哟！！"
+en = "Deal enough damage\ntoday to earn a big\npile of Gold!"
+erase = [226, 62, 440, 162]
+text = [222, 60, 444, 164]
+
+[[image]]
+preset = "screen_plate"
+path = "ui/coin_try_ui_img_3.png"
+zh = "今日推荐英雄："
+en = "Today's Featured Heroes:"
+mask = "lum"
+light = 150
+grow = 2
+halo = 3
+erase = [110, 48, 374, 96]
+text = [100, 50, 384, 94]
+fill = ["#fff6a0", "#ffb020"]
+outline = "#4a1000"
+stroke = 0.12
+max_size = 30
+
+# REQ-world-3 (T-092): the 限 (limited) badge baked into the guild chest reward
+# icons: guild_active_reward_info -> drop_group 1330000/1330100/1330200 ->
+# drop_base item 1230/1240/1250 (Rune Spirit Stones), icon = the item id.
+[preset.limited_badge]
+group = "on-screen"
+mode = "inpaint"
+mask = "light"
+light = 215
+grow = 2
+halo = 3
+lines = 1
+fill = ["#ffffff", "#fff0d0"]
+outline = "#3a1400"
+stroke = 0.14
+erase = [23, 19, 47, 43]
+text = [19, 20, 51, 44]
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1230.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1240.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+preset = "limited_badge"
+path = "img/icon/item/1250.png"
+zh = "限"
+en = "Ltd"
+
+[[image]]
+# REQ-world-5 (T-178): Events tab icon of the privilege cards
+# (WonderfulActTabRender.lua:39, icon 99999), gold type on the red band.
+preset = "screen_plate"
+path = "ui/wonderfulActivity/99999.png"
+zh = "特权"
+en = "Perks"
+mask = "all"
+erase = [58, 72, 158, 118]
+text = [50, 70, 166, 120]
+fill = ["#fff6c0", "#ffc030"]
+outline = "#5a1000"
+stroke = 0.14
+rotate = 4
