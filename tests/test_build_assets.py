@@ -507,10 +507,11 @@ def test_patch_20_keeps_the_guide_talk_inside_its_bubble(assets: Path) -> None:
     talk = (assets / "scripts/app/game/manager/guide/NewGuideTalkPanel.lua").read_text(
         encoding="utf-8"
     )
-    assert 'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 100),nil,false);' in talk
-    # same centre line as the stock 120-high box: bottom 10 higher
-    assert "self.tf:setPosition(ccp(-50,-82));" in talk
-    assert "self.tf:setPosition(ccp(-245,-82));" in talk
+    assert 'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 90),nil,false);' in talk
+    # the stock 120-high box's top kept: bottom 30 higher (T-240: at 100 a
+    # fourth line sat on the bubble's bottom border)
+    assert "self.tf:setPosition(ccp(-50,-77));" in talk
+    assert "self.tf:setPosition(ccp(-245,-77));" in talk
     assert ",-92)" not in talk
 
 

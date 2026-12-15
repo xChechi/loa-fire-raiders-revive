@@ -615,12 +615,15 @@ PATCHES: tuple[Patch, ...] = (
     # 20. NewGuideTalkPanel: the princess's line is fitted to a 300 x 120 box,
     #     but the engine's own wrap adds a line, and the vertically centred
     #     text then runs below the bubble. Fit to 100 high instead, centred on
-    #     the same line (bottom 10 higher in both facing directions).
+    #     the same line (bottom 10 higher in both facing directions). At 100 a
+    #     four-line text still put its last line on the bubble's bottom
+    #     border (T-240, run 38a `tut10`): 90 high, the top kept where the
+    #     stock box's was (bottom 30 higher, centre at -77).
     Patch(GUIDE_TALK,
           'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 120),nil,false);',
-          'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 100),nil,false);'),
-    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-50,-92));", "self.tf:setPosition(ccp(-50,-82));"),
-    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-245,-92));", "self.tf:setPosition(ccp(-245,-82));"),
+          'createMMLabel("", 28, ccp(-50,-107), CCSizeMake(300, 90),nil,false);'),
+    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-50,-92));", "self.tf:setPosition(ccp(-50,-77));"),
+    Patch(GUIDE_TALK, "self.tf:setPosition(ccp(-245,-92));", "self.tf:setPosition(ccp(-245,-77));"),
     # 21. RoleUIInfoPanel: the rebirth count ("0 Rebirths") starts after
     #     "Rebirth Lv:" (patch 13) and runs under the side-tab column, which
     #     begins near x 618 in the panel (measured on the AVD: one panel unit
