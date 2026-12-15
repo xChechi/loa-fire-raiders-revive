@@ -97,9 +97,12 @@ def roll_season(registry: Registry, conn: sqlite3.Connection, cfg: Config, pid: 
                 now: float) -> int:
     """At login: settle the player's peak edition (mails), committed. A no-op
     without a magic row or for a row not joined (nothing to mail, and no
-    edition is formed for a watcher at login). Returns mails sent."""
-    row = conn.execute("SELECT joined FROM magic WHERE player_id = ?", (int(pid),)).fetchone()
-    if row is None or not int(row["joined"]):
+    edition is formed for a watcher at login), except during sign-up for a
+    player of the previous edition (the auto sign-up, magic.wants_load).
+    Returns mails sent."""
+    row = conn.execute("SELECT joined, prev_join FROM magic WHERE player_id = ?",
+                       (int(pid),)).fetchone()
+    if row is None or not magic.wants_load(cfg, row, now):
         return 0
     return int(magic.load(registry, conn, cfg, pid, now, commit=True)[2]["mails"])
 

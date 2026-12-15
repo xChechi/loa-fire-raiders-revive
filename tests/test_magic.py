@@ -343,6 +343,79 @@ def test_missed_edition_clears_prev_join(reg, cfg, conn, pid, monkeypatch, templ
     assert (row["edition"], row["prev_edition"], row["prev_join"]) == (E, "", 0)
 
 
+# -- auto sign-up (vip_info 20280, h13066 rule 2) -------------------------------------
+
+
+def _vip(conn, pid, level):
+    conn.execute("UPDATE players SET vip = ? WHERE id = ?", (level, pid))
+    conn.commit()
+
+
+def test_auto_sign_up_at_vip16_with_the_previous_line_up(reg, cfg, conn, pid, monkeypatch,
+                                                          template):
+    """h13066: active players at the VIP of vip_info 20280 (16) are signed up
+    with the previous line-up; the client sends nothing for it."""
+    assert cfg.vip_value(magic.AUTO_SIGNUP_VIP_ENTRY, 15) == "0"
+    assert cfg.vip_value(magic.AUTO_SIGNUP_VIP_ENTRY, 16) == "1"
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _vip(conn, pid, 16)
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 10))     # Sunday: NEXT, state 0
+    assert (row["edition"], row["prev_join"], row["joined"]) == (NEXT, 1, 1)
+    assert json.loads(row["lineup"]) == _lineup(cfg)
+
+
+def test_no_auto_sign_up_below_vip16(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _vip(conn, pid, 15)
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 10))
+    assert (row["edition"], row["joined"]) == (NEXT, 0)
+
+
+def test_no_auto_sign_up_without_the_previous_edition(reg, cfg, conn, pid, monkeypatch,
+                                                      template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid, when=at(20, 12, month=11))     # edition 21-11, then a gap
+    _vip(conn, pid, 16)
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(4, 12))
+    assert (row["edition"], row["prev_join"], row["joined"]) == (E, 0, 0)
+
+
+def test_no_auto_sign_up_with_a_line_up_no_longer_owned(reg, cfg, conn, pid, monkeypatch,
+                                                        template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _vip(conn, pid, 16)
+    conn.execute("DELETE FROM heroes WHERE player_id = ?", (pid,))
+    conn.commit()
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 10))
+    assert (row["edition"], row["joined"]) == (NEXT, 0)
+
+
+def test_auto_sign_up_waits_for_the_sign_up_state(reg, cfg, conn, pid, monkeypatch, template):
+    """The roll at Saturday 22:30 (state 99) does not sign up; the first load
+    on Sunday (state 0) does, and a load after 14:00 Saturday never does."""
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _vip(conn, pid, 16)
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(5, 22, 30))
+    assert (row["edition"], row["joined"]) == (NEXT, 0)
+    assert magic.wants_load(cfg, row, at(5, 23)) is False
+    assert magic.wants_load(cfg, row, at(6, 10)) is True
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(6, 10))
+    assert row["joined"] == 1
+    assert magic.wants_load(cfg, row, at(6, 10)) is True
+
+
+def test_no_auto_sign_up_after_the_sign_up_closed(reg, cfg, conn, pid, monkeypatch, template):
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    _vip(conn, pid, 16)
+    row, _, _ = magic.load(reg, conn, cfg, pid, at(12, 15))    # NEXT's Saturday, state 2
+    assert (row["edition"], row["joined"]) == (NEXT, 0)
+
+
 def test_form_at_14_freezes_signed_and_builds_each_bot_once(reg, cfg, conn, pid, monkeypatch,
                                                            capsys):
     _join(reg, cfg, conn, pid)

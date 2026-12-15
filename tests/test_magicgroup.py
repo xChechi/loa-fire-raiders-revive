@@ -654,3 +654,17 @@ def test_load_pushes_diamond_after_an_auto_inspire(reg, hs, session, conn, pid, 
     diamonds = [m for svc, cmd, m in session.outbox
                 if (svc, cmd) == (5, 2008) and m.ident == notify.IDENT_PLAYER]
     assert [list(m.data) for m in diamonds] == [[1000.0]]
+
+
+def test_roll_season_at_login_auto_signs_up_a_vip16_previous_entrant(reg, conn, cfg, pid,
+                                                                    monkeypatch, template):
+    """vip_info 20280 (h13066 rule 2): the login during sign-up loads a player
+    of the previous edition, so the auto sign-up runs without a peak screen."""
+    fixed(monkeypatch, template)
+    _join(reg, cfg, conn, pid)
+    magic.load(reg, conn, cfg, pid, at(5, 22, 30))           # rolled to NEXT in state 99
+    conn.execute("UPDATE players SET vip = 16 WHERE id = ?", (pid,))
+    conn.commit()
+    assert (_row(conn, pid)["edition"], _row(conn, pid)["joined"]) == (NEXT, 0)
+    assert magicgroup.roll_season(reg, conn, cfg, pid, at(6, 10)) == 0
+    assert _row(conn, pid)["joined"] == 1
