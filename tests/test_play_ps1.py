@@ -1,4 +1,5 @@
-"""tools/play.ps1: the -FreshWorld confirm reads a piped answer (N-05) and -Yes skips it."""
+"""tools/play.ps1: the -FreshWorld confirm reads a piped answer (N-05), -Yes skips it,
+and every start gets its own console log pair (N-06)."""
 
 import re
 import shutil
@@ -67,3 +68,11 @@ def test_play_ps1_parses() -> None:
     out = subprocess.run([POWERSHELL, "-NoProfile", "-Command", cmd],
                          capture_output=True, text=True, timeout=60)
     assert out.stdout.strip() == "0", out.stdout + out.stderr
+
+
+def test_console_logs_carry_the_start_time() -> None:
+    # N-06: a date-only name let a second start of the day overwrite the first's log.
+    src = PLAY.read_text(encoding="utf-8")
+    assert "$date = Get-Date -Format 'yyyy-MM-dd-HHmmss'" in src
+    assert '"console-$date.out.log"' in src
+    assert '"console-$date.err.log"' in src

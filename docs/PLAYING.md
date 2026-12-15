@@ -19,7 +19,7 @@ the game.
 |---|---|
 | Your save | `data\player.db` |
 | Backups | `data\backups\player-<yyyy-mm-dd-HHMM>.db`, one at every server start and one a day while it runs; the newest 20 are kept |
-| Server log | `data\logs\server-<yyyy-mm-dd>.log` (the console output of a `play.ps1` start is in `console-<yyyy-mm-dd>.*.log` next to it) |
+| Server log | `data\logs\server-<yyyy-mm-dd>.log` (the console output of each `play.ps1` start is in its own `console-<yyyy-mm-dd>-<HHmmss>.*.log` next to it) |
 | Client Lua errors | `data\client-errors.log` |
 
 The counts and folders are in `settings.toml` under `[backup]` and `[log]`.

@@ -4,7 +4,8 @@
 
 .DESCRIPTION
     - Starts `py -3.14 -m server` in the background from the repo root. Its console
-      output goes to data/logs/console-<date>.out.log / .err.log; the server's own log
+      output goes to data/logs/console-<date>-<HHmmss>.out.log / .err.log (one pair per
+      start, so a second start on the same day keeps the first one's); the server's own log
       is data/logs/server-<date>.log and it backs up data/player.db into data/backups
       at every start (settings.toml [backup] / [log]).
     - Starts the emulator if no device is attached, waits for the boot to finish,
@@ -142,7 +143,8 @@ if (Test-ServerRunning) {
     Write-Host "Server already running (pid $((Get-Content $PidFile -Raw).Trim()))."
 } else {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-    $date = Get-Date -Format 'yyyy-MM-dd'
+    # N-06: one console log pair per start; a date-only name was overwritten by a second start.
+    $date = Get-Date -Format 'yyyy-MM-dd-HHmmss'
     $server = Start-Process -FilePath 'py' -ArgumentList '-3.14', '-m', 'server' `
         -WorkingDirectory $Root -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $LogDir "console-$date.out.log") `
@@ -160,7 +162,7 @@ if (Test-ServerRunning) {
 & $Adb shell am start -n "$Package/.GameActivity" | Out-Null
 Write-Host ''
 Write-Host 'Game launched. Have fun.'
-Write-Host "  Server log : $LogDir\server-<date>.log (console output: console-<date>.*.log)"
+Write-Host "  Server log : $LogDir\server-<date>.log (console output: console-<date>-<HHmmss>.*.log)"
 Write-Host "  Save       : $Db"
 Write-Host "  Backups    : $BackupDir"
 Write-Host '  Stop with  : powershell -ExecutionPolicy Bypass -File tools\stop.ps1'
