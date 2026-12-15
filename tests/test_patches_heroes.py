@@ -309,3 +309,23 @@ def test_h28_h29_labels_are_scaled_to_their_room(assets: Path) -> None:
     cell = patched(assets, ui_heroes.GODHEAD_CELL)
     assert "name:setScale(w > 140 and 140 / w or 1)" in cell
     assert "label:setScale(w > 370 and 370 / w or 1)" in cell
+
+
+def test_h31_rune_select_hero_name_clears_the_class_badge(assets: Path) -> None:
+    text = patched(assets, ui_heroes.RUNE_HERO_CELL)
+    line = "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
+    fit = ("    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
+           "name:setScale(loaW > 136 and 136 / loaW or 1)")
+    assert text.index(line) < text.index(fit) < text.index("    name:setColor(color);")
+    out = run_lua(LABEL + """
+for _, t in ipairs({"Mage+3", "Dark Ringwraith+3"}) do
+    local name, tempHeroName = newLabel(t, 22), t
+""" + fit + """
+    local a, b = edges(name)
+    io.write(string.format("%.1f %.1f; ", (b - a) + 2 * #t * name.sc, 30 - (b - a) / 2))
+end
+""")
+    short, long = ([float(v) for v in c.split()] for c in out.split("; ")[:2])
+    assert short[0] < 136                 # a short name keeps its size
+    assert abs(long[0] - 136) < 1e-6      # drawn width, stroke included
+    assert long[1] >= 30 - 68             # starts 5 after the badge (73 left of centre)

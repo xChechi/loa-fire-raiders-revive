@@ -36,6 +36,7 @@ ROLE_UI = UI + "RoleUI.lua"
 GROWTH_LIST = UI + "heroGrowth/HeroGrowthListView.lua"
 GODHEAD_CELL = UI + "godhead/GodHeadHeroCell.lua"
 PET_INFO = UI + "petGrowth/PetInfoPanel.lua"
+RUNE_HERO_CELL = UI + "rune/HeroCell.lua"
 
 # h07008 (" Rebirths", stock 转) after a count, singular for 1: the English
 # word loses its final "s"; the Chinese has none, so it is unchanged.
@@ -479,4 +480,16 @@ PATCHES: tuple[Patch, ...] = (
           "\t\tcostLabel:setScale(loaS); haveLabel:setScale(loaS)\n"
           "\t\thaveLabel:setPosition(ccp(costLabel:getPositionX() + "
           "costLabel:getContentSize().width * loaS, posY+30))\n"),
+    # H-31 (T-003, the runes2 location). rune/HeroCell (Runes > Add Hero >
+    #     Select Hero): the hero name is centred 30 right of the class strip's
+    #     centre, as in GodHeadHeroCell (H-29), and the badge ends about 73
+    #     left of the name's centre (run 38b runes2: badge to x 442, name
+    #     centre 515 at 1280 x 720); "Dark Ringwraith+3" ran over the badge.
+    #     Scaled, stroke included (2 per glyph), to at most 136 wide, so it
+    #     starts 5 after the badge.
+    Patch(RUNE_HERO_CELL,
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n",
+          "    local name = g_cocoGUI_creator:add_txt_mm(22,tempHeroName,30,10,img_type);\n"
+          "    local loaW = name:getContentSize().width + 2 * #tempHeroName; "
+          "name:setScale(loaW > 136 and 136 / loaW or 1) -- LOA private server (H-31)\n"),
 )
