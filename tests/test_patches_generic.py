@@ -529,7 +529,7 @@ def test_g20_guide_speaker_name_size_follows_its_width(patched: Path) -> None:
 def test_g23_merchant_sign_leaves_the_activity_rows(patched: Path) -> None:
     text = _text(patched, "scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua")
     assert "ccp(725, 565)" not in text
-    assert 'ccp(950, 420), "SECREATE_CLICK")' in text
+    assert 'ccp(940, 320), "SECREATE_CLICK")' in text
 
 
 @needs_luajit
@@ -582,3 +582,28 @@ def test_g24_tip_prop_not_sell_label_never_passes_the_tip_edge(patched: Path) ->
     text = _text(patched, "scripts/app/game/framework/tips/TipProp.lua")
     assert ("local w = notSellLabel:getContentSize().width; "
             "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end") in text
+
+
+# Round 2 (run 39) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-15 (N39-09): the column art loses one 69-high bubble per missing box
+    ("luckTurntable/LuckyBoxPanel.lua", "\tself.loaBoxBg = boxBg2 -- LOA private server (G-15)\n"),
+    ("luckTurntable/LuckyBoxPanel.lua",
+     "local cut = 69 * (#self.btnAry - math.min(#data.boxes, #self.btnAry))"),
+    ("luckTurntable/LuckyBoxPanel.lua", "self.loaBoxBg:setPositionY(300 - cut / 2)"),
+    # G-25 (N39-08): the bag's effect text fits the 122-high scroll panel
+    ("bag/BagLeftPanel.lua", "createMMLabel(itemVo.description1, 24, ccp(0,0), cc.size(310, 118),"),
+    # G-27 (N39-12): the store sign's name box is 176 wide
+    ("allStore/StoreTabRender.lua",
+     "self.titleTxt:setDimensions(CCSize(176, 40)); self.titleTxt:setString(self.data.name)"),
+])
+def test_round2_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    assert _text(patched, UI_DIR + rel).count(needle) == 1
+
+
+def test_g26_guide_talk_panel_is_drawn_30_higher(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/manager/guide/NewGuideTalkPanel.lua")
+    head = "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n"
+    assert head + "\tty = (tonumber(ty) or 0) + 30 -- LOA private server (G-26)\n" in text

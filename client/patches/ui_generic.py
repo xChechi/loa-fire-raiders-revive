@@ -538,7 +538,21 @@ PATCHES: tuple[Patch, ...] = (
           "\tfor i = 1, #self.btnAry do\n"
           "\t\tself.btnAry[i]:setVisible(data.boxes[i] ~= nil)\n"
           "\t\tself.boxScoreAry[i]:setVisible(data.boxes[i] ~= nil)\n"
+          "\tend\n"
+          # Run 39 (N39-09): the column art box_bg.png (80 x 415) draws six
+          # bubbles 69 apart, so the hidden chest left an empty orange bubble
+          # on top. The art is cut by 69 per missing box from its top and
+          # moved down by half the cut, so the bubbles left stay in place.
+          "\tif self.loaBoxBg then\n"
+          "\t\tlocal sz = self.loaBoxBg:getTexture():getContentSize()\n"
+          "\t\tlocal cut = 69 * (#self.btnAry - math.min(#data.boxes, #self.btnAry))\n"
+          "\t\tself.loaBoxBg:setTextureRect(CCRectMake(0, cut, sz.width, sz.height - cut))\n"
+          "\t\tself.loaBoxBg:setPositionY(300 - cut / 2)\n"
           "\tend\n"),
+    Patch(UI + "luckTurntable/LuckyBoxPanel.lua",
+          "\tboxBg2:setPosition(ccp(-15,300))\n",
+          "\tboxBg2:setPosition(ccp(-15,300))\n"
+          "\tself.loaBoxBg = boxBg2 -- LOA private server (G-15)\n"),
     # G-16. Push settings rows (T-208 "Claim Stamin[On]", "Stamina fully
     #       [On]ore[Tutorial]"): each name is one unbounded label from x 0
     #       and its switch is centred at x 200 (from about 170), the next
@@ -624,12 +638,18 @@ PATCHES: tuple[Patch, ...] = (
     # G-23. The mystery merchant's "Merchant" sign (run 38b N-02) is a
     #       button at a fixed (725, 565), inside the city's activity button
     #       rows: with many events open (VIP 16) it covered Card Master. It
-    #       moves to the free stairs right of the princess.
+    #       moves to the free stairs right of the princess. Run 39
+    #       (`rich-city`, N39-07): at (950, 420) the sign (156 x 131, drawn
+    #       about 932-1088 x 235-365 of the frame) still had its top right
+    #       under the Launch Fund button, which W-1 now puts at the right end
+    #       of row 2 (bottom near 280). At (940, 320) it is drawn about
+    #       922-1078 x 335-465, below the button row and right of the
+    #       princess (to about 920).
     Patch("scripts/app/game/view/scenes/mainScene/GameSceneOtherPanel.lua",
           '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
           'ccp(725, 565), "SECREATE_CLICK")\n',
           '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
-          'ccp(950, 420), "SECREATE_CLICK")\n'),
+          'ccp(940, 320), "SECREATE_CLICK")\n'),
     # G-24. "Cannot be sold" in the item tips (T-169, run 38a `signin-tip`).
     #       TipDrop centres all11002 at x 375 of a 440-wide tip, so the
     #       English line (about 180 at 20) ended on the tip's right border;
@@ -646,4 +666,37 @@ PATCHES: tuple[Patch, ...] = (
           "        self:addChild(notSellLabel)\n"
           "        local w = notSellLabel:getContentSize().width; "
           "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end\n"),
+    # G-25. Bag item effect text (run 39 N39-08, `bag-use`): the green
+    #       description is laid out with an open height (310 x 0) in a 320 x
+    #       122 scroll panel that shows the top 122 of it. Four English lines
+    #       at 24 (about 136) lost the bottom half of the last line ("(stacks
+    #       up to 99)"). The label gets a 310 x 118 box, so patch 12 shrinks
+    #       the text until its lines fit.
+    Patch(UI + "bag/BagLeftPanel.lua",
+          "    self.midInfoTfd = g_cocoGUI_creator:createMMLabel(itemVo.description1, 24, ccp(0,0), "
+          "cc.size(310, 0),kCCTextAlignmentLeft);\n",
+          "    self.midInfoTfd = g_cocoGUI_creator:createMMLabel(itemVo.description1, 24, ccp(0,0), "
+          "cc.size(310, 118),kCCTextAlignmentLeft);\n"),
+    # G-26. Guide talk panel (run 39 N39-14, `story10`, `story10-right`): the
+    #       speaker's name plate (the bar of the portrait art with the name
+    #       on it) sat on the top rims of the battle's hero cards, about 540
+    #       of the 720 frame with the card tops near 535. The whole panel is
+    #       drawn 30 higher than the guide's point, in both facing
+    #       directions; the name, the line and the portrait move with it.
+    Patch("scripts/app/game/manager/guide/NewGuideTalkPanel.lua",
+          "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n",
+          "function NewGuideTalkPanel:show(talk,name,tx,ty,face_img,isFanzhuan)\n"
+          "\tty = (tonumber(ty) or 0) + 30 -- LOA private server (G-26)\n"),
+    # G-27. Store list signs (run 39 N39-12, `shop-vault`): I-12 (ui_items)
+    #       fits the name into a 196-wide box centred at x -23; drawn,
+    #       "Guild Vault Shop" ran about 108-283 of the 1280 frame and the
+    #       list's clip at about 110 took its "G". The box is 176 wide (patch
+    #       12 refits the name on setString), so the widest name ends about
+    #       79 either side of the sign's centre (196 of the frame).
+    Patch(UI + "allStore/StoreTabRender.lua",
+          "\tself.titleTxt:setPosition(ccp(-23,7))\n",
+          "\tself.titleTxt:setPosition(ccp(-23,7))\n"
+          "\tif self.titleTxt:getDimensions().width > 0 then -- LOA private server (G-27)\n"
+          "\t\tself.titleTxt:setDimensions(CCSize(176, 40)); self.titleTxt:setString(self.data.name)\n"
+          "\tend\n"),
 )
