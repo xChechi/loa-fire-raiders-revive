@@ -546,7 +546,8 @@ def test_g12_price_row_fits_the_panel() -> None:
     lua = r"""
 local function node(x, w) return {x = x, w = w, s = 1,
     getPositionX = function(n) return n.x end, setPositionX = function(n, v) n.x = v end,
-    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v end,
+    getScaleX = function(n) return n.s end, setScale = function(n, v) n.s = v; n.sx = v end,
+    setScaleX = function(n, v) n.sx = v end,
     getContentSize = function(n) return {width = n.w} end} end
 local function run(newW)
     local nodes = {node(-430, 71), node(-407, 47), node(-383, newW), node(-160, 187),
@@ -555,15 +556,19 @@ local function run(newW)
     for i, n in ipairs(nodes) do self.loaRow.xs[i] = n.x; self.loaRow.sc[i] = 1 end
 """ + body + r"""
     local left = nodes[1].x - nodes[1].w * nodes[1].s
-    local right = math.max(nodes[6].x + nodes[6].w * nodes[6].s, nodes[7].x + nodes[7].w * nodes[7].s / 2)
+    local right = nodes[6].x + nodes[6].w * nodes[6].s
+    local line = nodes[7]
+    local over = string.format("%.1f,%.1f", (line.x - line.w * line.sx / 2) - nodes[6].x,
+        (line.x + line.w * line.sx / 2) - right)
     local gap = (nodes[4].x - nodes[4].w * nodes[4].s) - (nodes[3].x + nodes[3].w * nodes[3].s)
-    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap)
+    return string.format("%.0f,%.0f,%.3f,%.1f", left, right, nodes[1].s, gap) .. "," .. over
 end
 io.write(run(121), " ", run(75))
 """
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == "-550,30,0.963,15.4 -538,18,1.000,16.0"
+    # run 40 N40-11: the strike line covers the old price number only, 4 past each end
+    assert proc.stdout == "-550,30,0.963,15.4,-3.9,3.9 -538,18,1.000,16.0,-4.0,4.0"
 
 
 # G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --
@@ -660,3 +665,29 @@ def test_g29_every_ten_thousand_unit_place_is_patched(patched: Path) -> None:
 def test_g30_profile_title_has_a_space_before_the_star_count(patched: Path) -> None:
     text = _text(patched, UI_DIR + "MyGroupInfoUI.lua")
     assert 'local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");' in text
+
+
+# Round 3 (run 40) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("rel, needle", [
+    # G-31 (N40-03): the unlock dialog's four centred lines inside the panel
+    ("mystery/PurchasePanel.lua", "        box(txt1, 288)\n"),
+    ("mystery/PurchasePanel.lua", "        box(txt3, 136)\n"),
+    ("mystery/PurchasePanel.lua", "t:setDimensions(CCSize(390, 72))"),
+    # G-32 (N40-08): the profile title fits the room right of its icon
+    ("MyGroupInfoUI.lua", "nobilityName:setScale(loaW > 168 and 168 / loaW or 1)"),
+    # G-33 (N40-12): the gold amount starts past the coin
+    ("DigUI.lua", "self.goldNum:setTextHorizontalAlignment(kCCTextAlignmentLeft)"),
+])
+def test_round3_screen_fixes_are_in_place(patched: Path, rel: str, needle: str) -> None:
+    assert _text(patched, UI_DIR + rel).count(needle) == 1
+
+
+def test_g31_dialog_lines_are_laid_out_after_the_stock_ones(patched: Path) -> None:
+    text = _text(patched, UI_DIR + "mystery/PurchasePanel.lua")
+    at = text.index("-- LOA private server (G-31)")
+    for name in ("txt1", "vipTxt", "txt2", "costIcon", "costNum", "txt3"):
+        assert text.rindex(f"local {name}", 0, at) >= 0
+    # Chinese keeps the stock layout
+    assert 'if not g_lan:getTxt("f00044"):find("[\\227-\\233]") then' in text

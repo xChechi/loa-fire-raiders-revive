@@ -482,12 +482,18 @@ PATCHES: tuple[Patch, ...] = (
           "\t\t\tlocal dx = x[3] + w(3) + 16 - (x[4] - w(4))\n"
           "\t\t\tfor i = 4, 7 do x[i] = x[i] + dx end\n"
           "\t\t\tlocal left = x[1] - w(1)\n"
-          "\t\t\tlocal right = math.max(x[6] + w(6), x[7] + w(7) / 2)\n"
+          "\t\t\tlocal right = x[6] + w(6)\n"
           "\t\t\tlocal k = math.min(1, (R - L) / (right - left))\n"
           "\t\t\tlocal mid = (left + right) / 2\n"
           "\t\t\tfor i, n in ipairs(r.nodes) do\n"
           "\t\t\t\tn:setScale(r.sc[i] * k); n:setPositionX((L + R) / 2 + (x[i] - mid) * k)\n"
           "\t\t\tend\n"
+          # Run 40 (N40-11): the strike line kept its stock place and length
+          # (about 702-907 of the frame) and crossed "ce:" and the icon; it
+          # covers the old price number only, 4 past each end.
+          "\t\t\tlocal line, num = r.nodes[7], r.nodes[6]\n"
+          "\t\t\tline:setScaleX((w(6) + 8) / math.max(line:getContentSize().width, 1) * k)\n"
+          "\t\t\tline:setPositionX(num:getPositionX() + w(6) * k / 2)\n"
           "\t\tend\n"),
     # G-13. Angel Assistant gold-trial log (T-177): the last line
     #       "Obtained (incl. cumulative damage rewards):" and the "You
@@ -764,4 +770,72 @@ PATCHES: tuple[Patch, ...] = (
     Patch(UI + "MyGroupInfoUI.lua",
           '    local str = temp.name .. temp.star .. g_lan:getTxt("m00501");\n',
           '    local str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501");\n'),
+    # G-31. Mystic Merchant unlock dialog (run 40 N40-03, high,
+    #       `merch-dialog`): the two stock lines are strung left to right at 26
+    #       and 27 from fixed x, and in English they ran far past the 473-wide
+    #       window (alert_bg.png): "Dear player, congratulations on reaching
+    #       VIP14" over 318-992 and "Cost [icon] 6880 Unlock the Mystic
+    #       Merchant permanently" over 432-1192 of the 1280 frame, against the
+    #       inner panel's 433-847 (x 29-443 and y 98-323 of the window). In
+    #       English the dialog is laid out as four centred lines inside the
+    #       panel: the greeting in a 390 x 72 box (patch 12 wraps it, G-3 on
+    #       setDimensions), "VIP14", the cost (label, icon, number) as one
+    #       centred row, and the unlock text in a 390 x 72 box.
+    Patch(UI + "mystery/PurchasePanel.lua",
+          "    txt3:setPosition(ccp(costNum:getPositionX()+txt3:getContentSize().width/2+25,"
+          "txt2:getPositionY()));\n",
+          "    txt3:setPosition(ccp(costNum:getPositionX()+txt3:getContentSize().width/2+25,"
+          "txt2:getPositionY()));\n"
+          '    if not g_lan:getTxt("f00044"):find("[\\227-\\233]") then -- LOA private server (G-31)\n'
+          "        local cx = bg:getContentSize().width / 2\n"
+          "        local function box(t, y)\n"
+          "            t:setDimensions(CCSize(390, 72)); t:setHorizontalAlignment(kCCTextAlignmentCenter)\n"
+          "            t:setVerticalAlignment(kCCVerticalTextAlignmentCenter)\n"
+          "            t:setAnchorPoint(ccp(0.5, 0.5)); t:setPosition(ccp(cx, y))\n"
+          "        end\n"
+          "        box(txt1, 288)\n"
+          "        vipTxt:setPosition(ccp(cx, 236))\n"
+          "        local parts, total = {txt2, costIcon, costNum}, 16\n"
+          "        for _, n in ipairs(parts) do total = total + n:getContentSize().width end\n"
+          "        local x = cx - total / 2\n"
+          "        for _, n in ipairs(parts) do\n"
+          "            local w = n:getContentSize().width\n"
+          "            n:setPosition(ccp(x + w / 2, 192)); x = x + w + 8\n"
+          "        end\n"
+          "        box(txt3, 136)\n"
+          "    end\n"),
+    # G-32. Profile title plate (run 40 N40-08, `profile`): the title is
+    #       centred at x 220 of the 293-wide plate (group_info_nobility_bg),
+    #       and "Knight 1-Star" drew 552-727 of the frame, past the plate's
+    #       right end at 712. The room right of the title icon is x 110-284
+    #       of the plate (530-704 of the frame), so the name is centred there
+    #       (x 197) and scaled to at most 168 drawn (label width plus 2 per
+    #       glyph of outline).
+    Patch(UI + "MyGroupInfoUI.lua",
+          "    bg:addChild(nobilityName);\n",
+          "    bg:addChild(nobilityName);\n"
+          "    nobilityName:setPositionX(197) -- LOA private server (G-32)\n"
+          "    local loaW = nobilityName:getContentSize().width + 2 * #str\n"
+          "    nobilityName:setScale(loaW > 168 and 168 / loaW or 1)\n"),
+    # G-33. Midas Touch exchange row (run 40 N40-12, `alchemy-multi`): the
+    #       gold amount is centred in a 200 box at x 130 of the 408-wide band
+    #       (txtbg.png, x -204..204), so a six-digit amount ("549600", about
+    #       118 drawn, 75-193) started on the coin (costIcon1 at x 60, the
+    #       coin drawn about 44-76). The diamond icon, the diamond amount,
+    #       the arrow and the coin move 12 left, and the gold amount is
+    #       left-aligned from 6 past the coin's 45-wide icon box: "549600"
+    #       then runs about 76-195, 11 clear of the drawn coin and inside the
+    #       band.
+    Patch(UI + "DigUI.lua",
+          '  self.goldNum=g_cocoGUI_creator:add_txt(30, "", 130, 0, bg, cc.size(200, 60),'
+          "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n",
+          '  self.goldNum=g_cocoGUI_creator:add_txt(30, "", 130, 0, bg, cc.size(200, 60),'
+          "kCCTextAlignmentCenter, kCCVerticalTextAlignmentCenter)\n"
+          "  for _, n in ipairs({self.diamondIcon, self.diamondNum, self.changeIcon, self.goldIcon}) do"
+          " -- LOA private server (G-33)\n"
+          "    n:setPositionX(n:getPositionX() - 12)\n"
+          "  end\n"
+          "  self.goldNum:setTextHorizontalAlignment(kCCTextAlignmentLeft)\n"
+          "  self.goldNum:setPositionX(self.goldIcon:getPositionX() + "
+          "self.goldIcon:getContentSize().width / 2 + 6 + 100)\n"),
 )

@@ -259,3 +259,29 @@ def test_a_label_without_an_area_is_drawn_at_its_new_size_too():
         LAZY_ENGINE,
     )
     assert out == "26 Princess"
+
+
+def test_the_mail_subject_that_fits_its_box_at_the_minimum_stays_on_one_line():
+    # run 40 N40-04, a regression of 21e95b3: "Guild Vault Single-Run Score
+    # Ranking" in the mail row's one-line box is wider than the box's 0.86
+    # margin at the minimum size 12 but narrower than the box itself, so the
+    # engine draws it on one line (run 39); it must not be broken on spaces.
+    out = run(
+        "local l = Label:create()\n"
+        'l:setText("Guild Vault Single-Run Score Ranking")\n'
+        "l:setFontSize(32)\n"
+        "l:setTextAreaSize({width = 240, height = 56})\n"
+        "io.write(l.fs, ' ', l.text)"
+    )
+    # one-line box (56 < 1.8 x 32); at 12 the 36 characters are 216: over
+    # 0.86 x 240 = 206.4, inside 240
+    assert out == "12 Guild Vault Single-Run Score Ranking"
+
+
+def test_a_box_with_room_for_one_line_only_keeps_one_line_at_the_minimum():
+    out = run(
+        'local l = CCLabelTTF:create("aaaa bbbb cccc dddd eeee ffff", "f", 40, {width = 100, height = 20})\n'
+        "io.write(l.fs, ' ', l.text)"
+    )
+    # 174 at 12 is wider than the box, but two lines (24) do not fit 20
+    assert out == "12 aaaa bbbb cccc dddd eeee ffff"
