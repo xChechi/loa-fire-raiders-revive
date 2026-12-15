@@ -804,4 +804,17 @@ PATCHES: tuple[Patch, ...] = (
           "        end\n"
           "        box(txt3, 136)\n"
           "    end\n"),
+    # G-32. Profile title plate (run 40 N40-08, `profile`): the title is
+    #       centred at x 220 of the 293-wide plate (group_info_nobility_bg),
+    #       and "Knight 1-Star" drew 552-727 of the frame, past the plate's
+    #       right end at 712. The room right of the title icon is x 110-284
+    #       of the plate (530-704 of the frame), so the name is centred there
+    #       (x 197) and scaled to at most 168 drawn (label width plus 2 per
+    #       glyph of outline).
+    Patch(UI + "MyGroupInfoUI.lua",
+          "    bg:addChild(nobilityName);\n",
+          "    bg:addChild(nobilityName);\n"
+          "    nobilityName:setPositionX(197) -- LOA private server (G-32)\n"
+          "    local loaW = nobilityName:getContentSize().width + 2 * #str\n"
+          "    nobilityName:setScale(loaW > 168 and 168 / loaW or 1)\n"),
 )
