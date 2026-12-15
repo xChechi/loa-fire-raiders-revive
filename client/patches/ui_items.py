@@ -478,4 +478,15 @@ PATCHES: tuple[Patch, ...] = (
           'g_lan:getTxt("h08001"), g_lan:getTxt("h30006")}',
           r'((g_lan:getTxt("h08001"):find("[\227-\233]") and g_lan:getTxt("h08001"):gsub("%$级", "")) '
           r'or "Advance"), g_lan:getTxt("h30006")}'),
+    # I-24 (fz-generic note, requests2-generic.md). Train, a slot locked
+    #     behind a nobility title: getNobilityByLevel glued the title and the
+    #     star count ("Knight" .. "1") into m00343 "Requires %s Stars", which
+    #     read "Requires Knight1 Stars". The title now gets a space and the
+    #     star word m00501, as MyGroupInfoUI:455 builds it; with fz-text's
+    #     m00343 "Requires %s" and m00501 "-Star" it reads "Requires Knight
+    #     1-Star".
+    Patch(TRAIN_CELL,
+          "\tlocal str = temp.name .. temp.star;\n",
+          '\tlocal str = temp.name .. " " .. temp.star .. g_lan:getTxt("m00501"); '
+          "-- LOA private server (I-24)\n"),
 )
