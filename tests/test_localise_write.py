@@ -417,7 +417,7 @@ def test_sweep_suffix_keys_get_their_separating_space(tmp_path: Path):
     dst = tmp_path / "Language_en.lua"
     write_lua(src, dst, Renderer({}, set()), ({"z000034"}, {"c00165", "z000035"}))
     out = dst.read_text(encoding="utf-8")
-    assert 'c00165 = " ago",' in out
+    assert 'c00165 = "ago",' in out  # written as is: the key before it ends in a space
     assert 'z000034 = "Clear\\n",' in out
     assert 'z000035 = " to unlock",' in out
 
@@ -452,3 +452,25 @@ def test_sweep_game_data_templates():
     assert r("点金1次") == "Use Alchemy x1"
     assert r("完成任意普通或精英关卡10次") == "Clear 10 Normal or Elite Stages"
     assert r("完成精英关卡5次") == "Clear 5 Elite Stages"
+
+
+def test_time_ago_lines_have_one_space_before_ago(tmp_path: Path):
+    # Run 38b T-111: "14 Days  ago" (c00162 " Days " + " ago"). MMTools.lua
+    # getTimeStr2 / getChangeTime / getFieldingTime glue c00165 前 after
+    # c00162 天, c00163 时, c00164 分, c00171 小时, c00246 天 or c00254 分钟.
+    src = tmp_path / "Language_cn.lua"
+    keys = {"c00162": "天", "c00163": "时", "c00164": "分", "c00165": "前",
+            "c00171": "小时", "c00246": "天", "c00254": "分钟"}
+    lines = "".join(f'    {k} = "{v}",\n' for k, v in keys.items())
+    src.write_bytes(("Language = {\n" + lines + "};\n").encode("utf-8"))
+    dst = tmp_path / "Language_en.lua"
+    r = Renderer({"天": "Days", "时": "Hour", "小时": "Hours", "分钟": "min"}, set())
+    after = {"c00162", "c00163", "c00164", "c00171", "c00246"}
+    before = set(keys)
+    write_lua(src, dst, r, (after, before))
+    en = {k: v for k, _, _, v in lua_string_spans(dst.read_text(encoding="utf-8"))}
+    assert "14" + en["c00162"] + en["c00165"] == "14 Days ago"
+    assert "3" + en["c00163"] + en["c00165"] == "3 Hour ago"
+    assert "5" + en["c00164"] + en["c00165"] == "5 min ago"
+    assert "2" + en["c00171"] + "5" + en["c00254"] + en["c00165"] == "2 Hours 5 min ago"
+    assert "14" + en["c00246"] + en["c00165"] == "14 Days ago"
