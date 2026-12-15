@@ -407,4 +407,21 @@ PATCHES: tuple[Patch, ...] = (
           "    local loaW = self.name:getContentSize().width + 2 * #tostring(self.data)\n"
           "    local loaRoom = self.flag and 164 or 218\n"
           "    self.name:setScale(loaW > loaRoom and loaRoom / loaW or 1)\n"),
+    # X-10 (REQ-text-5, T-177 remainder). Angel Assistant logs: each line is
+    #     the mode's text, "-" and the difficulty name, but the name is ""
+    #     when the logged level matches no stage (nothing challenged), so the
+    #     line read "Warrior Arena-" before the count. The dash now comes only
+    #     with a name, in the four places that build such a line.
+    *[Patch(UI + "assistant/" + cell, f"{head} .. \"-\" .. name, fontSize = 22}},\n",
+            f"{head} .. (name and name ~= \"\" and \"-\" .. name or \"\"), fontSize = 22}},"
+            " -- LOA private server (X-10)\n")
+      for cell, head in (
+          ("HeroTryDataCell.lua",
+           '                {type = "text", text = g_lan:getTxt("ass000065", {v.name})'),
+          ("HeroTryDataCell.lua",
+           '            {type = "text", text = g_lan:getTxt("ass000065", {titleNames[title_index]})'),
+          ("DevilDataCell.lua",
+           '        {type = "text", text = g_lan:getTxt("ass000068", {chapterName})'),
+          ("GodTombDataCell.lua",
+           '        {type = "text", text = g_lan:getTxt("ass000068", {g_lan:getTxt("ass000007")})'))],
 )

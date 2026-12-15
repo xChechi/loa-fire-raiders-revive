@@ -508,3 +508,17 @@ end
     assert short[2] == 1 and short[1] <= 174           # 10 x 14 + 20 = 160: unchanged
     assert long_box[0] >= 10 - 0.01 and long_box[1] <= 174 + 0.01
     assert long_free[0] >= 115 - 109 - 0.01 and long_free[1] <= 115 + 109 + 0.01
+
+
+def test_x10_assistant_log_dash_only_with_a_name(assets: Path) -> None:
+    patches = [p for p in ui_growth.PATCHES if "(X-10)" in p.new]
+    assert len(patches) == 4
+    for p in patches:
+        assert p.new in _text(assets / p.relpath) and '.. "-" .. name,' not in p.new
+    expr = 'g_lan:getTxt("m") .. (name and name ~= "" and "-" .. name or "")'
+    out = run_lua(f"""
+g_lan = {{getTxt = function() return "Warrior Arena" end}}
+for _, name in ipairs({{"", "Hard"}}) do io.write({expr}, ";") end
+""")
+    assert out == "Warrior Arena;Warrior Arena-Hard;"
+    assert all(expr.split(" .. ", 1)[1] in p.new for p in patches)
