@@ -303,3 +303,148 @@ io.write(a.scale, " ", string.format("%.3f", b.scale), "\n")
     first, second = out.splitlines()
     assert first.split() == ["0.5", "1", "1", "1"]
     assert second.split() == ["1", f"{132 / (12 * 35):.3f}"]
+
+
+# ---- Final fix wave (fz, 15-12-2026) ----
+
+def _patch(relpath_end: str, tag: str) -> Patch:
+    return next(p for p in ui_world.PATCHES
+                if p.relpath.endswith(relpath_end) and f"({tag})" in p.new)
+
+
+# A label for LOA_capWidth: text width = 12 per character, anchor and scale kept.
+CAP_LABEL_SIM = ui_world._CAP_WIDTH + LABEL_SIM + r"""
+function Label:setString(t) self.text = t end
+function Label:setPosition(p) self.x = p.x end
+function ccp(x, y) return {x = x, y = y} end
+"""
+
+
+@pytest.mark.parametrize(("path", "tag", "key", "text", "centre", "room"), [
+    ("arena/CdPanel.lua", "W-44", "d00100", "Cooldown", 190, (114, 269)),
+    ("highArena/CdPanel.lua", "W-45", "f00235", "Challenge on Cooldown", 245, (158, 343)),
+])
+def test_w44_w45_cooldown_line_stays_left_of_the_first_card(
+        path: str, tag: str, key: str, text: str, centre: int, room: tuple[int, int]) -> None:
+    block = _patched_block(_patch(path, tag))
+    out = run_lua(CAP_LABEL_SIM + f'g_lan = {{getTxt = function() return "{text}" end}}\n'
+                  'local self = {stc2 = newLabel("", 136)}\n' + block
+                  + f'self.stc2:setString("{text}")\n'
+                  'io.write(self.stc2:left(), " ", self.stc2:right())\n')
+    left, right = map(float, out.split())
+    assert room[0] <= left and right <= room[1]
+    assert abs((left + right) / 2 - centre) < 0.01
+
+
+def test_w44_chinese_cooldown_keeps_the_stock_place() -> None:
+    block = _patched_block(_patch("arena/CdPanel.lua", "W-44"))
+    out = run_lua(CAP_LABEL_SIM + 'g_lan = {getTxt = function() return "冷却时间" end}\n'
+                  'local self = {stc2 = newLabel("", 136)}\nself.stc2.ax = 0\n' + block
+                  + 'io.write(self.stc2.x, " ", self.stc2.ax)\n')
+    assert out.split() == ["136", "0"]
+
+
+def test_w46_wonderful_window_puts_the_privilege_card_tab_last(assets: Path) -> None:
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    ui = _text(assets / "scripts/app/game/view/ui/WonderfulActivityUI2.lua")
+    assert "table.insert(data.activitys,rechangeCardData)" in ui
+    assert "table.insert(data.activitys,1,rechangeCardData)" not in ui
+    tabs = _text(assets / "scripts/app/game/view/ui/wonderfulactivity2/WonderfulActTabPanel.lua")
+    start = tabs.index("function WonderfulActTabPanel:isHaveRedPoint")
+    body = tabs[start:tabs.index("\nend\n", start) + 5]
+    out = run_lua("WonderfulActTabPanel = {}\ntoint = tonumber\n" + body
+                  + "io.write(tostring(WonderfulActTabPanel:isHaveRedPoint({}, 99999)), ' ',"
+                  " tostring(WonderfulActTabPanel:isHaveRedPoint({{is_convert = false, status = 1}}, 7)))\n")
+    # the card tab no longer claims a red dot; a real claimable activity still does
+    assert out.split() == ["false", "true"]
+
+
+BUBBLE_SIM = r"""
+FaceType = {RIGHT = 1}
+BattleDefine = {side = "side", SideDefender = 2}
+function ccp(x, y) return {x = x, y = y} end
+local screenW = 1280
+CCDirector = {sharedDirector = function() return {getWinSize = function() return {width = screenW} end} end}
+local bubble = {}
+function bubble:show(parent, message, x, y) self.x, self.y = x, y; return 2 end
+function bubble:getPositionX() return self.x end
+function bubble:getPositionY() return self.y end
+function bubble:setPositionX(x) self.x = x end
+bubble.bg = {getContentSize = function() return {width = 230} end}
+MMChatBubble = {new = function() return bubble end}
+BattleRole = {}
+""" + "\n"
+
+
+def _bubble_world_span(assets: Path, role_x: float, flip: int) -> tuple[float, float, float]:
+    rel = "scripts/app/game/view/scenes/battleScene/element/BattleRole.lua"
+    src = _text(assets / rel)
+    start = src.index("function BattleRole:talk(")
+    body = src[start:src.index("\nend\n", start) + 5]
+    out = run_lua(BUBBLE_SIM + body + f"""
+local role = {{faceType = {1 if flip == 1 else 2}, data = {{getValue = function() return 2 end}}}}
+setmetatable(role, {{__index = BattleRole}})
+function role:getHeadPos() return 0, 150 end
+-- the role's node: at x {role_x}, flipped when facing left
+function role:convertToWorldSpace(p) return ccp({role_x} + {flip} * p.x, 300 + p.y) end
+local delay = role:talk("I've had enough of playing with you")
+local cx = {role_x} + {flip} * bubble.x
+io.write(delay, " ", cx - 115, " ", cx + 115)
+""")
+    d, left, right = map(float, out.split())
+    return d, left, right
+
+
+def test_w73_battle_bubble_stays_on_screen(assets: Path) -> None:
+    # stock: a speaker at the right edge pushes its bubble off screen
+    _, _, right = _bubble_world_span(assets, 1250, -1)
+    assert right > 1280
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    for role_x, flip in ((1250, -1), (1250, 1), (20, 1), (640, -1)):
+        delay, left, right = _bubble_world_span(assets, role_x, flip)
+        assert delay == 2
+        assert left >= 8 - 0.01 and right <= 1280 - 8 + 0.01
+    # a bubble with room keeps its stock place (facing left: 30 right of the role)
+    _, left, right = _bubble_world_span(assets, 640, -1)
+    assert (left + right) / 2 == 670
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Rewards will be sent by mail", "Coins added to your account"),
+    ("奖励将通过邮件发放", "奖励将通过邮件发放"),
+])
+def test_w74_ancient_arena_best_rank_popup_says_the_coins_are_paid(text: str, expected: str) -> None:
+    patch = _patch("highArena/TopArenaNewBestRankPanel.lua", "W-74")
+    out = run_lua(f'g_lan = {{getTxt = function() return "{text}" end}}\n'
+                  "local shown\nlocal infoStc = {setString = function(_, t) shown = t end}\n"
+                  + patch.new + "io.write(shown)\n")
+    assert out == expected
+    # only this popup's line changes; the shared key d00097 is not patched
+    assert not any("d00097 =" in p.new for p in ui_world.PATCHES)
+
+
+GUIDE_HINT_SIM = r"""
+function ccp(x, y) return {x = x, y = y} end
+CCDirector = {sharedDirector = function() return {getWinSize = function()
+    return {width = 1280, height = 720} end} end}
+g_lan = {getTxt = function() return "Please tap as the guide shows" end}
+local got = "none"
+g_alertManager = {floatMsg = function(_, text, color, pos)
+    got = pos and (pos.x .. " " .. pos.y) or "stock" end}
+local function run(self)
+"""
+
+
+@pytest.mark.parametrize(("panel_y", "expected"), [
+    (None, "stock"),            # no talk panel: floatMsg's own place
+    (503, "640 313"),           # t3-10: plate at 373, hint 60 below it
+    (150, "640 300"),           # plate at 20: hint above the portrait
+    (500, "640 310"),
+])
+def test_w75_guide_hint_clears_the_speaker_plate(panel_y: int | None, expected: str) -> None:
+    patch = _patch("NewGuideManager.lua", "W-75")
+    panel = ("nil" if panel_y is None else
+             f"{{convertToWorldSpace = function(_, p) return ccp(640 + p.x, {panel_y} + p.y) end}}")
+    out = run_lua(GUIDE_HINT_SIM + patch.new + "end\n"
+                  f"run({{talkPanel = {panel}}})\nio.write(got)\n")
+    assert out == expected
