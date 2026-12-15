@@ -556,3 +556,21 @@ io.write(run(100), " ", run(5))
     proc = subprocess.run(["luajit", "-"], input=lua, capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == "294,334 200,240"
+
+
+# G-24: "Cannot be sold" keeps a right margin inside every item tip (T-169) --
+
+
+def test_g24_tip_drop_not_sell_label_ends_12_inside_the_tip(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/framework/tips/TipDrop.lua")
+    fix = ("        self:addChild(notSellLabel)\n"
+           "        notSellLabel:setAnchorPoint(ccp(1, 0.5)); notSellLabel:setPositionX(440 - 12)\n")
+    assert text.count(fix) == 1
+    # before the soul-stone branch that sets other texts into the same label
+    assert text.index(fix) < text.index('notSellLabel:setString("(" .. myHadNum')
+
+
+def test_g24_tip_prop_not_sell_label_never_passes_the_tip_edge(patched: Path) -> None:
+    text = _text(patched, "scripts/app/game/framework/tips/TipProp.lua")
+    assert ("local w = notSellLabel:getContentSize().width; "
+            "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end") in text

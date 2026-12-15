@@ -617,4 +617,20 @@ PATCHES: tuple[Patch, ...] = (
           'ccp(725, 565), "SECREATE_CLICK")\n',
           '     self.btn = g_cocoGUI_creator:createButton(g_load_ui .. "mysteryisComeIcon.png", nil, '
           'ccp(950, 420), "SECREATE_CLICK")\n'),
+    # G-24. "Cannot be sold" in the item tips (T-169, run 38a `signin-tip`).
+    #       TipDrop centres all11002 at x 375 of a 440-wide tip, so the
+    #       English line (about 180 at 20) ended on the tip's right border;
+    #       the same label later takes "(n/m)" or d00030 for soul stones.
+    #       It is right-anchored 12 inside the tip, whatever its text.
+    #       TipProp (at least 500 wide, centred at x 220 or 240) keeps its
+    #       place unless the text would pass 12 inside the 500 edge.
+    Patch("scripts/app/game/framework/tips/TipDrop.lua",
+          "        self:addChild(notSellLabel)\n",
+          "        self:addChild(notSellLabel)\n"
+          "        notSellLabel:setAnchorPoint(ccp(1, 0.5)); notSellLabel:setPositionX(440 - 12)\n"),
+    Patch("scripts/app/game/framework/tips/TipProp.lua",
+          "        self:addChild(notSellLabel)\n",
+          "        self:addChild(notSellLabel)\n"
+          "        local w = notSellLabel:getContentSize().width; "
+          "if spx1 + w / 2 > 500 - 12 then notSellLabel:setPositionX(500 - 12 - w / 2) end\n"),
 )
