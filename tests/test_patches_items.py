@@ -454,3 +454,19 @@ local Cell = loadfile("{lua_path(assets / ui_items.TRAIN_CELL)}")()
 io.write(g_lan:getTxt("m00343", {{Cell.getNobilityByLevel({{}}, 3)}}))
 """)
     assert out == "Requires Knight 1-Star"
+
+
+@pytest.mark.parametrize("text", ["Requires Marquis 3-Star", "Requires Knight 1-Star",
+                                  "Requires Grand Duke 10-Star"])
+def test_i25_nobility_lock_line_wraps_inside_its_card(text: str) -> None:
+    # run 40 train3: card face about 195 wide; the line drew about 290
+    fs, lines, widest = fit_case(text, 22, 200, 0)
+    assert fs >= 18 and lines <= 3 and widest <= 195
+
+
+def test_i25_train_lock_lines_land(assets: Path) -> None:  # noqa: F811
+    apply_patches(assets, server_ip="10.0.2.2", username="stefan", port=8112)
+    cell = patched(assets, ui_items.TRAIN_CELL)
+    assert ("createMMLabel(desc,22, ccp(0,14),cc.size(200, 0),kCCTextAlignmentCenter,true,"
+            "ccp(0.5,1))") in cell
+    assert "tf1:setScale(loaW > 180 and 180 / loaW or 1) -- LOA private server (I-25)" in cell
