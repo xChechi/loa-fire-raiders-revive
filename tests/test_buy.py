@@ -2,7 +2,7 @@
 
 Stock values used below: ENERGY_BUY_GAIN 150, ENERGY_BUY_COST
 "250|2,500|4,..." (price|count tiers, MMTools:getCost), vip_info 10000 (energy
-buys) vip0 0 / vip1 3, vip_info 10010 (gold buys) vip0 0 / vip1 5,
+buys) vip0 0 (the server gives VIP 0 buy.VIP0_ENERGY_BUYS = 2) / vip1 3, vip_info 10010 (gold buys) vip0 0 / vip1 5,
 buy_gold_cost(1) 50, GOLD_BUY_BASE 50000, GOLD_BUY_LEVEL_BASE 320,
 GOLD_BUY_TIMES_RATIO 0.2, PLAYER_ENERGY_RECOVER_CYCLE 360.
 """
@@ -97,23 +97,42 @@ def test_sync_energy_without_regen_sends_no_notify(reg, world) -> None:
     assert session.outbox == []
 
 
-def test_query_buy_energy_vip0_max_0(reg, world) -> None:
+def test_query_buy_energy_vip0_max_2(reg, world) -> None:
+    # Owner order 16-12-2026: VIP 0 buys stamina twice a day (stock 10000 is 0).
     _conn, _pid, handlers, session = world
+    assert buy.VIP0_ENERGY_BUYS == 2
     res = _call(reg, handlers, session, 2145)
     assert res.status == 0
-    assert (res.used, res.max, res.energy, res.diamond) == (0, 0, 150, 250)
+    assert (res.used, res.max, res.energy, res.diamond) == (0, 2, 150, 250)
     res.SerializeToString()
 
 
-def test_buy_energy_vip0_refused_327952(reg, world) -> None:
+def test_buy_energy_vip0_twice_then_refused_327952(reg, world) -> None:
     conn, pid, handlers, session = world
+    for n in (1, 2):
+        res = _call(reg, handlers, session, 2141)
+        assert res.status == 0
+        assert (res.energy, res.used, res.max) == (150, n, 2)
+    row = _player(conn, pid)
+    # both buys in tier 1 at 250 each
+    assert (int(row["energy"]), int(row["diamond"]), int(row["buy_energy_used"])) == (
+        60 + 300, 18888 - 500, 2
+    )
+    del session.outbox[:]
     res = _call(reg, handlers, session, 2141)
-    assert res.status == 327952
+    assert res.status == buy.STATUS_NO_PURCHASES_LEFT == 327952
+    assert (res.used, res.max) == (2, 2)
     row = _player(conn, pid)
     assert (int(row["energy"]), int(row["diamond"]), int(row["buy_energy_used"])) == (
-        60, 18888, 0
+        360, 18388, 2
     )
     assert session.outbox == []
+
+
+def test_query_buy_energy_vip1_keeps_stock_3(reg, world) -> None:
+    conn, pid, handlers, session = world
+    _set(conn, pid, vip=1)
+    assert _call(reg, handlers, session, 2145).max == 3
 
 
 def test_buy_energy_vip1_first_costs_tier1_price_and_adds_150(reg, world) -> None:

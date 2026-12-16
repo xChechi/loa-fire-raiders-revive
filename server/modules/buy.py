@@ -30,8 +30,9 @@ purchase, which is DigUI.lua:550, 586-614 for a single buy at crit 1; the
 multi-buy preview rounds the sum and shows no crit (DigUI.lua:786, 807, 850),
 so it can be up to n - 1 gold below the payment (accepted in O-W19-1).
 
-At VIP 0 both allowances are 0, so every purchase is refused with 327952
-购买次数不足 (plan settled point 16).
+At VIP 0 the gold allowance is 0, so every gold purchase is refused with
+327952 购买次数不足 (plan settled point 16). The energy allowance at VIP 0 is
+VIP0_ENERGY_BUYS (2, owner order 16-12-2026) instead of the stock 0.
 
 Continuous gold (O-W21-2): DigUI offers the multi-use button only from
 continueVIP, the first VIP in 0..12 with vip_info 20000 = 1, else 0
@@ -68,6 +69,11 @@ CONTINUE_VIP_MAX = 12       # DigUI.lua:203, the loop's upper bound
 CONTINUE_VIP_FALLBACK = 0   # DigUI.lua:201
 
 VIP_ENERGY_BUYS = 10000   # vip_info 体力购买次数
+# Owner order 16-12-2026: VIP 0 gets two energy buys a day (stock 10000 is 0
+# there); every other VIP keeps its vip_info value. The client reads only the
+# 5_2146 max (FunctionType.lua:549-557, StrengthUI.lua:49-81, 287), so this one
+# number drives the dialog too.
+VIP0_ENERGY_BUYS = 2
 VIP_GOLD_BUYS = 10010     # vip_info 点金次数
 VIP_GOLD_CRIT = (10020, 10030, 10040, 10050, 10060)  # 点金1..5倍爆率
 
@@ -120,6 +126,9 @@ def handlers(
     def _vip_int(entry: int, vip: int) -> int:
         raw = cfg.vip_value(entry, vip)
         return 0 if raw in (None, "") else int(float(raw))
+
+    def _energy_buys(vip: int) -> int:
+        return VIP0_ENERGY_BUYS if vip == 0 else _vip_int(VIP_ENERGY_BUYS, vip)
 
     def _energy_price(n: int) -> int:
         return _tier_price(cfg.variable("ENERGY_BUY_COST") or "", n)
@@ -186,7 +195,7 @@ def handlers(
         used = int(row["buy_energy_used"])
         return _res(
             "QueryBuyEnergyRes", status=STATUS_OK, used=used,
-            max=_vip_int(VIP_ENERGY_BUYS, int(row["vip"])),
+            max=_energy_buys(int(row["vip"])),
             energy=_energy_gain(row, used + 1),
             diamond=_energy_price(used + 1),
         )
@@ -195,7 +204,7 @@ def handlers(
         name = "BuyEnergyRes"
         row = _player(session)
         pid, used = int(row["id"]), int(row["buy_energy_used"])
-        most = _vip_int(VIP_ENERGY_BUYS, int(row["vip"]))
+        most = _energy_buys(int(row["vip"]))
         gain = _energy_gain(row, used + 1)
         if used >= most:
             log.info("energy purchase by player %d refused %d: %d/%d used",
